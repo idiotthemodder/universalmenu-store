@@ -1,6 +1,6 @@
 {
  "v": 1,
- "generated": "2026-11-26T23:57:54Z",
+ "generated": "2026-11-29T05:25:01Z",
  "plugins": [
   {
    "id": "buddy-beatdown",
@@ -323,6 +323,56 @@
     "high": 0,
     "medium": 0,
     "low": 1
+   }
+  },
+  {
+   "id": "gtag-copies",
+   "name": "Gorilla Tag Copies",
+   "trusted": true,
+   "author": "idiotthemodder",
+   "desc": "For Gorilla Tag copies (fan games on an old GT build, like PEPSI, StarSeed Tag, UnityTag). Loads in every game, stays idle unless it finds Gorilla Tag's classes. Room tools, tag / vibrate / material, movement, PeakPriv ports, flood protection, player inspector, low memory mode.",
+   "game": [
+    "*"
+   ],
+   "version": "5d7248332000",
+   "updated": "2026-11-29",
+   "files": [
+    {
+     "name": "gtag_copies.js",
+     "path": "official/gtag-copies/gtag_copies.js",
+     "sha256": "c85d63c0fd0258dfecebc302f50c191a7ae4109e89c70cfbd8f7621043cf4065",
+     "size": 213436
+    }
+   ],
+   "scan": {
+    "high": 0,
+    "medium": 0,
+    "low": 2
+   }
+  },
+  {
+   "id": "gtag-horror",
+   "name": "Gorilla Tag Horror",
+   "trusted": true,
+   "author": "idiotthemodder",
+   "desc": "For Gorilla Tag horror copies (HypersGTH, Agora and others): finds the monsters by itself. Monster ESP + radar + alerts, can't be caught, no jumpscares, block quit, auto escape, monster gun (grab / freeze / send away / destroy), monster spawning, host speed tools, flashlight, no fog. Works next to Gorilla Tag Copies.",
+   "game": [
+    "*"
+   ],
+   "version": "fb282a8cda16",
+   "updated": "2026-11-29",
+   "files": [
+    {
+     "name": "gtag_horror.js",
+     "path": "official/gtag-horror/gtag_horror.js",
+     "sha256": "a887410c0437353935f8eef52721e7c9775d300269bb7087d1d1e0bfb698c7a4",
+     "size": 58014
+    }
+   ],
+   "scan": {
+    "high": 0,
+    "medium": 0,
+    "low": 0
    }
   },
   {

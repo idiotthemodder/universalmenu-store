@@ -16,6 +16,10 @@
     {"id": "scary-baboon", "name": "Scary Baboon", "files": ["scary_baboon.js"]},
     {"id": "stuff", "name": "Stuff", "files": ["stuff.js"]},
     {"id": "gorilla-tag", "name": "Gorilla Tag", "files": ["gorilla_tag.js"],
-     "desc": "gorilla_tag.js v3.3 - Gorilla Tag (com.AnotherAxiom.GorillaTag) plugin for the universal menu: self-only movement, rig poses, ESP styles, visuals and projectile tools, ported from the J0ker / Seralyth / hamburbur sources."}
+     "desc": "gorilla_tag.js v3.3 - Gorilla Tag (com.AnotherAxiom.GorillaTag) plugin for the universal menu: self-only movement, rig poses, ESP styles, visuals and projectile tools, ported from the J0ker / Seralyth / hamburbur sources."},
+    {"id": "gtag-copies", "name": "Gorilla Tag Copies", "files": ["gtag_copies.js"],
+     "desc": "For Gorilla Tag copies (fan games on an old GT build, like PEPSI, StarSeed Tag, UnityTag). Loads in every game, stays idle unless it finds Gorilla Tag's classes. Room tools, tag / vibrate / material, movement, PeakPriv ports, flood protection, player inspector, low memory mode."},
+    {"id": "gtag-horror", "name": "Gorilla Tag Horror", "files": ["gtag_horror.js"],
+     "desc": "For Gorilla Tag horror copies (HypersGTH, Agora and others): finds the monsters by itself. Monster ESP + radar + alerts, can't be caught, no jumpscares, block quit, auto escape, monster gun (grab / freeze / send away / destroy), monster spawning, host speed tools, flashlight, no fog. Works next to Gorilla Tag Copies."}
   ]
 }
