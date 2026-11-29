@@ -1,7 +1,7 @@
 // gtag_copies.js - plugin for Gorilla Tag copies (fan games built on an old Gorilla Tag build with their own
 // Photon app id) for the universal menu (v3.2). Checked against com.PEPSI (obfuscated late-2022 base) and
 // com.MobyStudios.StarSeedTag 1.1.43 (plain 2023 base with Hunt / Paintbrawl / CTF / Ball modes), both Unity 2021.3.33.
-// game: *
+// game: com.PEPSI, beetlemods.somerandomgameidk, com.Leo.Agora, ORIGINAL.GTAG, com.MobyStudios.StarSeedTag, com.karma.funmonkehorror, com.jukeboystudios.bananataggersv1, com.ProjectApexv5.ProjectApexv5, nkhhi.gorillatag, com.antifridaroot.antiverityroot, com.HyperGamesLLC.HypersGTH, com.BBLDestroyer77.DiddybludHorrorV2, com.ZoomTagge.ZoomTaggers, com.LuckTaggers.Tricksy, com.sillygames.gorillaroomremastered, com.blitz.tag, com.Milk.CCL.IresTag
 //
 // Loads in every game, but stays idle unless it finds Gorilla Tag's own classes (GorillaTagger + a
 // GorillaLocomotion player). Everything is looked up by name the first time it is used, so one file works on

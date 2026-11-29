@@ -1,7 +1,7 @@
 // gtag_horror.js - horror mods for Gorilla Tag horror copies (fan games built on old Gorilla Tag with a monster
 // that chases you) for the universal menu (v1.0). Checked against com.HyperGamesLLC.HypersGTH 2.1.1 (monster
 // scripts EnemyManager / NavMeshEnemyManager / MonsterAiByOxg / GorillaEnemyAI, JumpscareManager, LocalFogVolume).
-// game: *
+// game: com.HyperGamesLLC.HypersGTH, com.Leo.Agora, com.karma.funmonkehorror, com.BBLDestroyer77.DiddybludHorrorV2
 //
 // Loads in every game, but stays idle unless it finds Gorilla Tag's own classes (GorillaTagger + a GorillaLocomotion
 // player). Monsters are not looked up by one game's class name: it takes every MonoBehaviour in Assembly-CSharp

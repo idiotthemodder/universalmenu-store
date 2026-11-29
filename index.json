@@ -1,6 +1,6 @@
 {
  "v": 1,
- "generated": "2026-11-29T05:25:01Z",
+ "generated": "2026-11-29T17:14:59Z",
  "plugins": [
   {
    "id": "buddy-beatdown",
@@ -330,18 +330,34 @@
    "name": "Gorilla Tag Copies",
    "trusted": true,
    "author": "idiotthemodder",
-   "desc": "For Gorilla Tag copies (fan games on an old GT build, like PEPSI, StarSeed Tag, UnityTag). Loads in every game, stays idle unless it finds Gorilla Tag's classes. Room tools, tag / vibrate / material, movement, PeakPriv ports, flood protection, player inspector, low memory mode.",
+   "desc": "For Gorilla Tag copies (fan games on an old GT build, like PEPSI, StarSeed Tag, UnityTag). Loads only in known copies. Room tools, tag / vibrate / material, movement, PeakPriv ports, flood protection, player inspector, low memory mode.",
    "game": [
-    "*"
+    "com.PEPSI",
+    "beetlemods.somerandomgameidk",
+    "com.Leo.Agora",
+    "ORIGINAL.GTAG",
+    "com.MobyStudios.StarSeedTag",
+    "com.karma.funmonkehorror",
+    "com.jukeboystudios.bananataggersv1",
+    "com.ProjectApexv5.ProjectApexv5",
+    "nkhhi.gorillatag",
+    "com.antifridaroot.antiverityroot",
+    "com.HyperGamesLLC.HypersGTH",
+    "com.BBLDestroyer77.DiddybludHorrorV2",
+    "com.ZoomTagge.ZoomTaggers",
+    "com.LuckTaggers.Tricksy",
+    "com.sillygames.gorillaroomremastered",
+    "com.blitz.tag",
+    "com.Milk.CCL.IresTag"
    ],
-   "version": "5d7248332000",
+   "version": "a2fe109fafe0",
    "updated": "2026-11-29",
    "files": [
     {
      "name": "gtag_copies.js",
      "path": "official/gtag-copies/gtag_copies.js",
-     "sha256": "c85d63c0fd0258dfecebc302f50c191a7ae4109e89c70cfbd8f7621043cf4065",
-     "size": 213436
+     "sha256": "da6d5f69ec936300ba0f24b5f6e455dfe3fb2ac78a1f047137ef8dd062047135",
+     "size": 213874
     }
    ],
    "scan": {
@@ -357,16 +373,44 @@
    "author": "idiotthemodder",
    "desc": "For Gorilla Tag horror copies (HypersGTH, Agora and others): finds the monsters by itself. Monster ESP + radar + alerts, can't be caught, no jumpscares, block quit, auto escape, monster gun (grab / freeze / send away / destroy), monster spawning, host speed tools, flashlight, no fog. Works next to Gorilla Tag Copies.",
    "game": [
-    "*"
+    "com.HyperGamesLLC.HypersGTH",
+    "com.Leo.Agora",
+    "com.karma.funmonkehorror",
+    "com.BBLDestroyer77.DiddybludHorrorV2"
    ],
-   "version": "fb282a8cda16",
+   "version": "6c6a92a28e9a",
    "updated": "2026-11-29",
    "files": [
     {
      "name": "gtag_horror.js",
      "path": "official/gtag-horror/gtag_horror.js",
-     "sha256": "a887410c0437353935f8eef52721e7c9775d300269bb7087d1d1e0bfb698c7a4",
-     "size": 58014
+     "sha256": "25af3c0c38ae54c5f4c3d5bc29e611cfb18b5a39a6af91b78bdccc69ac78affc",
+     "size": 58119
+    }
+   ],
+   "scan": {
+    "high": 0,
+    "medium": 0,
+    "low": 0
+   }
+  },
+  {
+   "id": "murder-mystery",
+   "name": "Murder Mystery",
+   "trusted": true,
+   "author": "idiotthemodder",
+   "desc": "Murder Mystery (Armored Pig Studios): role ESP + who has the gun, kill all / kill aura / kill gun, set roles, god mode, round control (skip phase, end round, timer, force map, restart), host tools (become host, give host, exile), launch / vacuum players, frame a player, fake gunshots, clone rigs (formations + mic visualizer), stats + arcade scores, fly / speed / noclip / teleport, cosmetics you own. Paid store items are not unlocked.",
+   "game": [
+    "com.armoredpigstudios.murdermystery"
+   ],
+   "version": "aa851de807fd",
+   "updated": "2026-11-29",
+   "files": [
+    {
+     "name": "murder_mystery.js",
+     "path": "official/murder-mystery/murder_mystery.js",
+     "sha256": "c5e7605be03c18bd9e747cd550ff7aa5a7a41483bb81f526667dcb416ea338ff",
+     "size": 91454
     }
    ],
    "scan": {
