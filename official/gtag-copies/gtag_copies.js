@@ -11,6 +11,9 @@
 // Inputs: [G] = right grip, [G + T] = aim with right grip and fire with right trigger.
 //
 // What is in here:
+//   PlayFab    LoginWithCustomID on startup (device id or custom text), swaps the game's own PlayFab login
+//   Bots       extra Photon clients (each its own PlayFab custom-id login, + "_bot", "_bot2", ...) that join your
+//              room and move around you in formations (orbit, ring, line, wall, tower, swarm, follow path)
 //   Room       room / region / app id / ping / master info, join by code, join random, leave, reconnect,
 //              nickname, become master, master-only: lock / hide room, max players, anti AFK kick
 //   Players    per-player list: tag, vibrate, slow, mat, teleport to, give master
@@ -46,6 +49,21 @@ var BTNS = ["Right Trigger", "Left Trigger", "A", "B", "X", "Y"];
 
 var DEFS = [
     { type: "button", label: "Disconnect (Photon)", onClick: function () { run(photonDisconnect); } },
+    { type: "label", label: "PlayFab Login" },
+    { type: "bool", key: "pfLogin", label: "Login With Custom ID On Startup", default: true, desc: "logs into the copy's PlayFab with LoginWithCustomID (CreateAccount on). the game's own PlayFab login (Oculus / Steam / device) is swapped for it. if the game already logged in before the menu loaded, Photon is disconnected and the session switched to the custom id (the game's own login handler reconnects it)" },
+    { type: "select", key: "pfIdMode", label: "Custom ID", options: ["Device ID", "Custom"], default: "Device ID", desc: "device id = PlayFab's device id for this headset (same account every launch). custom = the text below" },
+    { type: "text", key: "pfCustomId", label: "Custom ID Text", default: "" },
+    { type: "button", label: "Login With Custom ID Now", onClick: function () { run(function () { pfLoginNow(true); }); }, desc: "logs in again with the custom id, disconnecting Photon first so the game reconnects with the new account" },
+    { type: "label", label: "Bot" },
+    { type: "text", key: "botName", label: "Bot Name", default: "BOT" },
+    { type: "int", key: "botCount", label: "Bot Count", min: 1, max: 9, default: 1, desc: "each bot is its own PlayFab account (custom id + _bot, _bot2, ...) and takes a player slot in the room" },
+    { type: "select", key: "botMode", label: "Bot Formation", options: ["Orbit", "Ring", "Line Behind", "In Front", "Side", "Wall", "Tower", "Swarm", "Follow Path", "On Me"], default: "Orbit", desc: "where the bots stand around you (same shapes as the Murder Mystery clones). Follow Path replays your movement late, each bot one Follow Delay after the last, so they trail you in a line" },
+    { type: "float", key: "botRadius", label: "Bot Distance (m)", min: 0.5, max: 6, default: 1.5, decimals: 1 },
+    { type: "float", key: "botSpin", label: "Bot Orbit Speed (deg/s)", min: 10, max: 360, default: 90, decimals: 0 },
+    { type: "bool", key: "botFace", label: "Bot Faces Me", default: true, desc: "orbit / swarm / in front: turns the bot's body toward you" },
+    { type: "int", key: "botDelay", label: "Follow Delay (ms)", min: 200, max: 3000, default: 700, desc: "Follow Path only: how far behind you (or the bot in front) each bot replays your movement" },
+    { type: "button", label: "Spawn Bots", onClick: function () { run(botsSpawn); }, desc: "adds bots until there are Bot Count of them: each logs into PlayFab with its own custom id, joins your room, spawns a rig and moves in the formation" },
+    { type: "button", label: "Remove Bots", onClick: function () { run(function () { botsStop("removed"); }); } },
     { type: "label", label: "Low Memory / Performance" },
     { type: "bool", key: "perfOn", label: "Low Memory Mode", default: true, desc: "turns the game's own graphics down so it uses far less RAM and runs smoother. the first apply hitches once while textures reload" },
     { type: "select", key: "texLimit", label: "Texture Quality", options: ["Full", "Half", "Quarter"], default: "Half", desc: "half = about a quarter of the texture memory" },
@@ -1406,8 +1424,8 @@ function guardOn() {
             return drop;
         }
         pg.cb = st
-            ? new NativeCallback(function (ev, mi) { var d = false; try { d = check(ev); } catch (e) {} if (!d) orig(ev, mi); }, "void", sig)
-            : new NativeCallback(function (self, ev, mi) { var d = false; try { d = check(ev); } catch (e) {} if (!d) orig(self, ev, mi); }, "void", sig);
+            ? new NativeCallback(function (ev, mi) { var d = false; try { d = check(ev); } catch (e) {} if (!d) { try { orig(ev, mi); } catch (e) { pg.evErr = (pg.evErr || 0) + 1; } } }, "void", sig)
+            : new NativeCallback(function (self, ev, mi) { var d = false; try { d = check(ev); } catch (e) {} if (!d) { try { orig(self, ev, mi); } catch (e) { pg.evErr = (pg.evErr || 0) + 1; } } }, "void", sig);
         Interceptor.replace(addr, pg.cb);
         pg.on = true; pg.addr = addr;
         log("protection: hooked PhotonNetwork.OnEvent (native, code@" + offCode + " sender@" + offSender + ")");
@@ -3063,8 +3081,529 @@ function teleportHeadTo(target) {
     G.rb.method("set_velocity").invoke([0, 0, 0]);
     return moved;
 }
+// ------------------------------------------------------------------------------------------
+// PlayFab: LoginWithCustomID on startup
+// ------------------------------------------------------------------------------------------
+// Copies log in through PlayFabAuthenticator -> PlayFabClientAPI.LoginWith<Oculus/Steam/AndroidDeviceID/...>, then
+// the success callback asks PlayFab for a Photon token and connects. Two paths:
+//  * hook: every other PlayFabClientAPI.LoginWith* is replaced by LoginWithCustomID with the game's own callbacks,
+//    so the game's flow (Photon token, title data, name) runs unchanged on the custom-id account. A game that
+//    already calls LoginWithCustomID just gets its CustomId swapped on the way in.
+//  * startup: if nobody is logged in a few seconds after load (plugin injected late, or the game's login failed
+//    before reaching PlayFab, e.g. Oculus entitlement / Steam ticket on Quest), log in ourselves and pass the
+//    LoginResult to the authenticator's own LoginResult handler (RequestPhotonToken on most copies).
+// Hooks never let anything throw back into the game (an il2cpp exception can't unwind through Frida frames).
+var pfs = { hooked: false, hookErr: "", redirected: 0, startAt: Date.now(), nextAt: 0, tried: false, busy: false, msg: "", id: "", pid: "" };
+function pfImg() { return img("PlayFab") || cs(); }
+function pfApi() { return tryClass(["PlayFab.PlayFabClientAPI"], [pfImg()]); }
+function pfAuthClass() { return tryClass(["GorillaNetworking.PlayFabAuthenticator", "PlayFabAuthenticator"]); }
+function pfLoggedIn() { var a = pfApi(); return !!(a && opt(function () { return !!a.method("IsClientLoggedIn", 0).invoke(); }, false)); }
+function pfCustomId() {
+    if (p.pfIdMode === "Custom" && String(p.pfCustomId || "").trim()) return String(p.pfCustomId).trim();
+    var id = opt(function () { return str(tryClass(["PlayFab.PlayFabSettings"], [pfImg()]).method("get_DeviceUniqueIdentifier", 0).invoke()); }, "");
+    if (!id) id = opt(function () { return str(core().class("UnityEngine.SystemInfo").method("get_deviceUniqueIdentifier", 0).invoke()); }, "");
+    if (!id) throw new Error("no device id to log in with: set Custom ID");
+    return id;
+}
+// Nullable<bool> is two bools (value + has-value, order differs between corlibs): set both bytes to 1
+function pfSetTrue(req, name) {
+    var f = req.class.field(name);
+    req.handle.add(f.offset).writeU8(1); req.handle.add(f.offset + 1).writeU8(1);
+}
+function pfRequest(from, idOverride) {
+    var k = tryClass(["PlayFab.ClientModels.LoginWithCustomIDRequest"], [pfImg()]);
+    if (!k) throw new Error("no LoginWithCustomIDRequest in this copy");
+    var req = k.new();
+    var id = idOverride || pfCustomId();
+    req.field("CustomId").value = Il2Cpp.string(id);
+    pfSetTrue(req, "CreateAccount");
+    if (idOverride) return req;
+    if (from) ["TitleId", "InfoRequestParameters"].forEach(function (n) {
+        try { var v = from.field(n).value; if (alive(v)) req.field(n).value = v; } catch (e) {}
+    });
+    pfs.id = id;
+    return req;
+}
+function pfErrText(err) { return opt(function () { return str(err.method("GenerateErrorReport", 0).invoke()); }, opt(function () { return str(err.field("ErrorMessage").value); }, "unknown error")); }
+function pfInstallHooks() {
+    if (pfs.hooked) return;
+    var api = pfApi();
+    if (!api) return;   // PlayFab not loaded yet
+    pfs.hooked = true;
+    var done = [];
+    api.methods.forEach(function (m) {
+        if (!m.isStatic || m.name.indexOf("LoginWith") !== 0 || m.parameterCount !== 5) return;
+        if (m.name === "LoginWithCustomID") {
+            try {
+                Interceptor.attach(m.virtualAddress, { onEnter: function (args) {
+                    try {
+                        if (!p.pfLogin) return;
+                        var req = new Il2Cpp.Object(args[0]), id = pfCustomId();
+                        req.field("CustomId").value = Il2Cpp.string(id); pfSetTrue(req, "CreateAccount");
+                        if (pfs.id !== id || !pfs.tried) log("playfab: game called LoginWithCustomID, custom id set to " + id);
+                        pfs.id = id; pfs.tried = true;
+                    } catch (e) { pfs.msg = "custom id swap failed: " + e; }
+                } });
+                done.push(m.name);
+            } catch (e) { pfs.hookErr = m.name + ": " + e; }
+            return;
+        }
+        var name = m.name;
+        try {
+            m.implementation = function (request, ok, bad, customData, headers) {
+                try {
+                    if (p.pfLogin) {
+                        pfs.redirected++; pfs.tried = true;
+                        pfs.msg = name + " -> LoginWithCustomID";
+                        log("playfab: game called " + name + ", logging in with custom id instead");
+                        api.method("LoginWithCustomID", 5).invoke(pfRequest(request), ok, bad, customData, headers);
+                        return;
+                    }
+                } catch (e) { pfs.msg = "redirect failed, game login dropped: " + e; log("playfab: " + pfs.msg); return; }
+                // switched off after the hook went in: the original can't be called from inside its own replacement,
+                // so the login is dropped; a game restart (with the option off) brings the stock login back
+                pfs.msg = name + " dropped (custom id login was turned off: restart the game)";
+            };
+            done.push(name);
+        } catch (e) { pfs.hookErr = name + ": " + e; }
+    });
+    log("playfab: hooked " + (done.join(", ") || "nothing") + (pfs.hookErr ? "  (failed: " + pfs.hookErr + ")" : ""));
+}
+// the authenticator's own method that takes the LoginResult (RequestPhotonToken on StarSeed-era copies)
+function pfGameHandler(auth) {
+    var best = null, score = -1;
+    auth.class.methods.forEach(function (m) {
+        if (m.isStatic || m.parameterCount !== 1) return;
+        var t = m.parameters[0].type.name;
+        if (!/(^|\.)LoginResult$/.test(t)) return;
+        var s = /photon/i.test(m.name) ? 3 : /success|onlogin|loggedin/i.test(m.name) ? 2 : /login/i.test(m.name) ? 1 : 0;
+        if (s > score) { score = s; best = m; }
+    });
+    return best;
+}
+function pfLoginNow(force) {
+    var api = pfApi();
+    if (!api) throw new Error("no PlayFabClientAPI in this copy");
+    if (p.pfLogin) pfInstallHooks();
+    if (pfs.busy) throw new Error("a login is already running");
+    var lw = api.method("LoginWithCustomID", 5);
+    var auth = staticInstance(pfAuthClass());
+    var handler = alive(auth) ? pfGameHandler(auth) : null;
+    if (force && C.PN && opt(function () { return !!pn("get_IsConnected"); }, false)) { try { markIntent(); pn("Disconnect", []); } catch (e) {} }
+    var okD = Il2Cpp.delegate(lw.parameters[1].type.class, function (result) {
+        pfs.busy = false;
+        try {
+            pfs.pid = opt(function () { return str(result.field("PlayFabId").value); }, "");
+            var isNew = opt(function () { return !!result.field("NewlyCreated").value; }, false);
+            pfs.msg = "logged in as " + (pfs.pid || "?") + (isNew ? " (new account)" : "");
+            log("playfab: " + pfs.msg + " with custom id " + pfs.id);
+            notify(pfs.msg, 4, "success", "PlayFab");
+            if (handler) { handler.bind(auth).invoke(result); pfs.msg += ", passed to " + handler.name; log("playfab: login result passed to " + handler.name); }
+            else pfs.msg += " (no game login handler found: Photon may not connect)";
+        } catch (e) { pfs.msg = "logged in, game handler failed: " + e; log("playfab: " + pfs.msg); }
+    });
+    var badD = Il2Cpp.delegate(lw.parameters[2].type.class, function (err) {
+        pfs.busy = false;
+        try { pfs.msg = "login failed: " + pfErrText(err).slice(0, 160); log("playfab: " + pfs.msg); notify(pfs.msg, 6, "error", "PlayFab"); } catch (e) {}
+    });
+    pfs.busy = true; pfs.tried = true;
+    pfs.msg = "logging in...";
+    log("playfab: LoginWithCustomID (" + p.pfIdMode + ")" + (force ? " after disconnecting Photon" : "") + ", game handler: " + (handler ? handler.name : alive(auth) ? "none found" : "no PlayFabAuthenticator"));
+    lw.invoke(pfRequest(null), okD, badD, NULL, NULL);
+}
+// once a second from onFrame: hooks go in as soon as PlayFab is loaded; the startup login waits 4 s so a login the
+// game already started (and the hook redirected) can finish first, then runs once
+function pfTick() {
+    var now = Date.now();
+    if (!p.pfLogin || now < pfs.nextAt) return;
+    pfs.nextAt = now + 1000;
+    pfInstallHooks();
+    if (pfs.tried || pfs.busy || !pfs.hooked || now - pfs.startAt < 4000) return;
+    if (!alive(staticInstance(pfAuthClass())) && now - pfs.startAt < 15000) return;   // give the authenticator time to spawn
+    // the menu injects a few seconds after launch, so most copies have already logged in their own way by now:
+    // switch that session over (Photon disconnects, the game's handler reconnects it on the custom-id account)
+    var was = pfLoggedIn();
+    if (!was) log("playfab: not logged in " + Math.round((now - pfs.startAt) / 1000) + " s after load, logging in");
+    if (was) log("playfab: game already logged in with its own login, switching to custom id");
+    pfLoginNow(was);
+}
+
+// ------------------------------------------------------------------------------------------
+// Bots: extra Photon clients inside this game that join your room and move around you
+// ------------------------------------------------------------------------------------------
+// Each bot is its own client:
+//  1. login: PlayFabClientInstanceAPI (its own auth context, so the game's session is untouched) with
+//     LoginWithCustomID = your custom id + "_bot" / "_bot2" / ... (same request builder as the startup login), so
+//     every bot is its own PlayFab account, then a Photon token
+//  2. a new Photon.Realtime.LoadBalancingClient with the game's app id / version / region and the same custom auth
+//     parameters the game uses (username / token swapped for the bot's), joins your current room by name
+//  3. spawns the networked rig prefab as the bot (raw PUN instantiate event 202) with view ids actor*1000 + yours
+//  4. movement: your own rig's OnSerialize events (201 / 206) are copied as they go out, and each bot resends them
+//     with its own view ids and the rig position moved to its slot in the formation (Follow Path: replayed late
+//     instead, each bot a bit later than the one before, so they trail you in a line)
+// "BOT" not "bt": bt is the battle-mode timer state further up.
+var BOT = { list: [], pending: 0, startAt: 0, q: [], seq: 0, hooked: false, mainH: null, mine: [], mineSet: {}, msg: "", next: 0 };
+function rtImg() { return img("PhotonRealtime"); }
+function phImg() { return img("Photon3Unity3D"); }
+// PUN2 keeps it in a static field (no getter on StarSeed)
+function mainCli() { var c = opt(function () { return C.PN.field("NetworkingClient").value; }, null) || opt(function () { return pn("get_NetworkingClient"); }, null); if (!alive(c)) throw new Error("no PhotonNetwork.NetworkingClient"); return c; }
+function botSay(b, m) { b.msg = m; log("bot " + (b.i + 1) + ": " + m); }
+// picks the constructor by parameter type (PlayFabClientInstanceAPI has (settings) and (context), both 1 arg:
+// taking the first one passed the context as settings and crashed reading TitleId)
+function newWith(klass, args, types) {
+    var o = klass.alloc(), ctor = null;
+    klass.methods.forEach(function (m) {
+        if (ctor || m.name !== ".ctor" || m.parameterCount !== args.length) return;
+        if (types && !m.parameters.every(function (pp, i) { return pp.type.name.indexOf(types[i]) >= 0; })) return;
+        ctor = m;
+    });
+    if (!ctor) throw new Error(klass.name + " has no (" + (types || [args.length + " args"]).join(", ") + ") constructor");
+    ctor.bind(o).invoke.apply(ctor.bind(o), args);
+    return o;
+}
+function botsReady() { return BOT.list.filter(function (b) { return b.cli && !b.stage && b.actor > 0; }); }
+function botFreeSlot() { for (var i = 0; ; i++) if (!BOT.list.some(function (b) { return b.i === i; })) return i; }
+// tops the bots up to Bot Count
+function botsSpawn() {
+    if (!inRoom()) throw new Error("join a room first: the bots join the room you're in");
+    var want = Math.max(1, p.botCount) - BOT.list.length - BOT.pending;
+    if (want <= 0) throw new Error((BOT.list.length + BOT.pending) + " bot(s) already (raise Bot Count)");
+    BOT.pending += want;
+    notify("starting " + want + " bot(s), one at a time", 3, "info", "Bot");
+}
+function botStart(i) {
+    var IA = tryClass(["PlayFab.PlayFabClientInstanceAPI"], [pfImg()]), Ctx = tryClass(["PlayFab.PlayFabAuthenticationContext"], [pfImg()]);
+    if (!IA || !Ctx) throw new Error("this copy's PlayFab SDK has no instance API (needed for a second login)");
+    var b = { i: i, cli: null, ref: null, api: null, apiRef: null, pid: "", token: "", stage: "login", at: 0, actor: -1, map: {}, last: 0, sent: 0, msg: "",
+        room: str(room().method("get_Name").invoke()) };
+    BOT.list.push(b);
+    try { botLogin(b, IA, Ctx); } catch (e) { botStop(b, "start failed: " + e); throw e; }
+}
+// PlayFab session tickets last 24 h: keep each bot's in persistentDataPath/gtc_bots.json so relaunching the game (or
+// respawning bots) reuses it instead of calling LoginWithCustomID again. too many logins from one headset got the
+// title throttled ("exceeded the maximum API request rate")
+var BOT_TICKET_MS = 20 * 3600 * 1000;
+function botCachePath() { return str(core().class("UnityEngine.Application").method("get_persistentDataPath", 0).invoke()) + "/gtc_bots.json"; }
+function botCacheLoad() { try { return JSON.parse(File.readAllText(botCachePath())) || {}; } catch (e) { return {}; } }
+function botCacheSet(id, v) {
+    try { var c = botCacheLoad(); if (v) c[id] = v; else delete c[id]; File.writeAllText(botCachePath(), JSON.stringify(c)); }
+    catch (e) { log("bot: couldn't save session cache: " + e); }
+}
+function botLogin(b, IA, Ctx) {
+    var i = b.i;
+    var ctx = Ctx.new();
+    b.ctx = ctx;
+    b.api = newWith(IA, [ctx], ["PlayFabAuthenticationContext"]); b.apiRef = b.api.ref(false);
+    var id = pfCustomId() + "_bot" + (i ? i + 1 : "");
+    b.cid = id;
+    var hit = botCacheLoad()[id];
+    if (!b.noCache && hit && hit.ticket && Date.now() - hit.at < BOT_TICKET_MS) {
+        ctx.field("ClientSessionTicket").value = Il2Cpp.string(hit.ticket);
+        ctx.field("PlayFabId").value = Il2Cpp.string(hit.pid);
+        b.pid = hit.pid; b.cached = true; b.stage = "token";
+        botSay(b, "reusing saved session for " + id + " (" + Math.round((Date.now() - hit.at) / 60000) + " min old)");
+        botToken(b);
+        return;
+    }
+    var lw = findM(IA, "LoginWithCustomID", 5);
+    var req = pfRequest(null, id);
+    try { req.field("AuthenticationContext").value = ctx; } catch (e) {}
+    botSay(b, "logging in as " + id);
+    lw.bind(b.api).invoke(req,
+        Il2Cpp.delegate(lw.parameters[1].type.class, function (res) { try { botLoggedIn(b, res); } catch (e) { botStop(b, "after login: " + e); } }),
+        Il2Cpp.delegate(lw.parameters[2].type.class, function (err) { botFailed(b, "login failed: " + pfErrText(err).slice(0, 120)); }),
+        NULL, NULL);
+}
+// throttled: put the bot back in the queue and wait instead of hammering PlayFab
+function botFailed(b, why) {
+    if (/throttl|rate|429/i.test(why)) {
+        BOT.pending++; BOT.startAt = Date.now() + 60000;
+        botStop(b, "PlayFab is throttling logins, retrying in 60 s");
+        return;
+    }
+    botStop(b, why);
+}
+function botLoggedIn(b, res) {
+    if (b.stage !== "login") return;
+    b.pid = str(res.field("PlayFabId").value);
+    var ticket = opt(function () { return str(res.field("SessionTicket").value); }, "") || opt(function () { return str(b.ctx.field("ClientSessionTicket").value); }, "");
+    if (ticket) botCacheSet(b.cid, { pid: b.pid, ticket: ticket, at: Date.now() });
+    b.stage = "token";
+    botToken(b);
+}
+function botToken(b) {
+    var app = str(mainCli().method("get_AppId").invoke());
+    var gt = findM(b.api.class, "GetPhotonAuthenticationToken", 5);
+    var K = tryClass(["PlayFab.ClientModels.GetPhotonAuthenticationTokenRequest"], [pfImg()]);
+    if (!gt || !K) { botConnect(b); return; }   // no token API: try without one
+    var req = K.new(); req.field("PhotonApplicationId").value = Il2Cpp.string(app);
+    try { req.field("AuthenticationContext").value = b.ctx; } catch (e) {}
+    botSay(b, (b.cached ? "saved session " : "logged in as ") + b.pid + ", getting Photon token");
+    gt.bind(b.api).invoke(req,
+        Il2Cpp.delegate(gt.parameters[1].type.class, function (r) { try { if (b.stage !== "token") return; b.token = str(r.field("PhotonCustomAuthenticationToken").value); botConnect(b); } catch (e) { botStop(b, "connect failed: " + e); } }),
+        Il2Cpp.delegate(gt.parameters[2].type.class, function (err) {
+            var why = pfErrText(err).slice(0, 120);
+            // saved ticket expired / revoked: forget it and log in properly once
+            if (b.cached && !/throttl|rate|429/i.test(why)) { botCacheSet(b.cid, null); botStop(b, "saved session rejected, logging in again"); BOT.pending++; return; }
+            botFailed(b, "photon token failed: " + why);
+        }),
+        NULL, NULL);
+}
+// the game's own auth parameters with the bot's playfab id / token put in
+function botAuth(b, main) {
+    var mav = main.method("get_AuthValues").invoke();
+    if (!alive(mav)) return null;
+    var AV = tryClass(["Photon.Realtime.AuthenticationValues"], [rtImg()]);
+    var av = AV.new();
+    safe("bot authtype", function () { av.method("set_AuthType").invoke(mav.method("get_AuthType").invoke()); });
+    var mainUser = opt(function () { return str(mav.method("get_UserId").invoke()); }, "");
+    var qs = opt(function () { return str(mav.method("get_AuthGetParameters").invoke()); }, "");
+    qs.split("&").forEach(function (kv) {
+        if (!kv) return;
+        var i = kv.indexOf("="), k = decodeURIComponent(i < 0 ? kv : kv.slice(0, i)), v = i < 0 ? "" : decodeURIComponent(kv.slice(i + 1));
+        if (/token|ticket/i.test(k)) v = b.token;
+        else if ((mainUser && v === mainUser) || (pfs.pid && v === pfs.pid) || /^(user(name|id)?|id|playfabid)$/i.test(k)) v = b.pid;
+        av.method("AddAuthParameter").invoke(Il2Cpp.string(k), Il2Cpp.string(v));
+    });
+    av.method("set_UserId").invoke(Il2Cpp.string(b.pid));
+    return av;
+}
+function botName(b) { var n = cleanName(p.botName) || "BOT"; return b.i ? n.slice(0, 10) + (b.i + 1) : n; }
+function botConnect(b) {
+    var main = mainCli();
+    var LBC = tryClass(["Photon.Realtime.LoadBalancingClient"], [rtImg()]);
+    var proto = opt(function () { return main.method("get_LoadBalancingPeer").invoke().method("get_TransportProtocol").invoke(); }, 0);
+    b.cli = newWith(LBC, [proto], ["ConnectionProtocol"]); b.ref = b.cli.ref(false);
+    b.cli.method("set_AppId").invoke(main.method("get_AppId").invoke());
+    b.cli.method("set_AppVersion").invoke(main.method("get_AppVersion").invoke());
+    b.cli.method("set_NickName").invoke(Il2Cpp.string(botName(b)));
+    var av = botAuth(b, main); if (av) b.cli.method("set_AuthValues").invoke(av);
+    var region = str(pn("get_CloudRegion")).split("/")[0] || "us";
+    botHook();
+    b.stage = "connect"; b.at = Date.now();
+    b.cli.method("ConnectToRegionMaster").invoke(Il2Cpp.string(region));
+    botSay(b, "connecting to " + region + (av ? " (custom auth)" : ""));
+}
+function botService(b) {
+    var m = findM(b.cli.class, "Service", 0);
+    if (m) m.bind(b.cli).invoke(); else b.cli.method("get_LoadBalancingPeer").invoke().method("Service").invoke();
+}
+function botStep(b, now) {
+    if (!b.cli) return;
+    botService(b);
+    if (!b.cli) return;
+    var c = b.cli;
+    var inR = opt(function () { return !!c.method("get_InRoom").invoke(); }, false);
+    var ready = opt(function () { return !!c.method("get_IsConnectedAndReady").invoke(); }, false);
+    var connected = opt(function () { return !!c.method("get_IsConnected").invoke(); }, false);
+    if (!connected && now - b.at > 3000) { botStop(b, "disconnected (" + opt(function () { return String(c.method("get_DisconnectedCause").invoke()); }, "?") + ")"); return; }
+    if (b.stage === "connect" && ready && !inR) {
+        var ERP = tryClass(["Photon.Realtime.EnterRoomParams"], [rtImg()]);
+        var erp = ERP.new(); erp.field("RoomName").value = Il2Cpp.string(b.room);
+        c.method("OpJoinRoom").invoke(erp);
+        b.stage = "join"; b.at = now;
+        botSay(b, "joining " + b.room);
+    } else if (b.stage === "join" && inR) {
+        b.actor = Number(c.method("get_LocalPlayer").invoke().method("get_ActorNumber").invoke());
+        try { botSpawn(b); } catch (e) { botStop(b, "rig spawn failed: " + e); return; }
+        b.stage = ""; b.last = BOT.seq;
+        botSay(b, "in " + b.room + " as actor " + b.actor);
+        notify(botName(b) + " joined " + b.room, 3, "success", "Bot");
+    } else if (b.stage === "join" && now - b.at > 12000) { botStop(b, "join timed out"); return; }
+}
+function botsTick() {
+    var now = Date.now();
+    if (BOT.pending > 0 && now >= BOT.startAt && !BOT.list.some(function (b) { return b.stage; })) {
+        BOT.pending--; BOT.startAt = now + 1500;
+        if (!inRoom()) BOT.pending = 0;
+        else try { botStart(botFreeSlot()); } catch (e) { log("bot: start failed: " + e); }
+    }
+    BOT.list.slice().forEach(function (b) { try { botStep(b, now); } catch (e) { botStop(b, "tick: " + e); } });
+    var rd = botsReady();
+    if (!rd.length) { botQueueTrim(now, 0); return; }
+    var path = p.botMode === "Follow Path";
+    rd.forEach(function (b, s) {
+        // Follow Path: everything once it's old enough (each bot one Follow Delay later than the one before);
+        // formations: only the newest batch, with the rig moved to this bot's slot
+        var wait = path ? p.botDelay * (s + 1) : 0, todo = [];
+        for (var i = 0; i < BOT.q.length; i++) { var e = BOT.q[i]; if (e.seq > b.last && now - e.at >= wait) todo.push(e); }
+        if (!todo.length) return;
+        if (!path) todo = [todo[todo.length - 1]];
+        var off = path ? null : botOffset(now, s, rd.length);
+        todo.forEach(function (e) {
+            try { botSendAs(b, e, off); b.sent++; }
+            catch (er) { if (!seenErr["bot send"]) { seenErr["bot send"] = String(er); log("bot: send failed: " + er); } }
+            b.last = e.seq;
+        });
+    });
+    botQueueTrim(now, path ? p.botDelay * rd.length : 0);
+    if (now - (BOT.diagAt || 0) > 5000) { BOT.diagAt = now; rd.forEach(function (b) { b.msg = "in " + b.room + " as actor " + b.actor + ", sent " + b.sent; }); BOT.msg = p.botMode + ", copied " + BOT.seq; }
+}
+// drops batches every bot has sent (or that are older than the longest delay needs)
+function botQueueTrim(now, keepMs) {
+    var rd = botsReady(), minLast = rd.length ? Math.min.apply(null, rd.map(function (b) { return b.last; })) : Infinity;
+    while (BOT.q.length && (BOT.q[0].seq <= minLast || now - BOT.q[0].at > keepMs + 2000 || BOT.q.length > 600)) BOT.q.shift().h.free();
+}
+// one copied batch [time, prefix, view[]...] (your view ids) -> a fresh batch with this bot's ids / position
+function botSendAs(b, e, off) {
+    var src = e.h.target; if (!alive(src)) return;
+    var sa = new Il2Cpp.Array(src.handle), out = Il2Cpp.array(C.Obj, sa.length);
+    out.set(0, boxPrim("System.Int32", botTime(b)));
+    var pre = sa.get(1); if (alive(pre)) out.set(1, pre);
+    for (var j = 2; j < sa.length; j++) {
+        var v = sa.get(j), va = new Il2Cpp.Array(v.handle), hs = Il2Cpp.Object.headerSize;
+        var nid = b.map[va.get(0).handle.add(hs).readS32()];
+        if (nid === undefined) continue;
+        var cp = new Il2Cpp.Array(new Il2Cpp.Object(va.handle).method("Clone").invoke().handle);
+        cp.set(0, boxPrim("System.Int32", nid));
+        if (off) botMoveView(cp, off);
+        out.set(j, new Il2Cpp.Object(cp.handle));
+    }
+    botRaise(b, e.code, new Il2Cpp.Object(out.handle), e.code === 206);
+}
+function botTime(b) { return Number(b.cli.method("get_LoadBalancingPeer").invoke().method("get_ServerTimeInMilliSeconds").invoke()); }
+function botRaise(b, code, content, reliable, caching) {
+    var m = findM(b.cli.class, "OpRaiseEvent", 4);
+    var RO = m.parameters[2].type.class, SO = m.parameters[3].type.class;
+    var ro = RO.new();
+    // EventCaching is a byte enum: the bridge wants a struct for enum fields ("expected a pointer"), so write the byte
+    if (caching) ro.handle.add(RO.field("CachingOption").offset).writeU8(caching);
+    m.bind(b.cli).invoke(code, content, ro, SO.field(reliable ? "SendReliable" : "SendUnreliable").value);
+}
+// slot s of n: same shapes as the Murder Mystery clone formations
+function botOffset(now, s, n) {
+    var f = fwd(G.head); f[1] = 0; var l = len3(f) || 1; f = mul3(f, 1 / l);
+    var rt = [f[2], 0, -f[0]], R = p.botRadius, t = now / 1000, m = p.botMode, o, w = (s - (n - 1) / 2) * R * 0.6;
+    if (m === "Line Behind") o = mul3(f, -(s + 1) * R);
+    else if (m === "In Front") o = add3(mul3(f, R), mul3(rt, w));
+    else if (m === "Side") o = mul3(rt, (s + 1) * R);
+    else if (m === "Wall") o = mul3(rt, w);
+    else if (m === "Tower") o = [0, (s + 1) * 1.7, 0];
+    else if (m === "On Me") o = [0, 0, 0];
+    else {
+        var a = s / n * Math.PI * 2, rr = R, y = 0;
+        if (m === "Orbit") a += t * p.botSpin * Math.PI / 180;
+        if (m === "Swarm") { a += Math.sin(t * 1.1 + s * 1.7) * 0.6; rr = R * (0.7 + 0.3 * Math.sin(t * 1.4 + s * 2.3)); y = 0.3 * Math.sin(t * 2 + s); }
+        o = [Math.cos(a) * rr, y, Math.sin(a) * rr];
+    }
+    var face = p.botFace && (m === "Orbit" || m === "Ring" || m === "Swarm" || m === "In Front");
+    return { o: o, body: opt(function () { return pos3(myNetRig()); }, null) || rigBody(G.offRig), yaw: face ? Math.round((Math.atan2(-o[0], -o[2]) * 180 / Math.PI + 360) % 360) : null };
+}
+// a rig view's data: the one world-space Vector3 near your body is the rig position (hands / head are local).
+// set a new boxed Vector3 (the original box is shared with PUN's own delta state), and the int right after it is the
+// body yaw on 2021-2023 rigs
+function botMoveView(va, off) {
+    var hs = Il2Cpp.Object.headerSize, best = -1, bd = 3;
+    for (var i = 1; i < va.length; i++) {
+        var e = va.get(i);
+        if (!alive(e) || e.class.name !== "Vector3") continue;
+        var q = e.handle.add(hs), d = len3(sub3([q.readFloat(), q.add(4).readFloat(), q.add(8).readFloat()], off.body));
+        if (d < bd) { bd = d; best = i; }
+    }
+    if (best < 0) return;
+    var q2 = va.get(best).handle.add(hs);
+    va.set(best, boxIt({ v3: add3([q2.readFloat(), q2.add(4).readFloat(), q2.add(8).readFloat()], off.o) }));
+    if (off.yaw !== null && best + 1 < va.length) {
+        var n = va.get(best + 1);
+        if (alive(n) && n.class.name === "Int32") va.set(best + 1, boxPrim("System.Int32", off.yaw));
+    }
+}
+// your rig's PhotonViews (prefab order) -> the bot's ids: same slot, the bot's actor block
+function botMine() {
+    var rig = myNetRig(); if (!rig) throw new Error("no networked rig of yours to copy");
+    if (!C.PView) throw new Error("no PhotonView class");
+    var go = rig.method("get_gameObject").invoke(), gcic = null;
+    C.GameObject.methods.forEach(function (m) { if (!gcic && m.name === "GetComponentsInChildren" && m.parameterCount === 2 && m.parameters[0].type.name === "System.Type") gcic = m; });
+    var views = gcic.bind(go).invoke(C.PView.type.object, true), ids = [];
+    for (var i = 0; i < views.length; i++) ids.push(Number(new Il2Cpp.Object(views.get(i).handle).method("get_ViewID").invoke()));
+    if (!ids.length) throw new Error("your rig has no PhotonView");
+    BOT.mine = ids; BOT.mineSet = {}; ids.forEach(function (id) { BOT.mineSet[id] = 1; });
+    return ids;
+}
+function botSpawn(b) {
+    var mine = botMine(), ids = mine.map(function (id) { return b.actor * 1000 + (id % 1000); });
+    b.map = {}; mine.forEach(function (id, j) { b.map[id] = ids[j]; });
+    var HT = tryClass(["ExitGames.Client.Photon.Hashtable"], [phImg()]);
+    var ht = HT.new(), set = findM(HT, "set_Item", 2).bind(ht);
+    var k = function (n) { return boxPrim("System.Byte", n); };
+    set.invoke(k(0), Il2Cpp.string(rigPrefabName()));
+    set.invoke(k(1), boxIt({ v3: add3(rigBody(G.offRig), [0, 0, 0]) }));
+    set.invoke(k(4), Il2Cpp.array(Il2Cpp.corlib.class("System.Int32"), ids));
+    set.invoke(k(6), boxPrim("System.Int32", botTime(b)));
+    set.invoke(k(7), boxPrim("System.Int32", ids[0]));
+    botRaise(b, 202, ht, true, 4);   // 4 = AddToRoomCache: late joiners see it, dropped when the bot leaves
+    log("bot " + (b.i + 1) + ": spawned " + rigPrefabName() + " views " + ids.join(","));
+}
+// PUN 2.4x sends List<object> (batch and each view's data) and clears / reuses those lists after the send, so the
+// hook copies their items right away; older PUN sends object[]. null for anything else
+function botItems(o) {
+    if (!alive(o)) return null;
+    var cn = o.class.name, out = [];
+    if (cn.indexOf("List`1") === 0) {
+        var items = o.field("_items").value, n = Number(o.field("_size").value);
+        for (var i = 0; i < n; i++) { var e = items.get(i); out.push(alive(e) ? e : null); }
+        return out;
+    }
+    if (cn === "Object[]") {
+        var a = new Il2Cpp.Array(o.handle);
+        for (var j = 0; j < a.length; j++) { var e2 = a.get(j); out.push(alive(e2) ? e2 : null); }
+        return out;
+    }
+    return null;
+}
+function botArr(items) { var a = Il2Cpp.array(C.Obj, items.length); items.forEach(function (e, i) { if (e) a.set(i, e); }); return a; }
+// copy your rig's views out of each serialize batch PUN sends: [time, prefix, view0[], view1[], ...]. the copy keeps
+// your view ids; each bot remaps its own when it sends
+function botHook() {
+    if (BOT.hooked) return;
+    var m = findM(tryClass(["Photon.Realtime.LoadBalancingClient"], [rtImg()]), "OpRaiseEvent", 4);
+    if (!m) throw new Error("no LoadBalancingClient.OpRaiseEvent");
+    BOT.mainH = mainCli().handle;
+    var hs = Il2Cpp.Object.headerSize;
+    Interceptor.attach(m.virtualAddress, { onEnter: function (args) {
+        try {
+            if (!BOT.list.length || !args[0].equals(BOT.mainH)) return;
+            var code = args[1].toUInt32() & 0xff;
+            if (code !== 201 && code !== 206) return;
+            if (!botsReady().length) return;
+            var src = botItems(new Il2Cpp.Object(args[2])), keep = [];
+            if (!src) return;
+            for (var i = 2; i < src.length; i++) {
+                var va = alive(src[i]) ? botItems(src[i]) : null; if (!va || !va.length) continue;
+                var b0 = va[0];
+                if (!alive(b0) || !BOT.mineSet[b0.handle.add(hs).readS32()]) continue;
+                keep.push(botArr(va));
+            }
+            if (!keep.length) return;
+            var out = Il2Cpp.array(C.Obj, keep.length + 2);
+            if (alive(src[1])) out.set(1, src[1]);
+            keep.forEach(function (cp, j) { out.set(j + 2, new Il2Cpp.Object(cp.handle)); });
+            BOT.q.push({ seq: ++BOT.seq, at: Date.now(), code: code, h: new Il2Cpp.Object(out.handle).ref(false) });
+        } catch (e) { if (!seenErr["bot copy"]) { seenErr["bot copy"] = String(e); log("bot: copy failed: " + e); } }
+    } });
+    BOT.hooked = true;
+}
+function botStop(b, why) {
+    var i = BOT.list.indexOf(b); if (i >= 0) BOT.list.splice(i, 1);
+    var c = b.cli;
+    b.cli = null; b.stage = "stopped"; b.map = {};
+    if (c) { try { c.method("Disconnect").invoke(); } catch (e) {} }
+    try { if (b.ref) b.ref.free(); } catch (e) {}
+    try { if (b.apiRef) b.apiRef.free(); } catch (e) {}
+    b.ref = null; b.api = null; b.apiRef = null;
+    if (why) { botSay(b, why); if (!/removed|off/.test(why)) notify("bot " + (b.i + 1) + ": " + why, 4, "error", "Bot"); }
+    if (!BOT.list.length) while (BOT.q.length) { try { BOT.q.shift().h.free(); } catch (e) {} }
+}
+function botsStop(why) {
+    var n = BOT.list.length; BOT.pending = 0;
+    BOT.list.slice().forEach(function (b) { botStop(b, why); });
+    if (n && why === "removed") notify("removed " + n + " bot(s)", 3, "info", "Bot");
+}
+
 onFrame(function () {
+    safe("playfab", pfTick);
     if (!init()) return;
+    if (BOT.list.length || BOT.pending) safe("bots", botsTick);
     if (!alive(G.player) || !alive(G.tagger)) { G.ok = false; return; }
     var now = Date.now(), dt = Math.min(0.1, (now - lastT) / 1000); lastT = now;
     var rk = roomKey();
@@ -3113,6 +3652,7 @@ onFrame(function () {
 });
 
 onDisable(function () {
+    try { botsStop("plugin off"); } catch (e) {}
     try { guardOff(); } catch (e) {}
     try { fpsRestore(); } catch (e) {}
     try { if (G.ok && perf2.orig) { p.perfOn = false; perfApply(); } } catch (e) {}
@@ -3195,6 +3735,8 @@ tab(function (ui) {
     }
     ui.separator();
     ui.text("STATUS");
+    if (p.pfLogin || pfs.msg) ui.text("playfab: " + (pfs.msg || (pfs.hooked ? "waiting for login" : "PlayFab not loaded yet")) + (pfs.redirected ? "   redirected " + pfs.redirected + "x" : "") + (pfs.hookErr ? "   hook error: " + pfs.hookErr.slice(0, 60) : ""));
+    if (BOT.list.length || BOT.pending) { ui.text("bots: " + BOT.list.length + (BOT.pending ? " (+" + BOT.pending + " waiting)" : "") + "   " + BOT.msg); BOT.list.forEach(function (b) { ui.text("  " + botName(b) + ": " + b.msg); }); }
     if (!G.ok) { ui.text("waiting: " + (G.initErr || "starting")); return; }
     info.lines.forEach(function (l) { ui.text(l); });
     var m = mgr();
@@ -3206,7 +3748,7 @@ tab(function (ui) {
     if (Date.now() < trans.quietUntil) ui.text("room changing: plugin paused");
     else if (trans.key === "none") ui.text("not in a room: network mods wait until you join");
     ui.text("low memory: " + (perf2.last || "not applied yet") + (perf2.freed ? "   memory freed " + perf2.freed + "x" : ""));
-    ui.text("protection: " + (pg.on ? (Date.now() < pg.graceUntil ? "on (join grace)" : "on") : (pg.failed ? "unavailable" : "off")) + "   events dropped " + pg.dropped + (blocked.length ? "   blocking " + blocked.join(", ") : ""));
+    ui.text("protection: " + (pg.on ? (Date.now() < pg.graceUntil ? "on (join grace)" : "on") : (pg.failed ? "unavailable" : "off")) + "   events dropped " + pg.dropped + (pg.evErr ? "   game OnEvent errors " + pg.evErr : "") + (blocked.length ? "   blocking " + blocked.join(", ") : ""));
     if (p.fpsSpoof) ui.text("fps spoof (" + p.fpsFake + "): " + (fsp.found || "looking...") + (fsp.swapped ? "   swapped " + fsp.swapped + " game sends" : ""));
     if (p.fpsSpoof || fsp.carrier) ui.text("fps board: " + (fsp.carrier ? fsp.carrier + " (real " + (fsp.realBoard || "?") + ", replaced " + (fsp.boardSwaps || 0) + "x)" : (fsp.boardHooked ? "watching for the fps method..." : fsp.boardFailed ? "no fps board in this copy" : "not hooked yet")));
     if (fsp.diag) fsp.diag.forEach(function (l) { ui.text("fps finder: " + l); });
@@ -3224,4 +3766,4 @@ tab(function (ui) {
     else ui.text("errors: none so far");
 });
 
-log("gtag copies plugin v3.3.7 loaded");
+log("gtag copies plugin v3.5.2 loaded");

@@ -1,6 +1,6 @@
 {
  "v": 1,
- "generated": "2026-11-29T17:14:59Z",
+ "generated": "2026-11-29T19:05:07Z",
  "plugins": [
   {
    "id": "buddy-beatdown",
@@ -330,7 +330,7 @@
    "name": "Gorilla Tag Copies",
    "trusted": true,
    "author": "idiotthemodder",
-   "desc": "For Gorilla Tag copies (fan games on an old GT build, like PEPSI, StarSeed Tag, UnityTag). Loads only in known copies. Room tools, tag / vibrate / material, movement, PeakPriv ports, flood protection, player inspector, low memory mode.",
+   "desc": "For Gorilla Tag copies (fan games on an old GT build, like PEPSI, StarSeed Tag, UnityTag). Loads only in known copies. Room tools, tag / vibrate / material, movement, PeakPriv ports, flood protection, player inspector, low memory mode, bots (extra players that join your room and orbit / follow you). The auth-token flag is the bots saving their own PlayFab sessions in the game folder so relaunching does not log in again; your account is not touched.",
    "game": [
     "com.PEPSI",
     "beetlemods.somerandomgameidk",
@@ -350,19 +350,19 @@
     "com.blitz.tag",
     "com.Milk.CCL.IresTag"
    ],
-   "version": "a2fe109fafe0",
+   "version": "bce064f02e0c",
    "updated": "2026-11-29",
    "files": [
     {
      "name": "gtag_copies.js",
      "path": "official/gtag-copies/gtag_copies.js",
-     "sha256": "da6d5f69ec936300ba0f24b5f6e455dfe3fb2ac78a1f047137ef8dd062047135",
-     "size": 213874
+     "sha256": "60c422df9c746661953b1138ba89732d957a9c8f7f12d78b48b415565b54cc0e",
+     "size": 249882
     }
    ],
    "scan": {
-    "high": 0,
-    "medium": 0,
+    "high": 1,
+    "medium": 1,
     "low": 2
    }
   },
