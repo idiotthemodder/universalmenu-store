@@ -1,6 +1,6 @@
 {
  "v": 1,
- "generated": "2026-11-29T19:05:07Z",
+ "generated": "2026-11-30T04:23:27Z",
  "plugins": [
   {
    "id": "buddy-beatdown",
@@ -348,22 +348,65 @@
     "com.LuckTaggers.Tricksy",
     "com.sillygames.gorillaroomremastered",
     "com.blitz.tag",
-    "com.Milk.CCL.IresTag"
+    "com.Milk.CCL.IresTag",
+    "com.prismtag"
    ],
-   "version": "bce064f02e0c",
-   "updated": "2026-11-29",
+   "version": "95317074dd99",
+   "updated": "2026-11-30",
    "files": [
     {
      "name": "gtag_copies.js",
      "path": "official/gtag-copies/gtag_copies.js",
-     "sha256": "60c422df9c746661953b1138ba89732d957a9c8f7f12d78b48b415565b54cc0e",
-     "size": 249882
+     "sha256": "3e77b40599dc041296cfad133b39add5d39eb8bf1ea657bc0edc323caf86920c",
+     "size": 301505
     }
    ],
    "scan": {
     "high": 1,
     "medium": 1,
-    "low": 2
+    "low": 1
+   }
+  },
+  {
+   "id": "gtag-pcbots",
+   "name": "Gorilla Tag Copies: PC Bots",
+   "trusted": true,
+   "author": "idiotthemodder",
+   "desc": "PC-hosted bots for Gorilla Tag copies, controlled from the headset. Needs the pcbots program running on your PC (connects to it through adb reverse on port 8790, or a LAN address). Each bot is its own Photon client and PlayFab account on the PC, so the headset pays nothing: spawn, formations, dance moves, looks, replay, soundboard, tracker; they follow you between rooms. Works next to Gorilla Tag Copies.",
+   "game": [
+    "com.PEPSI",
+    "beetlemods.somerandomgameidk",
+    "com.Leo.Agora",
+    "ORIGINAL.GTAG",
+    "com.MobyStudios.StarSeedTag",
+    "com.karma.funmonkehorror",
+    "com.jukeboystudios.bananataggersv1",
+    "com.ProjectApexv5.ProjectApexv5",
+    "nkhhi.gorillatag",
+    "com.antifridaroot.antiverityroot",
+    "com.HyperGamesLLC.HypersGTH",
+    "com.BBLDestroyer77.DiddybludHorrorV2",
+    "com.ZoomTagge.ZoomTaggers",
+    "com.LuckTaggers.Tricksy",
+    "com.sillygames.gorillaroomremastered",
+    "com.blitz.tag",
+    "com.Milk.CCL.IresTag",
+    "com.prismtag"
+   ],
+   "version": "8be41d6ca7cf",
+   "updated": "2026-11-30",
+   "files": [
+    {
+     "name": "gtag_pcbots.js",
+     "path": "official/gtag-pcbots/gtag_pcbots.js",
+     "sha256": "9c18534eb31d06f0ce12377ad3227d3a23c08910bbbc72f128c8318a6c3f1d02",
+     "size": 50924
+    }
+   ],
+   "scan": {
+    "high": 1,
+    "medium": 0,
+    "low": 0
    }
   },
   {

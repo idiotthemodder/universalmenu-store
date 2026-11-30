@@ -1,7 +1,7 @@
 // gtag_copies.js - plugin for Gorilla Tag copies (fan games built on an old Gorilla Tag build with their own
 // Photon app id) for the universal menu (v3.2). Checked against com.PEPSI (obfuscated late-2022 base) and
 // com.MobyStudios.StarSeedTag 1.1.43 (plain 2023 base with Hunt / Paintbrawl / CTF / Ball modes), both Unity 2021.3.33.
-// game: com.PEPSI, beetlemods.somerandomgameidk, com.Leo.Agora, ORIGINAL.GTAG, com.MobyStudios.StarSeedTag, com.karma.funmonkehorror, com.jukeboystudios.bananataggersv1, com.ProjectApexv5.ProjectApexv5, nkhhi.gorillatag, com.antifridaroot.antiverityroot, com.HyperGamesLLC.HypersGTH, com.BBLDestroyer77.DiddybludHorrorV2, com.ZoomTagge.ZoomTaggers, com.LuckTaggers.Tricksy, com.sillygames.gorillaroomremastered, com.blitz.tag, com.Milk.CCL.IresTag
+// game: com.PEPSI, beetlemods.somerandomgameidk, com.Leo.Agora, ORIGINAL.GTAG, com.MobyStudios.StarSeedTag, com.karma.funmonkehorror, com.jukeboystudios.bananataggersv1, com.ProjectApexv5.ProjectApexv5, nkhhi.gorillatag, com.antifridaroot.antiverityroot, com.HyperGamesLLC.HypersGTH, com.BBLDestroyer77.DiddybludHorrorV2, com.ZoomTagge.ZoomTaggers, com.LuckTaggers.Tricksy, com.sillygames.gorillaroomremastered, com.blitz.tag, com.Milk.CCL.IresTag, com.prismtag
 //
 // Loads in every game, but stays idle unless it finds Gorilla Tag's own classes (GorillaTagger + a
 // GorillaLocomotion player). Everything is looked up by name the first time it is used, so one file works on
@@ -13,7 +13,8 @@
 // What is in here:
 //   PlayFab    LoginWithCustomID on startup (device id or custom text), swaps the game's own PlayFab login
 //   Bots       extra Photon clients (each its own PlayFab custom-id login, + "_bot", "_bot2", ...) that join your
-//              room and move around you in formations (orbit, ring, line, wall, tower, swarm, follow path)
+//              room and move around you in formations (orbit, ring, line, wall, tower, swarm, follow path); live
+//              names, colour (stump trick, rainbow), your fit or a player's, your properties, PlayFab display name
 //   Room       room / region / app id / ping / master info, join by code, join random, leave, reconnect,
 //              nickname, become master, master-only: lock / hide room, max players, anti AFK kick
 //   Players    per-player list: tag, vibrate, slow, mat, teleport to, give master
@@ -39,6 +40,14 @@
 //              every custom property) + mod check flags (master steals, speed, long arms, floods, frozen rig,
 //              hovering, teleports, head mods, fake lag, name / colour changers, fast updates, gun pose)
 //
+//   v3.8      bots: ~10x less work per bot (incoming read at 10 Hz with stale movement dropped undecoded, raw native
+//              calls, cached send options / boxes), GorillaNot room size raised with the room (the kick past 11),
+//              lobby replay played by the bots, player tracker (FindFriends scout + auto join), scoreboard error
+//              fix, mute game logs. PEPSI's anti-cheat neutralizer is its own plugin (gtag_anticheat.js) and PC-hosted
+//              bots are gtag_pcbots.js + ~/Mods/pcbots
+//   v3.9      ID gun: aim at a player, trigger grabs their user id into the Picked ID selector (show / track /
+//              use as custom id). guns rebuild their line after a scene change and fall back to other shaders
+//
 // Left out on purpose: crash all / crash player, lag all (lobby DoS), kick (CloseConnection) and anything
 // that writes real currency. The spam features have a rate floor so Photon doesn't drop YOUR connection for
 // flooding (it disconnects the sender, not the room).
@@ -46,6 +55,9 @@
 var input = ui.input;
 var X = ui.read3;
 var BTNS = ["Right Trigger", "Left Trigger", "A", "B", "X", "Y"];
+// ID gun picks: the select below renders this array by reference, so entries pushed later show up in it
+var IDG_OPTS = ["None"];
+var IDG = { map: {}, prevT: false, lock: null };
 
 var DEFS = [
     { type: "button", label: "Disconnect (Photon)", onClick: function () { run(photonDisconnect); } },
@@ -56,7 +68,8 @@ var DEFS = [
     { type: "button", label: "Login With Custom ID Now", onClick: function () { run(function () { pfLoginNow(true); }); }, desc: "logs in again with the custom id, disconnecting Photon first so the game reconnects with the new account" },
     { type: "label", label: "Bot" },
     { type: "text", key: "botName", label: "Bot Name", default: "BOT" },
-    { type: "int", key: "botCount", label: "Bot Count", min: 1, max: 9, default: 1, desc: "each bot is its own PlayFab account (custom id + _bot, _bot2, ...) and takes a player slot in the room" },
+    { type: "int", key: "botCount", label: "Bot Count", min: 1, max: 50, default: 1, desc: "each bot is its own PlayFab account (custom id + _bot, _bot2, ...) and takes a player slot: capped by the room's free slots. every bot is also a connection on the copy's Photon app: small copies on Photon's free plan allow about 20 online in the WHOLE game, and going over locks everyone out" },
+    { type: "bool", key: "botRaise", label: "Raise Room Limit For Bots (master)", default: false, desc: "when you're master and the room is full, raises its max players so the next bot fits (up to 255). without master, bots stop at the room's limit" },
     { type: "select", key: "botMode", label: "Bot Formation", options: ["Orbit", "Ring", "Line Behind", "In Front", "Side", "Wall", "Tower", "Swarm", "Follow Path", "On Me"], default: "Orbit", desc: "where the bots stand around you (same shapes as the Murder Mystery clones). Follow Path replays your movement late, each bot one Follow Delay after the last, so they trail you in a line" },
     { type: "float", key: "botRadius", label: "Bot Distance (m)", min: 0.5, max: 6, default: 1.5, decimals: 1 },
     { type: "float", key: "botSpin", label: "Bot Orbit Speed (deg/s)", min: 10, max: 360, default: 90, decimals: 0 },
@@ -64,6 +77,50 @@ var DEFS = [
     { type: "int", key: "botDelay", label: "Follow Delay (ms)", min: 200, max: 3000, default: 700, desc: "Follow Path only: how far behind you (or the bot in front) each bot replays your movement" },
     { type: "button", label: "Spawn Bots", onClick: function () { run(botsSpawn); }, desc: "adds bots until there are Bot Count of them: each logs into PlayFab with its own custom id, joins your room, spawns a rig and moves in the formation" },
     { type: "button", label: "Remove Bots", onClick: function () { run(function () { botsStop("removed"); }); } },
+    { type: "bool", key: "botProj", label: "Bots Shoot Projectiles", default: false, desc: "each bot fires the projectile picked in the Projectile section (Projectile / rainbow / speed) from its own rig through the game's slingshot RPC. needs a room with a game manager" },
+    { type: "select", key: "botProjAim", label: "Bot Aim", options: ["Where I Aim", "At Players", "At Me", "Up (Fountain)", "Random"], default: "Where I Aim", desc: "Where I Aim = the way your right hand points; At Players = the nearest real player to each bot" },
+    { type: "int", key: "botProjMs", label: "Bot Shot Interval (ms)", min: 100, max: 2000, default: 300, desc: "per bot. 100 ms floor: faster and Photon drops that bot for flooding" },
+    { type: "label", label: "Bot Looks" },
+    { type: "bool", key: "botAutoLook", label: "Copy My Look On Join", default: true, desc: "a couple of seconds after each bot joins: your player properties, your fit and your colour (the colour walks it to the stump for a moment)" },
+    { type: "select", key: "botNameStyle", label: "Bot Names", options: ["Numbered", "Same Name", "Copy Mine", "Random"], default: "Numbered", desc: "Numbered = Bot Name + 2, 3...; Copy Mine = your nickname; Random = monke-ish names. new bots use it, Rename Bots applies it now" },
+    { type: "button", label: "Rename Bots", onClick: function () { run(botsRename); }, desc: "changes every bot's nickname live (board + name tag)" },
+    { type: "button", label: "Set Bots' PlayFab Names", onClick: function () { run(botsPlayFabName); }, desc: "saves the name as each bot account's PlayFab display name, for copies that read it from there" },
+    { type: "float", key: "botR", label: "Bot Red", min: 0, max: 1, default: 0.2, decimals: 2 },
+    { type: "float", key: "botG", label: "Bot Green", min: 0, max: 1, default: 0.6, decimals: 2 },
+    { type: "float", key: "botB", label: "Bot Blue", min: 0, max: 1, default: 1, decimals: 2 },
+    { type: "button", label: "Set Bot Colour", onClick: function () { run(function () { botsColor([p.botR, p.botG, p.botB]); }); }, desc: "each bot walks to the colour stump, sends the colour through the game's own RPC, then goes back to the formation" },
+    { type: "button", label: "Bots Copy My Colour", onClick: function () { run(function () { botsColor(myColor()); }); } },
+    { type: "bool", key: "botRainbow", label: "Rainbow Bots", default: false, desc: "the bots stay at the colour stump and cycle colours (each a different hue). turn off to send them back" },
+    { type: "button", label: "Bots Copy My Fit", onClick: function () { run(function () { botsWear(fitOfRig(myNetRig()), "your fit"); }); }, desc: "or press Bots Wear on a player below to copy theirs. copies that check ownership only show what the bot account owns" },
+    { type: "button", label: "Clear Bot Fits", onClick: function () { run(function () { botsWear(fitOfRig(myNetRig()).map(function () { return "null"; }), "nothing"); }); } },
+    { type: "button", label: "Copy My Properties To Bots", onClick: function () { run(function () { botEach(botCopyProps, "properties copied"); }); }, desc: "your player's custom properties on every bot (for copies that kick players missing them)" },
+    { type: "bool", key: "gnSync", label: "Raise GorillaNot Room Size", default: true, desc: "Gorilla Tag's own GorillaNot (in every copy) leaves any room with more players than its roomSize (10): that was the kick past 11 bots. keeps yours at the room's max players. other players' clients still run theirs" },
+    { type: "label", label: "Lobby Replay (played by the bots)" },
+    { type: "bool", key: "recOn", label: "Record Lobby", default: false, desc: "keeps the last Record Length seconds of every other player's movement in this room (not the bots). turns itself off when you leave the room or start a replay" },
+    { type: "int", key: "recLen", label: "Record Length (s)", min: 10, max: 180, default: 60, desc: "memory grows with players x seconds: 60 s of a full lobby is fine" },
+    { type: "bool", key: "recMe", label: "Record Me Too", default: false },
+    { type: "select", key: "rpPlace", label: "Replay Place", options: ["Where It Happened", "Around Me"], default: "Where It Happened", desc: "Around Me moves the whole replay so the busiest recorded player starts where you stand" },
+    { type: "bool", key: "rpNames", label: "Bots Take Their Names", default: true, desc: "each bot uses the nickname of the player it replays, and gets its own back afterwards" },
+    { type: "bool", key: "rpLoop", label: "Loop Replay", default: false },
+    { type: "button", label: "Replay With Bots", onClick: function () { run(replayStart); }, desc: "each ready bot replays one recorded player (the busiest first): spawn as many bots as players you want back" },
+    { type: "button", label: "Stop Replay", onClick: function () { run(function () { replayStop("stopped"); }); } },
+    { type: "button", label: "Clear Recording", onClick: function () { run(function () { if (RP.on) replayStop("cleared"); recStop("cleared"); p.recOn = false; recFree(); notify("recording cleared", 2, "info", "Replay"); }); } },
+    { type: "label", label: "Player Tracker" },
+    { type: "bool", key: "trackOn", label: "Player Tracker", default: false, desc: "a scout client (custom id + _scout, one more Photon connection) asks Photon's FindFriends where the user ids below are: online or not and which room, private rooms included" },
+    { type: "text", key: "trackIds", label: "User IDs (comma separated)", default: "", desc: "the id the ID button in the player list shows, or press Track on a player" },
+    { type: "int", key: "trackSec", label: "Check Every (s)", min: 5, max: 120, default: 20 },
+    { type: "bool", key: "trackAuto", label: "Auto Join Them", default: false, desc: "joins a tracked player's room when they show up in one (at most every 20 s)" },
+    { type: "button", label: "Check Now", onClick: function () { TRK.askAt = 0; } },
+    { type: "label", label: "ID Gun" },
+    { type: "bool", key: "idGun", label: "ID Gun [G + T]", default: false, desc: "hold right grip: a line comes out of your hand and turns green on a player. pull trigger to grab their user id into Picked ID below" },
+    { type: "select", key: "idPick", label: "Picked ID", options: IDG_OPTS, default: "None", desc: "every id the ID gun grabbed this session, newest selected" },
+    { type: "button", label: "Show Picked ID", onClick: function () { run(function () { var e = idgSel(); console.log("[id] " + e.name + "  user " + e.uid); notify(e.name + ": " + e.uid, 8, "info", "Picked ID"); }); } },
+    { type: "button", label: "Track Picked ID", onClick: function () { run(function () { var e = idgSel(); trkAdd(e.uid, e.name); }); }, desc: "adds it to the Player Tracker's User IDs" },
+    { type: "button", label: "Use Picked ID As Custom ID", onClick: function () { run(function () { var e = idgSel(); p.pfCustomId = e.uid; p.pfIdMode = "Custom"; notify("Custom ID set to " + e.name + "'s id (press Login With Custom ID Now to use it). this is a new account of your own, not theirs", 6, "info", "Picked ID"); }); } },
+    { type: "button", label: "Clear Picked IDs", onClick: function () { IDG_OPTS.length = 1; IDG.map = {}; p.idPick = "None"; } },
+    { type: "label", label: "Game Fixes" },
+    { type: "bool", key: "sbFix", label: "Scoreboard Error Fix", default: true, desc: "PEPSI's scoreboard lines threw an error every frame for every player without a rig (bots, extra players): ~125 logged exceptions a second. pauses those lines until their player has a rig" },
+    { type: "bool", key: "quietLogs", label: "Mute Game Logs", default: false, desc: "turns off Unity's logger: no more logcat spam from the game (makes logcat useless for debugging the game while on)" },
     { type: "label", label: "Low Memory / Performance" },
     { type: "bool", key: "perfOn", label: "Low Memory Mode", default: true, desc: "turns the game's own graphics down so it uses far less RAM and runs smoother. the first apply hitches once while textures reload" },
     { type: "select", key: "texLimit", label: "Texture Quality", options: ["Full", "Half", "Quarter"], default: "Half", desc: "half = about a quarter of the texture memory" },
@@ -315,7 +372,7 @@ var DEFS = [
     { type: "bool", key: "antiAfk", label: "Anti AFK Kick", default: true },
     { type: "button", label: "Lock / Unlock Room (master)", onClick: function () { run(function () { roomToggle("IsOpen"); }); } },
     { type: "button", label: "Hide / Show Room (master)", onClick: function () { run(function () { roomToggle("IsVisible"); }); } },
-    { type: "int", key: "maxPlayers", label: "Max Players", min: 1, max: 20, default: 10 },
+    { type: "int", key: "maxPlayers", label: "Max Players", min: 1, max: 255, default: 10 },
     { type: "button", label: "Set Max Players (master)", onClick: function () { run(setMaxPlayers); } },
     { type: "select", key: "modeSel", label: "Game Mode", options: ["Infection", "Hunt", "Battle"], default: "Infection" },
     { type: "button", label: "Switch Game Mode (master)", onClick: function () { run(switchMode); }, desc: "swaps the room's game manager. copies that never had a mode won't have its prefab" },
@@ -814,6 +871,13 @@ function projPick() {
     return p.projRainbow ? l[Math.floor(Math.random() * l.length)] : l[Math.min(p.projIdx, l.length - 1)];
 }
 function launchProj(from, velv) {
+    var a = projArgs(from, velv);
+    rpc(mgrView(), "LaunchSlingshotProjectile", RT.All, a.args);
+    proj.sent = (proj.sent || 0) + 1; proj.lastName = a.name; proj.lastAt = Date.now();
+    if (p.projFeedback) shotFeedback();
+}
+// LaunchSlingshotProjectile arguments for a shot (also sent by the bots, from their own clients)
+function projArgs(from, velv) {
     var m = mgr(); if (!m || !hasM(m.class, "LaunchSlingshotProjectile")) throw new Error("this copy has no LaunchSlingshotProjectile RPC");
     var pr = projPick(), tr0 = 0;
     if (proj.trails && proj.trails.length) {
@@ -832,9 +896,7 @@ function launchProj(from, velv) {
         if (t.indexOf("Single") >= 0) return { f: 1 };
         return { i: proj.count };
     });
-    rpc(mgrView(), "LaunchSlingshotProjectile", RT.All, args);
-    proj.sent = (proj.sent || 0) + 1; proj.lastName = pr.name; proj.lastAt = Date.now();
-    if (p.projFeedback) shotFeedback();
+    return { args: args, name: pr.name };
 }
 function shotFeedback() {
     if (hasM(G.tagger.class, "StartVibration")) safe("shot buzz", function () { call(G.tagger, "StartVibration", [false, 0.4, 0.05]); });
@@ -846,7 +908,7 @@ function shotFeedback() {
 }
 function projStep(now) {
     var ms = Math.max(50, p.projDelay);
-    if (p.projSpam && input.grip(1) && !p.tagGun && !p.vibGun && !p.slowGun && !p.matGun && !p.teleGun && !p.prefabGun && !p.grabGun && !p.grapple && now - proj.last > ms) {
+    if (p.projSpam && input.grip(1) && !p.tagGun && !p.vibGun && !p.slowGun && !p.matGun && !p.teleGun && !p.prefabGun && !p.grabGun && !p.idGun && !p.grapple && now - proj.last > ms) {
         proj.last = now;
         safe("projectile spam", function () { var d = fwd(G.rightHand); launchProj(add3(pos3(G.rightHand), mul3(d, 0.2)), mul3(d, p.projSpeed)); });
     }
@@ -1400,8 +1462,6 @@ function guardOn() {
         var ED = m.parameters[0].type.class;
         var offCode = ED.field("Code").offset, offSender = ED.field("sender").offset;
         var st = m.isStatic, addr = m.virtualAddress;
-        var sig = st ? ["pointer", "pointer"] : ["pointer", "pointer", "pointer"];
-        var orig = new NativeFunction(addr, "void", sig);
         function check(ev) {
             if (ev.isNull()) return false;
             var code = ev.add(offCode).readU8(), sender = ev.add(offSender).readS32(), now = Date.now();
@@ -1423,15 +1483,21 @@ function guardOn() {
             if (drop) { pg.dropped++; pg.by[sender] = (pg.by[sender] || 0) + 1; }
             return drop;
         }
-        pg.cb = st
-            ? new NativeCallback(function (ev, mi) { var d = false; try { d = check(ev); } catch (e) {} if (!d) { try { orig(ev, mi); } catch (e) { pg.evErr = (pg.evErr || 0) + 1; } } }, "void", sig)
-            : new NativeCallback(function (self, ev, mi) { var d = false; try { d = check(ev); } catch (e) {} if (!d) { try { orig(self, ev, mi); } catch (e) { pg.evErr = (pg.evErr || 0) + 1; } } }, "void", sig);
-        Interceptor.replace(addr, pg.cb);
+        // v3.8.1: watch-only hook. it used to replace OnEvent and call the original from the hook, and an exception in
+        // the original (a modder's malformed event) unwound into the Frida frame and aborted the game. a dropped event
+        // now gets its code swapped for 0 (PUN ignores it) while OnEvent runs, and put back after
+        pg.listener = Interceptor.attach(addr, {
+            onEnter: function (args) {
+                var ev = st ? args[0] : args[1];
+                try { if (check(ev)) { this.ev = ev; this.code = ev.add(offCode).readU8(); ev.add(offCode).writeU8(0); } } catch (e) {}
+            },
+            onLeave: function () { if (this.ev) { try { this.ev.add(offCode).writeU8(this.code); } catch (e) {} } },
+        });
         pg.on = true; pg.addr = addr;
-        log("protection: hooked PhotonNetwork.OnEvent (native, code@" + offCode + " sender@" + offSender + ")");
+        log("protection: watching PhotonNetwork.OnEvent (code@" + offCode + " sender@" + offSender + ")");
     } catch (e) { pg.failed = true; log("protection unavailable: " + e); }
 }
-function guardOff() { if (pg.on) { try { Interceptor.revert(pg.addr); Interceptor.flush(); } catch (e) {} pg.on = false; pg.addr = null; } }
+function guardOff() { if (pg.on) { try { if (pg.listener) pg.listener.detach(); Interceptor.flush(); } catch (e) {} pg.listener = null; pg.on = false; pg.addr = null; } }
 function nameOfActor(a) { for (var i = 0; i < info.players.length; i++) if (info.players[i].a === Number(a)) return info.players[i].name; return "#" + a; }
 function guardStep(now) {
     var want = !!(p.rpcGuard || p.rigGuard || p.spawnGuard);
@@ -1569,7 +1635,13 @@ function gunMat(c) {
     return (matCache[key] = gunMatNew(c));
 }
 function gunMatNew(c) {
-    var sh = core().class("UnityEngine.Shader").method("Find").invoke(Il2Cpp.string("GUI/Text Shader"));
+    // GUI/Text Shader draws on top of everything; stripped from some builds, so try other always-included unlit ones
+    var S = core().class("UnityEngine.Shader"), sh = null;
+    ["GUI/Text Shader", "Sprites/Default", "Unlit/Color", "Universal Render Pipeline/Unlit", "Hidden/Internal-Colored", "Standard"].some(function (n) {
+        var x = opt(function () { return S.method("Find").invoke(Il2Cpp.string(n)); }, null);
+        if (alive(x)) { sh = x; return true; } return false;
+    });
+    if (!sh) throw new Error("no usable shader for the gun line");
     var M = core().class("UnityEngine.Material"), m = M.alloc(), ctor = null;
     M.methods.forEach(function (x) { if (!ctor && x.name === ".ctor" && x.parameterCount === 1 && x.parameters[0].type.name === "UnityEngine.Shader") ctor = x; });
     ctor.bind(m).invoke(sh);
@@ -1577,17 +1649,31 @@ function gunMatNew(c) {
     return m;
 }
 function gunObjs() {
+    if (gun.line && (!alive(gun.line.go) || !alive(gun.dot) || !alive(gun.line.lr))) gun.line = gun.dot = null; // scene change destroyed them
     if (gun.line) return;
     var go = C.GameObject.alloc(); go.method(".ctor", 1).invoke(Il2Cpp.string("gtc_gun_line"));
     var LR = tryClass(["UnityEngine.LineRenderer"], [core()]);
     var lr = go.method("AddComponent", 1).invoke(LR.type.object);
-    lr.method("set_startWidth").invoke(0.01); lr.method("set_endWidth").invoke(0.01);
+    lr.method("set_startWidth").invoke(0.012); lr.method("set_endWidth").invoke(0.012);
+    safe("gun line setup", function () { lr.method("set_positionCount").invoke(2); lr.method("set_useWorldSpace").invoke(true); lr.method("set_numCapVertices").invoke(4); });
+    safe("gun line shadows", function () { lr.method("set_shadowCastingMode").invoke(0); lr.method("set_receiveShadows").invoke(false); });
     lr.method("set_material").invoke(gunMat([1, 1, 1, 1]));
+    safe("dontdestroy", function () { C.UObject.method("DontDestroyOnLoad").invoke(go); });
     var dot = C.GameObject.method("CreatePrimitive").invoke(0);
     safe("dotcol", function () { C.UObject.method("Destroy", 1).invoke(dot.method("GetComponent", 1).invoke(physics().class("UnityEngine.Collider").type.object)); });
     tr(dot).method("set_localScale").invoke([0.1, 0.1, 0.1]);
     dot.method("GetComponent", 1).invoke(core().class("UnityEngine.Renderer").type.object).method("set_material").invoke(gunMat([0.2, 0.5, 1, 1]));
-    gun.line = { go: go, lr: lr }; gun.dot = dot;
+    safe("dontdestroy", function () { C.UObject.method("DontDestroyOnLoad").invoke(dot); });
+    gun.line = { go: go, lr: lr, col: "" }; gun.dot = dot;
+}
+// line + dot colour, only re-set when it changes
+function gunColor(c) {
+    var k = c.join(",");
+    if (!gun.line || gun.line.col === k) return;
+    gun.line.col = k;
+    var m = gunMat(c);
+    gun.line.lr.method("set_material").invoke(m);
+    gun.dot.method("GetComponent", 1).invoke(core().class("UnityEngine.Renderer").type.object).method("set_material").invoke(m);
 }
 function gunShow(on) { if (gun.line) { gun.line.go.method("SetActive").invoke(on); gun.dot.method("SetActive").invoke(on); } }
 function gunClear() { try { if (gun.line) { C.UObject.method("Destroy", 1).invoke(gun.line.go); C.UObject.method("Destroy", 1).invoke(gun.dot); } } catch (e) {} gun.line = gun.dot = null; }
@@ -1604,16 +1690,20 @@ function nearestRig(p3, maxD) {
     return best;
 }
 function gunStep(now) {
-    var any = (p.tagGun || p.vibGun || p.slowGun || p.matGun || p.teleGun || p.prefabGun || p.rigGun || p.grabGun) && input.grip(1);
-    if (!any) { if (!(p.grapple && input.grip(1))) gunShow(false); return; }
+    var any = (p.tagGun || p.vibGun || p.slowGun || p.matGun || p.teleGun || p.prefabGun || p.rigGun || p.grabGun || p.idGun) && input.grip(1);
+    if (!any) { IDG.prevT = false; if (!(p.grapple && input.grip(1))) gunShow(false); return; }
     gunObjs();
     var a = aimRay();
     var hit = nearestRig(a.to, 1.2);
     var to = hit ? rigBody(hit) : a.to;
     gun.line.lr.method("SetPosition").invoke(0, a.from); gun.line.lr.method("SetPosition").invoke(1, to);
     tr(gun.dot).method("set_position").invoke(to);
+    gunColor(hit ? [0.2, 1, 0.3, 1] : [1, 1, 1, 1]);
     gunShow(true);
-    if (input.trigger(1) < 0.6 || now - gun.last < p.spamMs) return;
+    var trig = input.trigger(1) >= 0.6;
+    if (p.idGun && trig && !IDG.prevT) safe("id gun", function () { idgGrab(hit); });
+    IDG.prevT = trig;
+    if (!trig || now - gun.last < p.spamMs) return;
     gun.last = now;
     if (p.teleGun) teleportHeadTo(add3(a.to, [0, 1.6, 0]));
     if (p.rigGun) rgun.at = add3(a.to, [0, 0.45, 0]);
@@ -1625,6 +1715,26 @@ function gunStep(now) {
     if (p.vibGun) safe("vib gun", function () { vibrate(pl); });
     if (p.slowGun) safe("slow gun", function () { slow(pl); });
     if (p.matGun) safe("mat gun", function () { setMatOther(pl, Math.floor(Math.random() * Math.max(1, matCount()))); });
+}
+// ID gun: one grab per trigger pull. the user id comes from Photon (rooms that don't publish user ids give "")
+function idgGrab(hit) {
+    if (!hit) { notify("not aiming at a player (line turns green on one)", 2, "warning", "ID Gun"); return; }
+    var pl = playerOfRig(hit);
+    if (!pl) { notify("that rig has no player (bot / clone?)", 2, "warning", "ID Gun"); return; }
+    var a0 = actor(pl), name = pname(pl);
+    var uid = opt(function () { return str(pl.method("get_UserId").invoke()); }, "");
+    if (!uid && ins.by[a0]) uid = ins.by[a0].uid || "";
+    if (!uid) { notify(name + " has no user id: this room doesn't publish them", 3, "warning", "ID Gun"); return; }
+    var label = name + "  (" + uid.slice(0, 16) + ")";
+    if (!IDG.map[label]) { IDG.map[label] = { uid: uid, name: name }; IDG_OPTS.push(label); }
+    p.idPick = label;
+    console.log("[id gun] " + name + "  actor " + a0 + "  user " + uid);
+    notify(name + ": " + uid, 5, "success", "ID Gun");
+}
+function idgSel() {
+    var e = IDG.map[p.idPick];
+    if (!e) throw new Error("no id picked: use the ID Gun on a player first");
+    return e;
 }
 
 // ------------------------------------------------------------------------------------------
@@ -1658,7 +1768,7 @@ function movementStep(dt) {
     // platforms
     if (p.platforms) {
         if (input.grip(0)) { if (!mv.platL) mv.platL = makePlat(G.leftHand); } else if (mv.platL) { C.UObject.method("Destroy", 1).invoke(mv.platL); mv.platL = null; }
-        if (input.grip(1) && !p.tagGun && !p.vibGun && !p.slowGun && !p.matGun && !p.teleGun && !p.prefabGun && !p.rigGun && !p.grabGun && !p.grapple) { if (!mv.platR) mv.platR = makePlat(G.rightHand); } else if (mv.platR) { C.UObject.method("Destroy", 1).invoke(mv.platR); mv.platR = null; }
+        if (input.grip(1) && !p.tagGun && !p.vibGun && !p.slowGun && !p.matGun && !p.teleGun && !p.prefabGun && !p.rigGun && !p.grabGun && !p.idGun && !p.grapple) { if (!mv.platR) mv.platR = makePlat(G.rightHand); } else if (mv.platR) { C.UObject.method("Destroy", 1).invoke(mv.platR); mv.platR = null; }
     }
     // noclip
     var clip = p.noclip && btnHeld(p.clipBtn);
@@ -1904,7 +2014,8 @@ function hopStep(now) {
 
 // ---- auto rejoin
 var rj = { last: "", wasIn: false, pending: false, at: 0, tries: 0, intentUntil: 0 };
-function markIntent() { rj.intentUntil = Date.now() + 10000; }
+// shared with gtag_anticheat.js / gtag_pcbots.js: "the plugin asked for this leave / disconnect / join"
+function markIntent() { rj.intentUntil = Date.now() + 10000; globalThis.__gtcIntentUntil = rj.intentUntil; }
 function netState() { return opt(function () { return String(pn("get_NetworkClientState")); }, "?"); }
 function rejoinStep(now) {
     var rk = trans.key, inR = rk && rk !== "none";
@@ -2087,6 +2198,7 @@ function grappleStep(dt) {
     gunObjs();
     gun.line.lr.method("SetPosition").invoke(0, from); gun.line.lr.method("SetPosition").invoke(1, to);
     tr(gun.dot).method("set_position").invoke(to);
+    gunColor(b2.hook ? [0.2, 1, 0.3, 1] : [1, 1, 1, 1]);
     gunShow(true);
     if (!b2.hook) return;
     var d = sub3(b2.hook, pos3(G.body));
@@ -3247,7 +3359,8 @@ function rtImg() { return img("PhotonRealtime"); }
 function phImg() { return img("Photon3Unity3D"); }
 // PUN2 keeps it in a static field (no getter on StarSeed)
 function mainCli() { var c = opt(function () { return C.PN.field("NetworkingClient").value; }, null) || opt(function () { return pn("get_NetworkingClient"); }, null); if (!alive(c)) throw new Error("no PhotonNetwork.NetworkingClient"); return c; }
-function botSay(b, m) { b.msg = m; log("bot " + (b.i + 1) + ": " + m); }
+function botLabel(b) { return b.scout ? "tracker" : "bot " + (b.i + 1); }
+function botSay(b, m) { b.msg = m; log(botLabel(b) + ": " + m); }
 // picks the constructor by parameter type (PlayFabClientInstanceAPI has (settings) and (context), both 1 arg:
 // taking the first one passed the context as settings and crashed reading TitleId)
 function newWith(klass, args, types) {
@@ -3263,11 +3376,35 @@ function newWith(klass, args, types) {
 }
 function botsReady() { return BOT.list.filter(function (b) { return b.cli && !b.stage && b.actor > 0; }); }
 function botFreeSlot() { for (var i = 0; ; i++) if (!BOT.list.some(function (b) { return b.i === i; })) return i; }
-// tops the bots up to Bot Count
+// free player slots in your room (MaxPlayers 0 = no limit); bots that are still joining already count once they connect
+function roomSpace() {
+    var r = room(); if (!r) return 0;
+    var max = Number(r.method("get_MaxPlayers").invoke()), n = Number(r.method("get_PlayerCount").invoke());
+    return max <= 0 ? 255 : max - n;
+}
+// room full: as master (and allowed), make room for one more
+function botMakeRoom() {
+    if (roomSpace() > 0) return true;
+    if (!p.botRaise || !isMaster()) return false;
+    var r = room(), max = Number(r.method("get_MaxPlayers").invoke());
+    if (max <= 0 || max >= 255) return false;
+    findM(r.class, "set_MaxPlayers", 1).bind(r).invoke(max + 1);
+    log("bot: room was full, max players " + max + " -> " + (max + 1));
+    safe("gorillanot size", function () { gnSync(true); });
+    return true;
+}
+// tops the bots up to Bot Count, as far as the room has (or can be given) space
 function botsSpawn() {
     if (!inRoom()) throw new Error("join a room first: the bots join the room you're in");
     var want = Math.max(1, p.botCount) - BOT.list.length - BOT.pending;
     if (want <= 0) throw new Error((BOT.list.length + BOT.pending) + " bot(s) already (raise Bot Count)");
+    var joining = BOT.list.filter(function (b) { return b.stage; }).length;
+    var space = roomSpace() - joining;
+    if (space < want && !(p.botRaise && isMaster())) {
+        if (space <= 0) throw new Error("the room is full" + (isMaster() ? ": turn on Raise Room Limit For Bots" : " (raising the limit needs master)"));
+        notify("only " + space + " free slot(s): starting " + space + " of " + want, 4, "warning", "Bot");
+        want = space;
+    }
     BOT.pending += want;
     notify("starting " + want + " bot(s), one at a time", 3, "info", "Bot");
 }
@@ -3294,7 +3431,7 @@ function botLogin(b, IA, Ctx) {
     var ctx = Ctx.new();
     b.ctx = ctx;
     b.api = newWith(IA, [ctx], ["PlayFabAuthenticationContext"]); b.apiRef = b.api.ref(false);
-    var id = pfCustomId() + "_bot" + (i ? i + 1 : "");
+    var id = b.cid || (pfCustomId() + "_bot" + (i ? i + 1 : ""));
     b.cid = id;
     var hit = botCacheLoad()[id];
     if (!b.noCache && hit && hit.ticket && Date.now() - hit.at < BOT_TICKET_MS) {
@@ -3316,6 +3453,7 @@ function botLogin(b, IA, Ctx) {
 }
 // throttled: put the bot back in the queue and wait instead of hammering PlayFab
 function botFailed(b, why) {
+    if (b.scout) { TRK.retryAt = Date.now() + (/throttl|rate|429/i.test(why) ? 60000 : 20000); botStop(b, why); return; }
     if (/throttl|rate|429/i.test(why)) {
         BOT.pending++; BOT.startAt = Date.now() + 60000;
         botStop(b, "PlayFab is throttling logins, retrying in 60 s");
@@ -3344,7 +3482,7 @@ function botToken(b) {
         Il2Cpp.delegate(gt.parameters[2].type.class, function (err) {
             var why = pfErrText(err).slice(0, 120);
             // saved ticket expired / revoked: forget it and log in properly once
-            if (b.cached && !/throttl|rate|429/i.test(why)) { botCacheSet(b.cid, null); botStop(b, "saved session rejected, logging in again"); BOT.pending++; return; }
+            if (b.cached && !/throttl|rate|429/i.test(why)) { botCacheSet(b.cid, null); botStop(b, "saved session rejected, logging in again"); if (b.scout) TRK.retryAt = 0; else BOT.pending++; return; }
             botFailed(b, "photon token failed: " + why);
         }),
         NULL, NULL);
@@ -3368,7 +3506,6 @@ function botAuth(b, main) {
     av.method("set_UserId").invoke(Il2Cpp.string(b.pid));
     return av;
 }
-function botName(b) { var n = cleanName(p.botName) || "BOT"; return b.i ? n.slice(0, 10) + (b.i + 1) : n; }
 function botConnect(b) {
     var main = mainCli();
     var LBC = tryClass(["Photon.Realtime.LoadBalancingClient"], [rtImg()]);
@@ -3379,24 +3516,61 @@ function botConnect(b) {
     b.cli.method("set_NickName").invoke(Il2Cpp.string(botName(b)));
     var av = botAuth(b, main); if (av) b.cli.method("set_AuthValues").invoke(av);
     var region = str(pn("get_CloudRegion")).split("/")[0] || "us";
-    botHook();
+    if (!b.scout) botHook();
     b.stage = "connect"; b.at = Date.now();
     b.cli.method("ConnectToRegionMaster").invoke(Il2Cpp.string(region));
     botSay(b, "connecting to " + region + (av ? " (custom auth)" : ""));
 }
-function botService(b) {
-    var m = findM(b.cli.class, "Service", 0);
-    if (m) m.bind(b.cli).invoke(); else b.cli.method("get_LoadBalancingPeer").invoke().method("Service").invoke();
+// v3.8 bot performance: every bot used to run its client's full Service() every frame, so each one decoded every
+// player's movement updates in the room (10 bots x 11 senders x ~15 Hz into managed objects): that garbage was the
+// 50-90 ms GC hitches. now, once a bot is in the room:
+//   * outgoing data goes every frame (the bot's own movement and acks), incoming is read at ~10 Hz
+//   * LimitOfUnreliableCommands = 2 drops stale unreliable movement updates before Photon decodes them (reliable
+//     traffic: RPCs, joins, properties, is still all handled)
+//   * the per-frame state checks run twice a second, and every hot call is a raw NativeFunction made once per bot
+//     instead of a by-name bridge lookup
+var BOT_NF = globalThis.__il2cppNF || { exceptions: "propagate" };
+var BOT_DISPATCH_MS = 100;
+function botFast(b) {
+    var peer = b.cli.method("get_LoadBalancingPeer").invoke();
+    safe("bot unreliable limit", function () { peer.method("set_LimitOfUnreliableCommands").invoke(2); });
+    function nf(obj, name) {
+        var m = findM(obj.class, name, 0); if (!m) throw new Error("no " + obj.class.name + "." + name);
+        var f = new NativeFunction(m.virtualAddress, "uint8", ["pointer", "pointer"], BOT_NF), h = obj.handle, mh = m.handle;
+        return function () { return f(h, mh) !== 0; };
+    }
+    b.fx = { send: nf(peer, "SendOutgoingCommands"), disp: nf(peer, "DispatchIncomingCommands"),
+        inRoom: nf(b.cli, "get_InRoom"), ready: nf(b.cli, "get_IsConnectedAndReady"), conn: nf(b.cli, "get_IsConnected") };
 }
+// the same as LoadBalancingClient.Service(): everything waiting in, then everything waiting out
+function botService(b) {
+    var fx = b.fx;
+    for (var i = 0; i < 200 && fx.disp(); i++);
+    for (var j = 0; j < 8 && fx.send(); j++);
+}
+function botWhy(c) { return opt(function () { return String(c.method("get_DisconnectedCause").invoke()); }, "?"); }
 function botStep(b, now) {
     if (!b.cli) return;
+    if (!b.fx) botFast(b);
+    var fx = b.fx, c = b.cli;
+    if (!b.stage) {
+        for (var k = 0; k < 8 && fx.send(); k++);
+        if (now - (b.dispAt || 0) >= BOT_DISPATCH_MS) { b.dispAt = now; for (var k2 = 0; k2 < 200 && fx.disp(); k2++); }
+        if (!b.cli || now - (b.chkAt || 0) < 500) return;
+        b.chkAt = now;
+        if (!fx.conn()) { botStop(b, "disconnected (" + botWhy(c) + ")"); return; }
+        if (b.scout) { trkScoutStep(b, now); return; }
+        if (!fx.inRoom()) botStop(b, "dropped from the room (" + botWhy(c) + ")");
+        return;
+    }
     botService(b);
     if (!b.cli) return;
-    var c = b.cli;
-    var inR = opt(function () { return !!c.method("get_InRoom").invoke(); }, false);
-    var ready = opt(function () { return !!c.method("get_IsConnectedAndReady").invoke(); }, false);
-    var connected = opt(function () { return !!c.method("get_IsConnected").invoke(); }, false);
-    if (!connected && now - b.at > 3000) { botStop(b, "disconnected (" + opt(function () { return String(c.method("get_DisconnectedCause").invoke()); }, "?") + ")"); return; }
+    var inR = fx.inRoom(), ready = fx.ready(), connected = fx.conn();
+    if (!connected && now - b.at > 3000) { botStop(b, "disconnected (" + botWhy(c) + ")"); return; }
+    if (b.scout) {
+        if (b.stage === "connect" && ready) { b.stage = ""; botSay(b, "on the master server, watching " + trkIds().length + " id(s)"); TRK.askAt = 0; }
+        return;
+    }
     if (b.stage === "connect" && ready && !inR) {
         var ERP = tryClass(["Photon.Realtime.EnterRoomParams"], [rtImg()]);
         var erp = ERP.new(); erp.field("RoomName").value = Il2Cpp.string(b.room);
@@ -3406,30 +3580,37 @@ function botStep(b, now) {
     } else if (b.stage === "join" && inR) {
         b.actor = Number(c.method("get_LocalPlayer").invoke().method("get_ActorNumber").invoke());
         try { botSpawn(b); } catch (e) { botStop(b, "rig spawn failed: " + e); return; }
-        b.stage = ""; b.last = BOT.seq;
+        b.stage = ""; b.last = BOT.seq; b.lookAt = now + 2500;
         botSay(b, "in " + b.room + " as actor " + b.actor);
         notify(botName(b) + " joined " + b.room, 3, "success", "Bot");
-    } else if (b.stage === "join" && now - b.at > 12000) { botStop(b, "join timed out"); return; }
+    } else if (b.stage === "join" && now - b.at > 12000) { botStop(b, "join timed out (room full?)"); return; }
 }
 function botsTick() {
     var now = Date.now();
+    BOT.frame = (BOT.frame || 0) + 1;
     if (BOT.pending > 0 && now >= BOT.startAt && !BOT.list.some(function (b) { return b.stage; })) {
         BOT.pending--; BOT.startAt = now + 1500;
         if (!inRoom()) BOT.pending = 0;
+        else if (!botMakeRoom()) { notify("room is full: " + (BOT.pending + 1) + " bot(s) not started", 4, "warning", "Bot"); BOT.pending = 0; }
         else try { botStart(botFreeSlot()); } catch (e) { log("bot: start failed: " + e); }
     }
     BOT.list.slice().forEach(function (b) { try { botStep(b, now); } catch (e) { botStop(b, "tick: " + e); } });
     var rd = botsReady();
     if (!rd.length) { botQueueTrim(now, 0); return; }
     var path = p.botMode === "Follow Path";
+    if (RP.on) safe("replay", function () { replayStep(now); });
     rd.forEach(function (b, s) {
+        if (b.rp) { if (!RP.on) b.rp = null; b.last = BOT.seq; return; }   // playing a recorded player instead
+        safe("bot look", function () { botLookStep(b, now); });
+        try { botProjStep(b, now, s); } catch (e) { if (!seenErr["bot projectile"]) { seenErr["bot projectile"] = String(e); log("bot: projectile failed: " + e); } }
+        var pin = null; try { pin = botColorStep(b, now, s, rd.length); } catch (e) { b.col = null; if (!seenErr["bot colour"]) { seenErr["bot colour"] = String(e); log("bot: colour failed: " + e); } }
         // Follow Path: everything once it's old enough (each bot one Follow Delay later than the one before);
-        // formations: only the newest batch, with the rig moved to this bot's slot
-        var wait = path ? p.botDelay * (s + 1) : 0, todo = [];
+        // formations / parked at the stump: only the newest batch, with the rig moved to this bot's spot
+        var usePath = path && !pin, wait = usePath ? p.botDelay * (s + 1) : 0, todo = [];
         for (var i = 0; i < BOT.q.length; i++) { var e = BOT.q[i]; if (e.seq > b.last && now - e.at >= wait) todo.push(e); }
         if (!todo.length) return;
-        if (!path) todo = [todo[todo.length - 1]];
-        var off = path ? null : botOffset(now, s, rd.length);
+        if (!usePath) todo = [todo[todo.length - 1]];
+        var off = usePath ? null : pin ? botPinOff(pin) : botOffset(now, s, rd.length);
         todo.forEach(function (e) {
             try { botSendAs(b, e, off); b.sent++; }
             catch (er) { if (!seenErr["bot send"]) { seenErr["bot send"] = String(er); log("bot: send failed: " + er); } }
@@ -3437,7 +3618,7 @@ function botsTick() {
         });
     });
     botQueueTrim(now, path ? p.botDelay * rd.length : 0);
-    if (now - (BOT.diagAt || 0) > 5000) { BOT.diagAt = now; rd.forEach(function (b) { b.msg = "in " + b.room + " as actor " + b.actor + ", sent " + b.sent; }); BOT.msg = p.botMode + ", copied " + BOT.seq; }
+    if (now - (BOT.diagAt || 0) > 5000) { BOT.diagAt = now; rd.forEach(function (b) { b.msg = "in " + b.room + " as actor " + b.actor + ", sent " + b.sent + (b.shots ? ", shots " + b.shots : ""); }); BOT.msg = p.botMode + ", copied " + BOT.seq; }
 }
 // drops batches every bot has sent (or that are older than the longest delay needs)
 function botQueueTrim(now, keepMs) {
@@ -3445,31 +3626,59 @@ function botQueueTrim(now, keepMs) {
     while (BOT.q.length && (BOT.q[0].seq <= minLast || now - BOT.q[0].at > keepMs + 2000 || BOT.q.length > 600)) BOT.q.shift().h.free();
 }
 // one copied batch [time, prefix, view[]...] (your view ids) -> a fresh batch with this bot's ids / position
-function botSendAs(b, e, off) {
+// mapId(srcViewId) -> the bot's view id (or undefined to skip that view)
+function botSendAs(b, e, off, mapId) {
     var src = e.h.target; if (!alive(src)) return;
-    var sa = new Il2Cpp.Array(src.handle), out = Il2Cpp.array(C.Obj, sa.length);
-    out.set(0, boxPrim("System.Int32", botTime(b)));
+    var sa = new Il2Cpp.Array(src.handle), out = Il2Cpp.array(C.Obj, sa.length), hs = Il2Cpp.Object.headerSize;
+    out.set(0, botTimeBox());
     var pre = sa.get(1); if (alive(pre)) out.set(1, pre);
     for (var j = 2; j < sa.length; j++) {
-        var v = sa.get(j), va = new Il2Cpp.Array(v.handle), hs = Il2Cpp.Object.headerSize;
-        var nid = b.map[va.get(0).handle.add(hs).readS32()];
+        var v = sa.get(j); if (!alive(v)) continue;
+        var va = new Il2Cpp.Array(v.handle);
+        var sid = va.get(0).handle.add(hs).readS32(), nid = mapId ? mapId(sid) : b.map[sid];
         if (nid === undefined) continue;
         var cp = new Il2Cpp.Array(new Il2Cpp.Object(va.handle).method("Clone").invoke().handle);
-        cp.set(0, boxPrim("System.Int32", nid));
+        cp.set(0, botIdBox(b, nid));
         if (off) botMoveView(cp, off);
         out.set(j, new Il2Cpp.Object(cp.handle));
     }
     botRaise(b, e.code, new Il2Cpp.Object(out.handle), e.code === 206);
 }
-function botTime(b) { return Number(b.cli.method("get_LoadBalancingPeer").invoke().method("get_ServerTimeInMilliSeconds").invoke()); }
-function botRaise(b, code, content, reliable, caching) {
-    var m = findM(b.cli.class, "OpRaiseEvent", 4);
-    var RO = m.parameters[2].type.class, SO = m.parameters[3].type.class;
-    var ro = RO.new();
-    // EventCaching is a byte enum: the bridge wants a struct for enum fields ("expected a pointer"), so write the byte
-    if (caching) ro.handle.add(RO.field("CachingOption").offset).writeU8(caching);
-    m.bind(b.cli).invoke(code, content, ro, SO.field(reliable ? "SendReliable" : "SendUnreliable").value);
+// one boxed server time per frame for every bot (they're all on the same game server), and each bot's boxed view
+// ids are made once: the batch boxes were most of the per-send garbage
+var BOX = { t: null, tRef: null, frame: -1 };
+function botTimeBox() {
+    if (BOX.frame !== BOT.frame || !BOX.t) {
+        if (BOX.tRef) { try { BOX.tRef.free(); } catch (e) {} }
+        BOX.t = boxPrim("System.Int32", Number(pn("get_ServerTimestamp"))); BOX.tRef = BOX.t.ref(false); BOX.frame = BOT.frame;
+    }
+    return BOX.t;
 }
+function botIdBox(b, id) {
+    var c = b.idBox || (b.idBox = {});
+    if (!c[id]) { var o = boxPrim("System.Int32", id); c[id] = { o: o, r: o.ref(false) }; }
+    return c[id].o;
+}
+function botTime(b) { return Number(b.cli.method("get_LoadBalancingPeer").invoke().method("get_ServerTimeInMilliSeconds").invoke()); }
+// OpRaiseEvent, its default RaiseEventOptions and the two SendOptions are looked up once (they were looked up and a
+// new options object made on every send)
+function botRaiseInfo(klass) {
+    if (BOT.ri) return BOT.ri;
+    var m = findM(klass, "OpRaiseEvent", 4);
+    var RO = m.parameters[2].type.class, SO = m.parameters[3].type.class, ro0 = RO.new();
+    return (BOT.ri = { m: m, RO: RO, ro0: ro0, ro0Ref: ro0.ref(false), rel: SO.field("SendReliable").value, unrel: SO.field("SendUnreliable").value, cached: {} });
+}
+function botRaise(b, code, content, reliable, caching) {
+    var R = botRaiseInfo(b.cli.class), ro = R.ro0;
+    if (caching) {
+        // EventCaching is a byte enum: the bridge wants a struct for enum fields ("expected a pointer"), so write the byte
+        var c = R.cached[caching];
+        if (!c) { var o = R.RO.new(); o.handle.add(R.RO.field("CachingOption").offset).writeU8(caching); c = R.cached[caching] = { o: o, r: o.ref(false) }; }
+        ro = c.o;
+    }
+    (b.raiseM || (b.raiseM = R.m.bind(b.cli))).invoke(code, content, ro, reliable ? R.rel : R.unrel);
+}
+function botPinOff(at) { var body = opt(function () { return pos3(myNetRig()); }, null) || rigBody(G.offRig); return { o: sub3(at, body), body: body, yaw: null }; }
 // slot s of n: same shapes as the Murder Mystery clone formations
 function botOffset(now, s, n) {
     var f = fwd(G.head); f[1] = 0; var l = len3(f) || 1; f = mul3(f, 1 / l);
@@ -3494,6 +3703,13 @@ function botOffset(now, s, n) {
 // body yaw on 2021-2023 rigs
 function botMoveView(va, off) {
     var hs = Il2Cpp.Object.headerSize, best = -1, bd = 3;
+    if (off.idx !== undefined) {   // replay: the position item is known, just shift it
+        if (off.idx <= 0 || off.idx >= va.length) return;
+        var e0 = va.get(off.idx); if (!alive(e0) || e0.class.name !== "Vector3") return;
+        var q0 = e0.handle.add(hs);
+        va.set(off.idx, boxIt({ v3: add3([q0.readFloat(), q0.add(4).readFloat(), q0.add(8).readFloat()], off.o) }));
+        return;
+    }
     for (var i = 1; i < va.length; i++) {
         var e = va.get(i);
         if (!alive(e) || e.class.name !== "Vector3") continue;
@@ -3522,15 +3738,9 @@ function botMine() {
 }
 function botSpawn(b) {
     var mine = botMine(), ids = mine.map(function (id) { return b.actor * 1000 + (id % 1000); });
-    b.map = {}; mine.forEach(function (id, j) { b.map[id] = ids[j]; });
-    var HT = tryClass(["ExitGames.Client.Photon.Hashtable"], [phImg()]);
-    var ht = HT.new(), set = findM(HT, "set_Item", 2).bind(ht);
-    var k = function (n) { return boxPrim("System.Byte", n); };
-    set.invoke(k(0), Il2Cpp.string(rigPrefabName()));
-    set.invoke(k(1), boxIt({ v3: add3(rigBody(G.offRig), [0, 0, 0]) }));
-    set.invoke(k(4), Il2Cpp.array(Il2Cpp.corlib.class("System.Int32"), ids));
-    set.invoke(k(6), boxPrim("System.Int32", botTime(b)));
-    set.invoke(k(7), boxPrim("System.Int32", ids[0]));
+    b.map = {}; b.ids = ids; mine.forEach(function (id, j) { b.map[id] = ids[j]; });
+    var ht = botHT([[0, Il2Cpp.string(rigPrefabName())], [1, boxIt({ v3: rigBody(G.offRig) })],
+        [4, Il2Cpp.array(Il2Cpp.corlib.class("System.Int32"), ids)], [6, boxPrim("System.Int32", botTime(b))], [7, boxPrim("System.Int32", ids[0])]]);
     botRaise(b, 202, ht, true, 4);   // 4 = AddToRoomCache: late joiners see it, dropped when the bot leaves
     log("bot " + (b.i + 1) + ": spawned " + rigPrefabName() + " views " + ids.join(","));
 }
@@ -3562,10 +3772,13 @@ function botHook() {
     var hs = Il2Cpp.Object.headerSize;
     Interceptor.attach(m.virtualAddress, { onEnter: function (args) {
         try {
-            if (!BOT.list.length || !args[0].equals(BOT.mainH)) return;
+            if (!args[0].equals(BOT.mainH)) return;
+            var wantRec = REC.on && p.recMe;
+            if (!BOT.list.length && !wantRec) return;
             var code = args[1].toUInt32() & 0xff;
             if (code !== 201 && code !== 206) return;
-            if (!botsReady().length) return;
+            var wantBots = BOT.list.length && botsReady().length;
+            if (!wantBots && !wantRec) return;
             var src = botItems(new Il2Cpp.Object(args[2])), keep = [];
             if (!src) return;
             for (var i = 2; i < src.length; i++) {
@@ -3578,7 +3791,8 @@ function botHook() {
             var out = Il2Cpp.array(C.Obj, keep.length + 2);
             if (alive(src[1])) out.set(1, src[1]);
             keep.forEach(function (cp, j) { out.set(j + 2, new Il2Cpp.Object(cp.handle)); });
-            BOT.q.push({ seq: ++BOT.seq, at: Date.now(), code: code, h: new Il2Cpp.Object(out.handle).ref(false) });
+            if (wantBots) BOT.q.push({ seq: ++BOT.seq, at: Date.now(), code: code, h: new Il2Cpp.Object(out.handle).ref(false) });
+            if (wantRec) recPush(REC.me, code, new Il2Cpp.Object(out.handle));
         } catch (e) { if (!seenErr["bot copy"]) { seenErr["bot copy"] = String(e); log("bot: copy failed: " + e); } }
     } });
     BOT.hooked = true;
@@ -3588,11 +3802,137 @@ function botStop(b, why) {
     var c = b.cli;
     b.cli = null; b.stage = "stopped"; b.map = {};
     if (c) { try { c.method("Disconnect").invoke(); } catch (e) {} }
+    b.fx = null; b.raiseM = null;
+    if (b.idBox) { for (var k in b.idBox) { try { b.idBox[k].r.free(); } catch (e) {} } b.idBox = null; }
+    if (b.scout && TRK.b === b) { TRK.b = null; if (TRK.retryAt < Date.now() + 5000) TRK.retryAt = Date.now() + 10000; }
     try { if (b.ref) b.ref.free(); } catch (e) {}
     try { if (b.apiRef) b.apiRef.free(); } catch (e) {}
     b.ref = null; b.api = null; b.apiRef = null;
-    if (why) { botSay(b, why); if (!/removed|off/.test(why)) notify("bot " + (b.i + 1) + ": " + why, 4, "error", "Bot"); }
+    if (why) { botSay(b, why); if (!/removed|off/.test(why)) notify(botLabel(b) + ": " + why, 4, "error", b.scout ? "Tracker" : "Bot"); }
     if (!BOT.list.length) while (BOT.q.length) { try { BOT.q.shift().h.free(); } catch (e) {} }
+}
+// ---- bot looks: name, colour, cosmetics, player properties, PlayFab display name
+// RPCs go out as raw PUN RPC events (200) from the bot's own client on its own rig view, so the game's sender checks
+// (info.Sender == rig owner) pass. colour needs the stump trick like yours: the bot's rig is parked at the colour
+// stump for a moment before InitializeNoobMaterial is sent
+var BOT_RNAMES = ["MONKE", "BANANA", "GORILLA", "TAGGER", "LAVA", "CANYON", "SKYJUNGLE", "CAVEMAN", "SHIBA", "PBBV", "JMANCURLY", "CLIMBER", "LEMMING", "BIGFOOT", "STUMP"];
+function botHT(pairs) {
+    var HT = tryClass(["ExitGames.Client.Photon.Hashtable"], [phImg()]);
+    var ht = HT.new(), set = findM(HT, "set_Item", 2).bind(ht);
+    pairs.forEach(function (kv) { set.invoke(boxPrim("System.Byte", kv[0]), kv[1]); });
+    return ht;
+}
+function botRpc(b, name, args, cache, viewId) {
+    if (!b.ids || !b.ids.length) throw new Error("bot has no rig yet");
+    var ht = botHT([[0, boxPrim("System.Int32", viewId || b.ids[0])], [2, boxPrim("System.Int32", botTime(b))], [3, Il2Cpp.string(name)],
+        [4, Il2Cpp.array(C.Obj, args.map(boxIt))]]);
+    botRaise(b, 200, ht, true, cache ? 4 : 0);
+}
+function botEach(fn, what) {
+    var rd = botsReady(); if (!rd.length) throw new Error("no bots in the room yet");
+    var ok = 0, last = null;
+    rd.forEach(function (b) { try { fn(b); ok++; } catch (e) { last = e; } });
+    if (what) notify(what + ": " + ok + "/" + rd.length + " bot(s)" + (last ? " (" + String(last).slice(0, 60) + ")" : ""), 3, last ? "warning" : "success", "Bot");
+}
+function botName(b) {
+    var n = cleanName(p.botName) || "BOT", st = p.botNameStyle;
+    if (st === "Same Name") return n;
+    if (st === "Copy Mine") return cleanName(opt(function () { return pname(localP()); }, n)) || n;
+    if (st === "Random") { if (!b.rname) b.rname = BOT_RNAMES[Math.floor(Math.random() * BOT_RNAMES.length)]; return b.rname; }
+    return b.i ? n.slice(0, 10) + (b.i + 1) : n;
+}
+function botsRename() { botEach(function (b) { b.rname = ""; b.cli.method("set_NickName").invoke(Il2Cpp.string(botName(b))); }, "renamed"); }
+function botsPlayFabName() {
+    var K = tryClass(["PlayFab.ClientModels.UpdateUserTitleDisplayNameRequest"], [pfImg()]);
+    if (!K) throw new Error("no UpdateUserTitleDisplayNameRequest in this copy");
+    botEach(function (b) {
+        var m = findM(b.api.class, "UpdateUserTitleDisplayName", 5); if (!m) throw new Error("no UpdateUserTitleDisplayName");
+        var nm = botName(b); while (nm.length < 3) nm += "0";
+        var req = K.new(); req.field("DisplayName").value = Il2Cpp.string(nm);
+        try { req.field("AuthenticationContext").value = b.ctx; } catch (e) {}
+        m.bind(b.api).invoke(req,
+            Il2Cpp.delegate(m.parameters[1].type.class, function () { log("bot " + (b.i + 1) + ": PlayFab display name set to " + nm); }),
+            Il2Cpp.delegate(m.parameters[2].type.class, function (err) { log("bot " + (b.i + 1) + ": PlayFab name failed: " + pfErrText(err).slice(0, 120)); notify(botName(b) + ": PlayFab name failed", 4, "error", "Bot"); }),
+            NULL, NULL);
+    }, "PlayFab name sent");
+}
+// your player's custom properties onto the bot (copies that kick players missing their properties, cosmetics flags...)
+function botCopyProps(b) {
+    var mine = localP().method("get_CustomProperties").invoke(); if (!alive(mine)) return;
+    var lp = b.cli.method("get_LocalPlayer").invoke();
+    findM(lp.class, "SetCustomProperties", 3).bind(lp).invoke(mine, NULL, NULL);
+}
+function fitOfRig(r) {
+    if (!r) throw new Error("no rig");
+    var items = r.field("cosmeticSet").value.field("items").value, names = [];
+    for (var i = 0; i < items.length; i++) names.push(str(items.get(i).field("itemName").value) || "null");
+    return names;
+}
+function botWear(b, names) {
+    if (!C.VRRig) throw new Error("no VRRig");
+    var S = Il2Cpp.corlib.class("System.String"), arr = Il2Cpp.array(S, names.map(function (n) { return Il2Cpp.string(n); }));
+    if (hasM(C.VRRig, "UpdateCosmetics")) botRpc(b, "UpdateCosmetics", [arr], true);
+    else if (hasM(C.VRRig, "UpdateCosmeticsWithTryon")) botRpc(b, "UpdateCosmeticsWithTryon", [arr, Il2Cpp.array(S, names.map(function () { return Il2Cpp.string("null"); }))], true);
+    else throw new Error("no UpdateCosmetics RPC in this copy");
+}
+function botsWear(names, who) { var n = names.filter(function (x) { return x !== "null"; }).length; botEach(function (b) { botWear(b, names); }, "bots wearing " + who + " (" + n + " items, only shows what each bot account owns on copies that check)"); }
+function myColor() { return rigColor(myNetRig() || G.offRig).slice(0, 3); }
+// queue a colour; botColorStep walks the rig to the stump, sends, holds, and lets it go (rainbow keeps it there)
+function botColor(b, rgb) { b.col = { rgb: rgb, phase: "", at: 0 }; }
+function botsColor(rgb) { botEach(function (b) { botColor(b, rgb); }, "colour queued"); }
+function botColorRpc(b, rgb) { botRpc(b, "InitializeNoobMaterial", rpcArgs(C.VRRig, "InitializeNoobMaterial", function (t, n) { return n < 3 ? { f: rgb[n] } : { b: false }; }), true); }
+function botColorStep(b, now, s, n) {
+    if (!b.col && p.botRainbow) b.col = { rgb: hsv(0), phase: "", at: 0, rainbow: true };
+    var j = b.col; if (!j) return null;
+    if (!C.VRRig || !hasM(C.VRRig, "InitializeNoobMaterial")) { b.col = null; return null; }
+    if (!j.phase) {
+        BOT.stump = BOT.stump || capsuleCenter();
+        if (!BOT.stump) { botColorRpc(b, j.rgb); b.col = null; return null; }   // no stump in this copy: just send it
+        j.phase = "wait"; j.at = now + 1600;
+    }
+    var spot = add3(BOT.stump, [Math.cos(s / n * Math.PI * 2) * 0.15, 0, Math.sin(s / n * Math.PI * 2) * 0.15]);
+    if (now < j.at) return spot;
+    if (p.botRainbow) j.rgb = hsv(((now / 1000) * 0.15 + s / n) % 1);
+    if (j.phase === "wait" || p.botRainbow) { botColorRpc(b, j.rgb); j.phase = "hold"; j.at = now + (p.botRainbow ? 700 : 900); return spot; }
+    b.col = null;
+    return null;
+}
+// ---- bot projectiles: LaunchSlingshotProjectile on the game manager's view, sent by the bot, starting at the bot's rig
+// as your own game shows it (others only accept a shot that starts near the shooter's rig)
+function botRigPos(b) { var r = rigsNow().byActor[b.actor]; return r ? rigBody(r) : null; }
+function botAim(b, from, s) {
+    var sp = p.projSpeed, m = p.botProjAim, d;
+    if (m === "Where I Aim") d = fwd(G.rightHand);
+    else if (m === "At Me") d = sub3(add3(rigBody(G.offRig), [0, 0.3, 0]), from);
+    else if (m === "At Players") {
+        var mine = {}; BOT.list.forEach(function (x) { mine[x.actor] = 1; });
+        var best = null, bd = 1e9;
+        rigsNow().list.forEach(function (e) { if (mine[e.actor]) return; var q = opt(function () { return rigBody(e.rig); }, null); if (!q) return; var dd = len3(sub3(q, from)); if (dd < bd) { bd = dd; best = q; } });
+        d = best ? sub3(add3(best, [0, 0.3, 0]), from) : fwd(G.rightHand);
+    }
+    else if (m === "Up (Fountain)") d = [(Math.random() - 0.5) * 0.4, 1, (Math.random() - 0.5) * 0.4];
+    else { var a = Math.random() * Math.PI * 2; d = [Math.cos(a), 0.2 + Math.random() * 0.8, Math.sin(a)]; }
+    var l = len3(d) || 1;
+    return mul3(d, sp / l);
+}
+function botProjStep(b, now, s) {
+    if (!p.botProj || b.col || now - (b.projAt || 0) < Math.max(100, p.botProjMs)) return;
+    b.projAt = now;
+    var at = botRigPos(b); if (!at) return;
+    var from = add3(at, [0, 0.5, 0]), vel = botAim(b, from, s), l = len3(vel) || 1;
+    from = add3(from, mul3(vel, 0.3 / l));
+    var a = projArgs(from, vel);
+    botRpc(b, "LaunchSlingshotProjectile", a.args, false, Number(mgrView().method("get_ViewID").invoke()));
+    b.shots = (b.shots || 0) + 1;
+}
+// once after joining: your properties, your fit, your colour
+function botLookStep(b, now) {
+    if (!b.lookAt || now < b.lookAt) return;
+    b.lookAt = 0;
+    if (!p.botAutoLook) return;
+    safe("bot props", function () { botCopyProps(b); });
+    safe("bot fit", function () { botWear(b, fitOfRig(myNetRig())); });
+    safe("bot colour", function () { botColor(b, myColor()); });
 }
 function botsStop(why) {
     var n = BOT.list.length; BOT.pending = 0;
@@ -3600,10 +3940,346 @@ function botsStop(why) {
     if (n && why === "removed") notify("removed " + n + " bot(s)", 3, "info", "Bot");
 }
 
+// ==========================================================================================
+// v3.8: scoreboard error fix, GorillaNot room size, player tracker, lobby replay (played by the bots)
+// (the PEPSI anti-cheat neutralizer is its own plugin: gtag_anticheat.js)
+// ==========================================================================================
+
+// ---- scoreboard error fix
+// PEPSI's GorillaPlayerScoreboardLine.Update (on its obfuscated parent) threw a NullReferenceException every frame for
+// every line whose player or rig was missing (bots, the 11th player): ~125 exceptions a second, each written to
+// logcat with a stack trace. v3.8.0 replaced Update natively and called the original from the hook: when the original
+// threw, the il2cpp exception unwound into the Frida frame and aborted the game (crash on joining a lobby). now no
+// hook at all: a line without a live player + rig gets its component disabled (Unity stops calling Update), and is
+// enabled again once both are there
+var SBF = { on: false, failed: false, skipped: 0, k: null, oP: 0, oR: 0, oC: 0, at: 0, off: {} };
+function sbfField(k, name) { for (var c = k; c; c = c.parent) { try { var f = c.field(name); if (f) return f; } catch (e) {} } return null; }
+function sbfSetup() {
+    if (SBF.k || SBF.failed) return !!SBF.k;
+    try {
+        var k = tryClass(["GorillaPlayerScoreboardLine"]); if (!k) throw new Error("no GorillaPlayerScoreboardLine in this copy");
+        var fp = sbfField(k, "linePlayer"), fr = sbfField(k, "playerVRRig");
+        if (!fp || !fr) throw new Error("scoreboard line has no linePlayer / playerVRRig");
+        SBF.oP = fp.offset; SBF.oR = fr.offset; SBF.oC = C.UObject.field("m_CachedPtr").offset; SBF.k = k; SBF.on = true;
+        return true;
+    } catch (e) { SBF.failed = true; SBF.err = String(e); log("scoreboard fix unavailable: " + e); return false; }
+}
+function sbfLineOk(o) {
+    var h = o.handle, pl = h.add(SBF.oP).readPointer(), r = h.add(SBF.oR).readPointer();
+    return !pl.isNull() && !r.isNull() && !r.add(SBF.oC).readPointer().isNull();
+}
+function sbfStep() {
+    var now = Date.now();
+    if (!p.sbFix) { if (Object.keys(SBF.off).length) sbfRestore(); return; }
+    if (now - SBF.at < 250 || !sbfSetup()) return;
+    SBF.at = now;
+    var objs = opt(function () { return C.UObject.method("FindObjectsOfType", 1).invoke(SBF.k.type.object); }, null);
+    for (var i = 0; objs && i < objs.length; i++) {
+        var o = new Il2Cpp.Object(objs.get(i).handle), key = o.handle.toString();
+        var ok = sbfLineOk(o), off = !!SBF.off[key];
+        if (!ok && !off) { if (opt(function () { return !!o.method("get_enabled").invoke(); }, false)) { o.method("set_enabled").invoke(false); SBF.off[key] = o.ref(false); SBF.skipped++; } }
+        else if (ok && off) { o.method("set_enabled").invoke(true); try { SBF.off[key].free(); } catch (e) {} delete SBF.off[key]; }
+    }
+}
+// FindObjectsOfType skips disabled components, so the disabled lines are remembered (GC handles) to turn back on
+function sbfRestore() { for (var k in SBF.off) { try { var o = SBF.off[k].target; if (alive(o)) o.method("set_enabled").invoke(true); SBF.off[k].free(); } catch (e) {} } SBF.off = {}; }
+function sbfOff() { sbfRestore(); }
+// Debug.unityLogger.logEnabled: the game's own log spam (logcat writes with stack traces) costs real frame time
+var QL = { applied: null };
+function quietLogsStep() {
+    if (QL.applied === p.quietLogs) return;
+    var lg = core().class("UnityEngine.Debug").method("get_unityLogger", 0).invoke();
+    lg.method("set_logEnabled").invoke(!p.quietLogs);
+    if (QL.applied !== null || p.quietLogs) log("game logs " + (p.quietLogs ? "muted" : "back on"));
+    QL.applied = p.quietLogs;
+}
+
+// ---- GorillaNot room size
+// every copy ships Gorilla Tag's GorillaNot (PEPSI renames it to a parent "lp" but keeps the field names): its
+// CheckReports coroutine treats a room with more than roomSize players as invalid (ShouldDisconnectFromRoom /
+// CloseInvalidRoom) and leaves it. that was the kick once the bots took the room past 11. raising the room's max
+// players now raises your own GorillaNot.roomSize to match. other players' clients still run their own copy
+var GN = { at: 0, cls: undefined, told: 0 };
+function gnSync(force) {
+    if (!p.gnSync) return;
+    var r = room(); if (!r) return;
+    var active = BOT.list.some(function (b) { return !b.scout; });
+    if (active) holdRoomSize(255);
+    else {
+        var max = Number(r.method("get_MaxPlayers").invoke()), want = max <= 0 ? 255 : Math.min(255, Math.max(max, Number(r.method("get_PlayerCount").invoke())));
+        holdRoomSize(want);
+    }
+    roomTrace(r);
+    if (active && p.botRaise) roomRescue(r, BOT.list.some(function (b) { return (b.stage === "join" || b.stage === "connect" || b.stage === "token") && !b.scout; }));
+}
+// Gorilla Tag's GorillaNot (and in some copies GorillaGameManager) checks the room every few seconds: more players
+// than roomSize (10) -> it closes the room (IsOpen/IsVisible false, joins fail "Game closed") and quits a few seconds
+// later. while bots are around, hold every roomSize at 255, checked 4x a second (a 1 s poll lost the race), and if
+// the room still got closed, cancel the pending quit and reopen it (master)
+function roomGuards(now) {
+    if (GN.list && now - GN.listAt < 3000) return GN.list;
+    GN.listAt = now; GN.list = [];
+    if (GN.cls === undefined) GN.cls = tryClass(["GorillaNot"]) || null;
+    if (GN.ggm === undefined) GN.ggm = tryClass(["GorillaGameManager"]) || null;
+    var gn = GN.cls ? staticInstance(GN.cls) : null;
+    if (alive(gn)) GN.list.push(gn);
+    if (GN.ggm && opt(function () { return GN.ggm.field("roomSize"); }, null)) {
+        var arr = opt(function () { return core().class("UnityEngine.Object").method("FindObjectsOfType", 1).invoke(GN.ggm.type.object); }, null);
+        if (alive(arr)) for (var i = 0; i < arr.length; i++) { var g = arr.get(i); if (alive(g)) GN.list.push(g); }
+    }
+    return GN.list;
+}
+function guardSizes() { return roomGuards(Date.now()).map(function (o) { return o.class.name + " " + opt(function () { return Number(o.field("roomSize").value); }, "?"); }).join(", ") || "none found"; }
+function holdRoomSize(want) {
+    var list = roomGuards(Date.now());
+    for (var i = 0; i < list.length; i++) {
+        var o = list[i], cur;
+        try { cur = Number(o.field("roomSize").value); } catch (e) { GN.listAt = 0; continue; }
+        if (cur < want) { o.field("roomSize").value = want; log(o.class.name + ": roomSize " + cur + " -> " + want + " (it closes and leaves rooms with more players than that)"); }
+    }
+}
+function roomRescue(r, waiting) {
+    if (!opt(function () { return !r.method("get_IsOpen").invoke(); }, false)) { GN.rescued = false; return; }
+    if (!waiting && GN.rescued) return;
+    if (!isMaster()) { if (Date.now() - (GN.closedLog || 0) > 15000) { GN.closedLog = Date.now(); log("the room got closed and you're not master: bots can't join until the master reopens it"); } return; }
+    // the quit after closing is a GorillaNot coroutine: stop it so you aren't kicked
+    if (GN.cls) { var gn = staticInstance(GN.cls); if (alive(gn)) opt(function () { gn.method("StopAllCoroutines").invoke(); return 1; }, null); }
+    findM(r.class, "set_IsOpen", 1).bind(r).invoke(true);
+    opt(function () { findM(r.class, "set_IsVisible", 1).bind(r).invoke(true); return 1; }, null);
+    if (!GN.rescued) log("the room got closed (" + guardSizes() + "): cancelled the quit and reopened it");
+    GN.rescued = true;
+}
+// one log line whenever the room's state changes, so a kick shows what led to it
+function roomTrace(r) {
+    var s = opt(function () { return str(r.method("get_Name").invoke()) + " " + Number(r.method("get_PlayerCount").invoke()) + "/" + Number(r.method("get_MaxPlayers").invoke()) + (r.method("get_IsOpen").invoke() ? " open" : " CLOSED") + (isMaster() ? ", you're master" : ", not master"); }, "");
+    if (s && s !== GN.trace) { GN.trace = s; log("room " + s + " (" + guardSizes() + ")"); }
+}
+function gnStep(now) { if (now - GN.at < 250) return; GN.at = now; gnSync(false); }
+
+// ---- player tracker
+// a separate client (its own account: custom id + "_scout") waits on the master server and asks Photon's FindFriends
+// for the user ids you list: it answers online / offline and the room each one is in (private rooms too). Auto Join
+// takes you there. user ids are the ones the ID button in the player list shows. the scout is one more connection on
+// the copy's Photon app
+var TRK = { b: null, retryAt: 0, askAt: 0, asked: [], res: {}, hooked: false, msg: "", join: null, joinedAt: 0 };
+function trkIds() { return String(p.trackIds || "").split(/[\s,;]+/).map(function (x) { return x.trim(); }).filter(Boolean).slice(0, 50); }
+function trkAdd(uid, name) {
+    if (!uid || uid === "?") throw new Error("no user id for " + name + " (this room doesn't publish user ids)");
+    var ids = trkIds(); if (ids.indexOf(uid) >= 0) { notify(name + " is already tracked", 3, "info", "Tracker"); return; }
+    ids.push(uid); p.trackIds = ids.join(", ");
+    (TRK.names || (TRK.names = {}))[uid] = name;
+    TRK.askAt = 0;
+    notify("tracking " + name + (p.trackOn ? "" : " (turn on Player Tracker)"), 3, "success", "Tracker");
+}
+function trkHook() {
+    if (TRK.hooked) return;
+    var LBC = tryClass(["Photon.Realtime.LoadBalancingClient"], [rtImg()]);
+    var m = LBC && findM(LBC, "OnOperationResponse", 1); if (!m) throw new Error("no LoadBalancingClient.OnOperationResponse");
+    var getItem = null;
+    Interceptor.attach(m.virtualAddress, { onEnter: function (args) {
+        try {
+            if (!TRK.b || !TRK.b.cli || !args[0].equals(TRK.b.cli.handle)) return;
+            var resp = new Il2Cpp.Object(args[1]);
+            if ((Number(resp.field("OperationCode").value) & 0xff) !== 222) return;
+            var rc = Number(resp.field("ReturnCode").value);
+            if (rc !== 0) { TRK.msg = "FindFriends error " + rc + ": " + str(resp.field("DebugMessage").value); log("tracker: " + TRK.msg); return; }
+            var pars = resp.field("Parameters").value;
+            if (!getItem) pars.class.methods.forEach(function (mm) { if (!getItem && mm.name === "get_Item" && mm.parameterCount === 1 && /Byte/.test(mm.parameters[0].type.name)) getItem = mm; });
+            var on = getItem.bind(pars).invoke(1), rooms = getItem.bind(pars).invoke(2);
+            var oa = alive(on) ? new Il2Cpp.Array(on.handle) : null, ra = alive(rooms) ? new Il2Cpp.Array(rooms.handle) : null, now = Date.now();
+            TRK.asked.forEach(function (id, i) {
+                var online = oa && i < oa.length ? !!oa.get(i) : false, rn = ra && i < ra.length ? str(ra.get(i)) : "";
+                var old = TRK.res[id], nm = (TRK.names && TRK.names[id]) || id.slice(0, 10);
+                if (old && online && !old.online) notify(nm + " came online" + (rn ? " in " + rn : ""), 4, "info", "Tracker");
+                else if (old && rn && rn !== old.room) notify(nm + " moved to " + rn, 4, "info", "Tracker");
+                TRK.res[id] = { online: online, room: rn, at: now };
+                if (p.trackAuto && rn && rn !== trans.key && !TRK.join && now - TRK.joinedAt > 20000) TRK.join = { room: rn, who: nm };
+            });
+            TRK.msg = "checked " + TRK.asked.length + " id(s) at " + new Date(now).toTimeString().slice(0, 8);
+        } catch (e) { TRK.msg = "reading FindFriends failed: " + e; }
+    } });
+    TRK.hooked = true;
+}
+function trkStart() {
+    var IA = tryClass(["PlayFab.PlayFabClientInstanceAPI"], [pfImg()]), Ctx = tryClass(["PlayFab.PlayFabAuthenticationContext"], [pfImg()]);
+    if (!IA || !Ctx) throw new Error("this copy's PlayFab SDK has no instance API (needed for the tracker's login)");
+    trkHook();
+    var b = { scout: true, i: -1, cid: pfCustomId() + "_scout", cli: null, ref: null, api: null, apiRef: null, pid: "", token: "", stage: "login", at: 0, actor: -1, map: {}, last: 0, sent: 0, msg: "" };
+    TRK.b = b;
+    try { botLogin(b, IA, Ctx); } catch (e) { botStop(b, "start failed: " + e); throw e; }
+}
+function trkScoutStep(b, now) {
+    var ids = trkIds();
+    if (!ids.length || now - TRK.askAt < Math.max(5, p.trackSec) * 1000) return;
+    TRK.askAt = now;
+    var m = findM(b.cli.class, "OpFindFriends", 2); if (!m) throw new Error("no OpFindFriends in this copy");
+    var S = Il2Cpp.corlib.class("System.String");
+    TRK.asked = ids;
+    m.bind(b.cli).invoke(Il2Cpp.array(S, ids.map(function (x) { return Il2Cpp.string(x); })), NULL);
+}
+function trkTick(now) {
+    if (!p.trackOn) { if (TRK.b) botStop(TRK.b, "off"); return; }
+    if (TRK.join) {
+        var j = TRK.join; TRK.join = null; TRK.joinedAt = now;
+        if (j.room !== trans.key) { log("tracker: joining " + j.who + " in " + j.room); notify("joining " + j.who + " in " + j.room, 4, "info", "Tracker"); safe("tracker join", function () { joinCode(j.room); }); }
+    }
+    if (TRK.b) { try { botStep(TRK.b, now); } catch (e) { botStop(TRK.b, "tick: " + e); } return; }
+    if (now < TRK.retryAt || !trkIds().length) return;
+    if (!/Joined|ConnectedToMaster|JoinedLobby/.test(netState())) return;   // let the game's own connection come up first
+    TRK.retryAt = now + 30000;
+    try { trkStart(); } catch (e) { TRK.msg = String(e); log("tracker: " + e); }
+}
+
+// ---- lobby replay
+// Record Lobby keeps the last Record Length seconds of every other player's movement updates (and yours with Record Me
+// Too); Replay With Bots hands each recorded player to one of your bots, which replays it with its own view ids (the
+// newest recording is kept until you record again). Where It Happened = the same spots; Around Me = moved so the
+// first player's start is on you
+var REC = { on: false, frames: [], names: {}, me: -1, posIdx: null, hooked: false, startAt: 0, bots: {} };
+var RP = { on: false, frames: [], i: 0, start: 0, t0: 0, t1: 0, assign: {}, off: null, msg: "" };
+function recFree() { while (REC.frames.length) { try { REC.frames.shift().h.free(); } catch (e) {} } }
+function recCopy(content) {
+    var src = botItems(content); if (!src || src.length < 3) return null;
+    var out = Il2Cpp.array(C.Obj, src.length);
+    if (alive(src[1])) out.set(1, src[1]);
+    for (var i = 2; i < src.length; i++) { if (!alive(src[i])) continue; out.set(i, new Il2Cpp.Object(src[i].handle).method("Clone").invoke()); }
+    return new Il2Cpp.Object(out.handle);
+}
+function recPush(actorNo, code, batch) {
+    if (!batch || actorNo < 0) return;
+    REC.frames.push({ at: Date.now(), actor: actorNo, code: code, h: batch.ref(false) });
+}
+function recHook() {
+    if (REC.hooked) return;
+    var LBC = tryClass(["Photon.Realtime.LoadBalancingClient"], [rtImg()]);
+    var m = LBC && findM(LBC, "OnEvent", 1); if (!m) throw new Error("no LoadBalancingClient.OnEvent");
+    var ED = m.parameters[0].type.class, oCode = ED.field("Code").offset;
+    if (!BOT.mainH) BOT.mainH = mainCli().handle;
+    Interceptor.attach(m.virtualAddress, { onEnter: function (args) {
+        try {
+            if (!REC.on || !args[0].equals(BOT.mainH)) return;
+            var code = args[1].add(oCode).readU8();
+            if (code !== 201 && code !== 206) return;
+            var ev = new Il2Cpp.Object(args[1]), who = Number(ev.method("get_Sender").invoke());
+            if (who <= 0 || REC.bots[who]) return;
+            recPush(who, code, recCopy(ev.method("get_CustomData").invoke()));
+        } catch (e) { if (!seenErr["rec copy"]) { seenErr["rec copy"] = String(e); log("replay: recording failed: " + e); } }
+    } });
+    REC.hooked = true;
+}
+function recStart() {
+    if (!inRoom()) throw new Error("join a room first");
+    if (RP.on) replayStop("new recording");
+    recHook(); botHook(); safe("rec mine", botMine);
+    recFree(); REC.names = {}; REC.posIdx = null; REC.startAt = Date.now();
+    REC.me = actor(localP());
+    REC.on = true;
+    notify("recording the lobby (last " + p.recLen + " s are kept)", 3, "info", "Replay");
+}
+function recStop(why) { if (!REC.on) return; REC.on = false; log("replay: recording stopped (" + why + "), " + REC.frames.length + " updates kept"); }
+function recTick(now) {
+    if (p.recOn && !REC.on && !RP.on && !REC.wantedOff) { if (inRoom()) safe("rec start", recStart); }
+    if (!p.recOn) { REC.wantedOff = false; if (REC.on) recStop("turned off"); }
+    if (!REC.on) return;
+    if (trans.key === "none") { recStop("left the room"); p.recOn = false; return; }
+    REC.bots = {}; BOT.list.forEach(function (b) { if (b.actor > 0) REC.bots[b.actor] = 1; });
+    info.players.forEach(function (e) { if (!REC.bots[e.a]) REC.names[e.a] = e.name; });
+    REC.names[REC.me] = opt(function () { return pname(localP()); }, "ME");
+    var keep = Math.max(10, p.recLen) * 1000;
+    while (REC.frames.length && now - REC.frames[0].at > keep) { try { REC.frames.shift().h.free(); } catch (e) {} }
+}
+// the index of the world position Vector3 in a rig view's data: the one closest to that player's rig in your scene
+function recPosIdx() {
+    if (REC.posIdx !== null) return REC.posIdx;
+    var rigs = rigsNow().byActor, hs = Il2Cpp.Object.headerSize, votes = {};
+    for (var f = 0; f < REC.frames.length && f < 400; f++) {
+        var fr = REC.frames[f], r = fr.actor === REC.me ? myNetRig() : rigs[fr.actor]; if (!r) continue;
+        var body = opt(function () { return rigBody(r); }, null); if (!body) continue;
+        var sa = new Il2Cpp.Array(fr.h.target.handle);
+        for (var j = 2; j < sa.length; j++) {
+            var v = sa.get(j); if (!alive(v)) continue;
+            var va = new Il2Cpp.Array(v.handle), best = -1, bd = 4;
+            for (var i = 1; i < va.length; i++) {
+                var e = va.get(i); if (!alive(e) || e.class.name !== "Vector3") continue;
+                var q = e.handle.add(hs), d = len3(sub3([q.readFloat(), q.add(4).readFloat(), q.add(8).readFloat()], body));
+                if (d < bd) { bd = d; best = i; }
+            }
+            if (best > 0) votes[best] = (votes[best] || 0) + 1;
+        }
+    }
+    var top = -1, n = 0; for (var k in votes) if (votes[k] > n) { n = votes[k]; top = Number(k); }
+    REC.posIdx = top > 0 ? top : -1;
+    log("replay: position is item " + REC.posIdx + " of the rig data (" + n + " votes)");
+    return REC.posIdx;
+}
+function recFirstPos(actorNo, idx) {
+    var hs = Il2Cpp.Object.headerSize;
+    for (var f = 0; f < REC.frames.length; f++) {
+        if (REC.frames[f].actor !== actorNo) continue;
+        var sa = new Il2Cpp.Array(REC.frames[f].h.target.handle);
+        for (var j = 2; j < sa.length; j++) {
+            var v = sa.get(j); if (!alive(v)) continue;
+            var va = new Il2Cpp.Array(v.handle); if (idx >= va.length) continue;
+            var e = va.get(idx); if (!alive(e) || e.class.name !== "Vector3") continue;
+            var q = e.handle.add(hs); return [q.readFloat(), q.add(4).readFloat(), q.add(8).readFloat()];
+        }
+    }
+    return null;
+}
+function replayStart() {
+    if (!REC.frames.length) throw new Error("nothing recorded: turn on Record Lobby first");
+    var rd = botsReady(); if (!rd.length) throw new Error("spawn bots first: each one replays a recorded player");
+    if (REC.on) { recStop("replaying"); REC.wantedOff = true; p.recOn = false; }
+    var count = {}; REC.frames.forEach(function (f) { count[f.actor] = (count[f.actor] || 0) + 1; });
+    var actors = Object.keys(count).map(Number).sort(function (a, b) { return count[b] - count[a]; }).slice(0, rd.length);
+    RP.assign = {};
+    actors.forEach(function (a, i) {
+        var b = rd[i], byK = {};
+        b.ids.forEach(function (id) { byK[id % 1000] = id; });
+        b.rp = { actor: a, byK: byK };
+        RP.assign[a] = b;
+        if (p.rpNames && REC.names[a]) safe("rp name", function () { b.cli.method("set_NickName").invoke(Il2Cpp.string(REC.names[a])); });
+    });
+    RP.off = null;
+    if (p.rpPlace === "Around Me") {
+        var idx = recPosIdx(), from = idx > 0 ? recFirstPos(actors[0], idx) : null;
+        if (from) RP.off = { idx: idx, o: sub3(rigBody(G.offRig), from) };
+        else notify("couldn't find the position in the recording: replaying where it happened", 4, "warning", "Replay");
+    }
+    RP.frames = REC.frames.slice(); RP.i = 0; RP.t0 = RP.frames[0].at; RP.t1 = RP.frames[RP.frames.length - 1].at; RP.start = Date.now();
+    RP.on = true;
+    RP.msg = actors.length + " player(s), " + ((RP.t1 - RP.t0) / 1000).toFixed(0) + " s";
+    notify("replaying " + RP.msg + " with " + actors.length + " bot(s)" + (actors.length < Object.keys(count).length ? " (spawn more bots for the other " + (Object.keys(count).length - actors.length) + ")" : ""), 4, "success", "Replay");
+}
+function replayStep(now) {
+    var el = now - RP.start, sent = 0;
+    while (RP.i < RP.frames.length && RP.frames[RP.i].at - RP.t0 <= el && sent < 60) {
+        var f = RP.frames[RP.i++], b = RP.assign[f.actor];
+        if (!b || !b.cli || !b.rp) continue;
+        var rp = b.rp;
+        try { botSendAs(b, f, RP.off, function (sid) { return Math.floor(sid / 1000) === rp.actor ? rp.byK[sid % 1000] : undefined; }); b.sent++; sent++; }
+        catch (e) { if (!seenErr["replay send"]) { seenErr["replay send"] = String(e); log("replay: send failed: " + e); } }
+    }
+    if (RP.i >= RP.frames.length) {
+        if (p.rpLoop) { RP.i = 0; RP.start = now + 500; }
+        else replayStop("finished");
+    }
+}
+function replayStop(why) {
+    if (!RP.on) return;
+    RP.on = false;
+    BOT.list.forEach(function (b) { if (b.rp) { b.rp = null; if (p.rpNames && b.cli) safe("rp name back", function () { b.rname = ""; b.cli.method("set_NickName").invoke(Il2Cpp.string(botName(b))); }); } });
+    RP.assign = {};
+    notify("replay " + why + ": bots back in formation", 3, "info", "Replay");
+}
+
 onFrame(function () {
     safe("playfab", pfTick);
     if (!init()) return;
     if (BOT.list.length || BOT.pending) safe("bots", botsTick);
+    safe("tracker", function () { trkTick(Date.now()); });
+    safe("scoreboard fix", sbfStep);
+    safe("quiet logs", quietLogsStep);
     if (!alive(G.player) || !alive(G.tagger)) { G.ok = false; return; }
     var now = Date.now(), dt = Math.min(0.1, (now - lastT) / 1000); lastT = now;
     var rk = roomKey();
@@ -3629,6 +4305,8 @@ onFrame(function () {
         return;
     }
     safe("info", function () { infoStep(now); });
+    safe("gorillanot", function () { gnStep(now); });
+    safe("record", function () { recTick(now); });
     safe("clones", function () { cloneStep(now); });
     safe("extras room", function () { extrasRoomStep(now, dt); });
     safe("tagqueue", tagQueueStep);
@@ -3652,7 +4330,12 @@ onFrame(function () {
 });
 
 onDisable(function () {
+    try { replayStop("plugin off"); } catch (e) {}
     try { botsStop("plugin off"); } catch (e) {}
+    try { if (TRK.b) botStop(TRK.b, "off"); } catch (e) {}
+    try { REC.on = false; recFree(); } catch (e) {}
+    try { sbfOff(); } catch (e) {}
+    try { if (QL.applied) { p.quietLogs = false; quietLogsStep(); } } catch (e) {}
     try { guardOff(); } catch (e) {}
     try { fpsRestore(); } catch (e) {}
     try { if (G.ok && perf2.orig) { p.perfOn = false; perfApply(); } } catch (e) {}
@@ -3701,6 +4384,7 @@ tab(function (ui) {
         ui.sameLine(); if (ui.button("Mat" + id)) run(function () { setMatOther(e.pl, p.matIdx); });
         ui.sameLine(); if (ui.button("TP" + id)) run(function () { var r = rigOf(e.pl); if (!r) throw new Error("no rig"); teleportHeadTo(add3(rigBody(r), [0, 0.5, 0])); });
         ui.sameLine(); if (ui.button("Give Master" + id)) run(function () { setMaster(e.pl); });
+        ui.sameLine(); if (ui.button("Track" + id)) run(function () { trkAdd(opt(function () { return str(e.pl.method("get_UserId").invoke()); }, ""), e.name); });
         ui.sameLine(); if (ui.button("ID" + id)) run(function () { var uid = opt(function () { return str(e.pl.method("get_UserId").invoke()); }, "?"); console.log("[id] " + e.name + "  actor " + e.a + "  user " + uid); notify(e.name + ": " + uid, 6, "info", "Player ID"); });
         if (isMaster()) { ui.sameLine(); if (ui.button("Untag" + id)) run(function () { untag(e.pl); }); }
         if (ui.button("Orbit" + id)) run(function () { rideStart(e.pl, "Orbit"); });
@@ -3711,6 +4395,7 @@ tab(function (ui) {
         ui.sameLine(); if (ui.button("Steal Name" + id)) run(function () { stealName(e.pl); });
         ui.sameLine(); if (ui.button("Steal Colour" + id)) run(function () { stealColor(e.pl); });
         ui.sameLine(); if (ui.button("Copy Fit" + id)) run(function () { copyFit(e.pl); });
+        if (BOT.list.length) { ui.sameLine(); if (ui.button("Bots Wear" + id)) run(function () { botsWear(fitOfRig(rigOf(e.pl)), pname(e.pl) + "'s fit"); }); }
         ui.sameLine(); if (ui.button((mh.muted[e.a] ? "Unmute" : "Mute") + id)) run(function () { if (mh.muted[e.a]) delete mh.muted[e.a]; else mh.muted[e.a] = 1; mh.at = 0; });
         ui.sameLine(); if (ui.button((mh.hidden[e.a] ? "Unhide" : "Hide") + id)) run(function () { if (mh.hidden[e.a]) delete mh.hidden[e.a]; else mh.hidden[e.a] = 1; mh.at = 0; });
     });
@@ -3737,6 +4422,20 @@ tab(function (ui) {
     ui.text("STATUS");
     if (p.pfLogin || pfs.msg) ui.text("playfab: " + (pfs.msg || (pfs.hooked ? "waiting for login" : "PlayFab not loaded yet")) + (pfs.redirected ? "   redirected " + pfs.redirected + "x" : "") + (pfs.hookErr ? "   hook error: " + pfs.hookErr.slice(0, 60) : ""));
     if (BOT.list.length || BOT.pending) { ui.text("bots: " + BOT.list.length + (BOT.pending ? " (+" + BOT.pending + " waiting)" : "") + "   " + BOT.msg); BOT.list.forEach(function (b) { ui.text("  " + botName(b) + ": " + b.msg); }); }
+    if (p.trackOn || trkIds().length) {
+        ui.separator(); ui.text("TRACKER  " + (TRK.b ? TRK.b.msg : p.trackOn ? "starting..." : "off") + (TRK.msg ? "   " + TRK.msg : ""));
+        trkIds().forEach(function (uid, i) {
+            var r0 = TRK.res[uid], nm = (TRK.names && TRK.names[uid]) || uid;
+            ui.text(nm + "   " + (!r0 ? "?" : r0.room ? "in " + r0.room : r0.online ? "online (not in a room)" : "offline"));
+            if (r0 && r0.room && r0.room !== trans.key) { ui.sameLine(); if (ui.button("Join##trk" + i)) run(function () { joinCode(r0.room); }); }
+        });
+    }
+    if (REC.on || REC.frames.length || RP.on) {
+        var ra = {}; REC.frames.forEach(function (f) { ra[f.actor] = 1; });
+        ui.text("replay: " + (RP.on ? "playing " + RP.msg + ", " + Math.min(100, Math.round((Date.now() - RP.start) / Math.max(1, RP.t1 - RP.t0) * 100)) + "%" : REC.on ? "recording" : "recorded") +
+            "   " + REC.frames.length + " updates from " + Object.keys(ra).length + " player(s)" + (REC.frames.length ? ", " + ((REC.frames[REC.frames.length - 1].at - REC.frames[0].at) / 1000).toFixed(0) + " s" : ""));
+    }
+    if (p.sbFix && (SBF.on || SBF.failed)) ui.text("scoreboard fix: " + (SBF.on ? Object.keys(SBF.off).length + " broken line(s) paused (" + SBF.skipped + " so far)" : "unavailable (" + (SBF.err || "?").slice(0, 60) + ")"));
     if (!G.ok) { ui.text("waiting: " + (G.initErr || "starting")); return; }
     info.lines.forEach(function (l) { ui.text(l); });
     var m = mgr();
@@ -3766,4 +4465,4 @@ tab(function (ui) {
     else ui.text("errors: none so far");
 });
 
-log("gtag copies plugin v3.5.2 loaded");
+log("gtag copies plugin v3.9 loaded");
