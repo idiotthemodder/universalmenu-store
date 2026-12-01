@@ -18,7 +18,7 @@
     {"id": "gorilla-tag", "name": "Gorilla Tag", "files": ["gorilla_tag.js"],
      "desc": "gorilla_tag.js v3.3 - Gorilla Tag (com.AnotherAxiom.GorillaTag) plugin for the universal menu: self-only movement, rig poses, ESP styles, visuals and projectile tools, ported from the J0ker / Seralyth / hamburbur sources."},
     {"id": "gtag-copies", "name": "Gorilla Tag Copies", "files": ["gtag_copies.js"],
-     "desc": "For Gorilla Tag copies (fan games on an old GT build, like PEPSI, StarSeed Tag, UnityTag). Loads only in known copies. Room tools, tag / vibrate / material, movement, PeakPriv ports, flood protection, player inspector, low memory mode, bots (extra players that join your room and orbit / follow you). The auth-token flag is the bots saving their own PlayFab sessions in the game folder so relaunching does not log in again; your account is not touched."},
+     "desc": null},
     {"id": "gtag-pcbots", "name": "Gorilla Tag Copies: PC Bots", "files": ["gtag_pcbots.js"],
      "desc": "PC-hosted bots for Gorilla Tag copies, controlled from the headset. Needs the pcbots program running on your PC (connects to it through adb reverse on port 8790, or a LAN address). Each bot is its own Photon client and PlayFab account on the PC, so the headset pays nothing: spawn, formations, dance moves, looks, replay, soundboard, tracker; they follow you between rooms. Works next to Gorilla Tag Copies."},
     {"id": "gtag-horror", "name": "Gorilla Tag Horror", "files": ["gtag_horror.js"],

@@ -47,6 +47,17 @@
 //              bots are gtag_pcbots.js + ~/Mods/pcbots
 //   v3.9      ID gun: aim at a player, trigger grabs their user id into the Picked ID selector (show / track /
 //              use as custom id). guns rebuild their line after a scene change and fall back to other shaders
+//   v3.13     rig silhouettes (local only): see-through copy of your gorilla where your networked rig really is,
+//              where your rig normally is while it's frozen away, and a rig gun landing preview
+//   v3.12     more guns: follow (orbit / ride / copy / stalk while locked), copy name / colour / fit, give master,
+//              untag, hunt target, projectile, inspect, track, bots wear, mute / hide (local), launch, platforms
+//   v3.11     sticky gun lock: holding trigger locks onto the player and the line stays on them wherever you aim
+//              until trigger is let go; grip alone only shows a dimmed suggestion
+//   v3.10     one gun renderer for every gun (grab + grapple included, all lock-on like the ID gun) + Gun Look:
+//              aim / locked colours (presets, rainbow, custom RGB), width, taper, patterns (dashed, dotted, beads,
+//              pulse, fade, gradient, strobe) that flow, line shape maths (bend / bezier, sine, spiral, zigzag,
+//              lightning, pulse wave, heartbeat), end dot shape / size / pulse, smoothing, lock radius, range,
+//              vibration on lock / fire and local-only gun sounds
 //
 // Left out on purpose: crash all / crash player, lag all (lobby DoS), kick (CloseConnection) and anything
 // that writes real currency. The spam features have a rate floor so Photon doesn't drop YOUR connection for
@@ -58,29 +69,357 @@ var BTNS = ["Right Trigger", "Left Trigger", "A", "B", "X", "Y"];
 // ID gun picks: the select below renders this array by reference, so entries pushed later show up in it
 var IDG_OPTS = ["None"];
 var IDG = { map: {}, prevT: false, lock: null };
+var GUN_COL_OPTS = ["White", "Red", "Orange", "Yellow", "Green", "Cyan", "Blue", "Purple", "Pink", "Black", "Rainbow", "Custom"];
 
 var DEFS = [
+    { type: "label", label: "Room", section: true },
     { type: "button", label: "Disconnect (Photon)", onClick: function () { run(photonDisconnect); } },
+    { type: "label", label: "Join / Leave" },
+    { type: "text", key: "roomCode", label: "Room Code", default: "" },
+    { type: "button", label: "Join Code", onClick: function () { run(function () { joinCode(p.roomCode); }); } },
+    { type: "button", label: "Join Random Public", onClick: function () { run(joinRandom); } },
+    { type: "button", label: "Leave Room", onClick: function () { run(leaveRoom); } },
+    { type: "button", label: "Reconnect", onClick: function () { run(reconnect); } },
+    { type: "button", label: "Join Last Room", onClick: function () { run(function () { if (!rj.last) throw new Error("no room yet this session"); markIntent(); joinCode(rj.last); }); } },
+    { type: "bool", key: "autoRejoin", label: "Auto Rejoin", default: false, desc: "if you get dropped from a room (not when you leave yourself) it reconnects and joins it again" },
+    { type: "int", key: "hopMin", label: "Lobby Hop: Min Players", min: 2, max: 10, default: 5 },
+    { type: "button", label: "Lobby Hop", onClick: function () { run(hopStart); }, desc: "keeps leaving and joining public rooms on the selected map (Teleports) until one has enough players" },
+    { type: "button", label: "Stop Lobby Hop", onClick: function () { run(function () { hop.on = false; notify("lobby hop stopped", 2, "info", "Room"); }); } },
+    { type: "button", label: "Scan Public Rooms", onClick: function () { run(roomScan); }, desc: "out of a room only: sits in the lobby and lists every public room (private ones are never sent by the server)" },
+    { type: "button", label: "Stop Room Scan", onClick: function () { run(roomScanStop); } },
+    { type: "label", label: "Master" },
+    { type: "button", label: "Become Master", onClick: function () { run(function () { setMaster(localP()); }); } },
+    { type: "bool", key: "alwaysMaster", label: "Always Master", default: false, desc: "takes master back whenever someone else gets it. if another player runs the same thing you'll trade it back and forth" },
+    { type: "int", key: "masterMs", label: "Always Master Check (ms)", min: 300, max: 3000, default: 500, desc: "how often it checks. 300 ms floor so Photon doesn't drop you for flooding" },
+    { type: "button", label: "Lock / Unlock Room (master)", onClick: function () { run(function () { roomToggle("IsOpen"); }); } },
+    { type: "button", label: "Hide / Show Room (master)", onClick: function () { run(function () { roomToggle("IsVisible"); }); } },
+    { type: "int", key: "maxPlayers", label: "Max Players", min: 1, max: 255, default: 10 },
+    { type: "button", label: "Set Max Players (master)", onClick: function () { run(setMaxPlayers); } },
+    { type: "select", key: "modeSel", label: "Game Mode", options: ["Infection", "Hunt", "Battle"], default: "Infection" },
+    { type: "button", label: "Switch Game Mode (master)", onClick: function () { run(switchMode); }, desc: "swaps the room's game manager. copies that never had a mode won't have its prefab" },
+    { type: "bool", key: "antiAfk", label: "Anti AFK Kick", default: true },
+    { type: "label", label: "Region" },
+    { type: "select", key: "region", label: "Region", options: ["us", "usw", "eu", "asia", "jp", "au", "sa", "kr", "in"], default: "us" },
+    { type: "button", label: "Connect To Region", onClick: function () { run(connectRegion); } },
+
+    { type: "label", label: "Account / Name", section: true },
     { type: "label", label: "PlayFab Login" },
     { type: "bool", key: "pfLogin", label: "Login With Custom ID On Startup", default: true, desc: "logs into the copy's PlayFab with LoginWithCustomID (CreateAccount on). the game's own PlayFab login (Oculus / Steam / device) is swapped for it. if the game already logged in before the menu loaded, Photon is disconnected and the session switched to the custom id (the game's own login handler reconnects it)" },
     { type: "select", key: "pfIdMode", label: "Custom ID", options: ["Device ID", "Custom"], default: "Device ID", desc: "device id = PlayFab's device id for this headset (same account every launch). custom = the text below" },
     { type: "text", key: "pfCustomId", label: "Custom ID Text", default: "" },
     { type: "button", label: "Login With Custom ID Now", onClick: function () { run(function () { pfLoginNow(true); }); }, desc: "logs in again with the custom id, disconnecting Photon first so the game reconnects with the new account" },
-    { type: "label", label: "Bot" },
+    { type: "label", label: "Nickname" },
+    { type: "text", key: "nick", label: "Nickname", default: "" },
+    { type: "button", label: "Set Nickname", onClick: function () { run(function () { setNick(p.nick); }); } },
+    { type: "bool", key: "nameCycle", label: "Rapid Name Changer", default: false, desc: "changes your Photon nickname on a timer, everyone sees it on the board and above your head. your old name comes back when you turn it off" },
+    { type: "select", key: "nameMode", label: "Name Mode", options: ["List", "Random List", "Scroll Text", "Random Letters"], default: "List" },
+    { type: "text", key: "nameList", label: "Names (comma separated)", default: "MONKE,GORILLA,BANANA,PEPSI,STARSEED" },
+    { type: "text", key: "scrollText", label: "Scroll Text", default: "HELLO FROM THE MENU " },
+    { type: "int", key: "nameMs", label: "Name Interval (ms)", min: 200, max: 3000, default: 333, desc: "200 ms floor so Photon doesn't drop you for flooding" },
+    { type: "label", label: "Cosmetics (CosmeticX)" },
+    { type: "button", label: "Unlock All Cosmetics", onClick: function () { run(function () { cosUnlockAll(false); }); } },
+    { type: "bool", key: "keepUnlocked", label: "Keep Unlocked", default: false, desc: "re-unlocks every 5 s if the game reloads your inventory (it does on joins)" },
+    { type: "bool", key: "bigTryOn", label: "Huge Try-On Room", default: false, desc: "blows the try-on area up so it covers the whole map and keeps you counted as inside it" },
+    { type: "float", key: "tryOnScale", label: "Try-On Room Size", min: 10, max: 5000, default: 2000, decimals: 0 },
+    { type: "label", label: "FPS Spoofer" },
+    { type: "bool", key: "fpsSpoof", label: "FPS Spoofer", default: false, desc: "overwrites the FPS this copy sends about you: an fps field on your rig (name tag) and / or an fps key in your player properties. the Status block shows which one it found" },
+    { type: "int", key: "fpsFake", label: "Fake FPS", min: 1, max: 999, default: 120 },
+    { type: "bool", key: "fpsJitter", label: "Make It Look Real", default: true, desc: "wobbles the number a little (plus or minus 2) like a real frame counter" },
+    { type: "button", label: "FPS Finder (stand still 2 s)", onClick: function () { run(fpsFind); }, desc: "scans your rig's scripts for the number that tracks your real FPS and every text that says fps (the one above heads). the spoofer then writes what it found. results show in the Status block" },
+    { type: "text", key: "fpsKey", label: "Prop Key (blank = auto)", default: "", desc: "auto uses any of your properties with fps in the name. type a key to force it (it gets added if the game never set one)" },
+
+    { type: "label", label: "Tag", section: true },
+    { type: "button", label: "Tag All", onClick: function () { run(function () { tagAllStart(false); }); } },
+    { type: "bool", key: "spamTag", label: "Spam Tag", default: false, desc: "keeps tagging everyone who isn't tagged. as master it also untags + retags so the tag keeps flashing" },
+    { type: "bool", key: "tagAura", label: "Tag Aura", default: false, desc: "tags anyone who gets within the aura range" },
+    { type: "float", key: "auraRange", label: "Aura Range", min: 1, max: 15, default: 4, decimals: 1 },
+    { type: "button", label: "Tag Self", onClick: function () { run(tagSelf); } },
+    { type: "button", label: "Untag Self (master)", onClick: function () { run(function () { untag(localP()); }); } },
+    { type: "button", label: "Untag All (master)", onClick: function () { run(untagAll); } },
+    { type: "bool", key: "noTagFreeze", label: "No Tag Freeze", default: false },
+    { type: "bool", key: "tagReach", label: "Tag Reach", default: false, desc: "raises your own max tag distance and drops the tag cooldown" },
+    { type: "float", key: "tagReachDist", label: "Tag Reach Distance", min: 0.2, max: 10, default: 3, decimals: 1 },
+    { type: "bool", key: "neverIt", label: "Never It (master)", default: false, desc: "the moment you get tagged you're taken back off the tagged list (in classic tag the 'it' goes to someone random, in hunt you come back alive)" },
+    { type: "button", label: "End Infection (master)", onClick: function () { run(endInfection); } },
+    { type: "bool", key: "tagAlarm", label: "Tagger Alarm", default: false, desc: "buzzes your hand and warns you when someone who is it gets close" },
+    { type: "float", key: "alarmDist", label: "Alarm Distance (m)", min: 2, max: 20, default: 7, decimals: 0 },
+    { type: "label", label: "Hunt Mode" },
+    { type: "button", label: "Tag My Target", onClick: function () { run(tagMyTarget); } },
+    { type: "bool", key: "autoTarget", label: "Auto Tag Target", default: false, desc: "keeps tagging your hunt target (teleports your rig to them for a moment)" },
+    { type: "label", label: "Paintbrawl / Battle Mode" },
+    { type: "button", label: "Pop All Balloons (master)", onClick: function () { run(function () { battleLivesAll(0); }); } },
+    { type: "button", label: "Revive All (master)", onClick: function () { run(function () { battleLivesAll(3); }); } },
+    { type: "bool", key: "infLives", label: "Infinite Lives (master)", default: false },
+    { type: "button", label: "Slingshot Hit All", onClick: function () { run(function () { everyone(battleHit); }); } },
+    { type: "bool", key: "hitSpam", label: "Slingshot Hit Spam (all)", default: false, desc: "reports a slingshot hit on everyone. the master still runs its own hit cooldown" },
+
+    { type: "label", label: "Players (everyone sees)", section: true },
+    { type: "label", label: "Vibrate / Slow" },
+    { type: "button", label: "Vibrate All", onClick: function () { run(function () { everyone(vibrate); }); } },
+    { type: "bool", key: "vibSpam", label: "Vibrate Spam (all)", default: false },
+    { type: "button", label: "Slow All", onClick: function () { run(function () { everyone(slow); }); } },
+    { type: "bool", key: "slowSpam", label: "Slow Spam (all)", default: false },
+    { type: "label", label: "Material" },
+    { type: "int", key: "matIdx", label: "Material", min: 0, max: 40, default: 1, desc: "index into the rig's material list (0 is your normal color). the Status block shows how many this copy has" },
+    { type: "button", label: "Set My Material", onClick: function () { run(function () { setMatSelf(p.matIdx); }); } },
+    { type: "select", key: "matSpam", label: "Mat Spam (self)", options: ["Off", "Cycle", "Random", "Strobe"], default: "Off" },
+    { type: "button", label: "Mat All", onClick: function () { run(function () { everyone(function (pl) { setMatOther(pl, p.matIdx); }); }); } },
+    { type: "bool", key: "matAllSpam", label: "Mat Spam All", default: false, desc: "random material on everyone. needs master or a copy without the sender check" },
+    { type: "bool", key: "infMatSpam", label: "Infection Mat Spam (master)", default: false, desc: "flips everyone between tagged and not tagged, everyone flashes lava color" },
+    { type: "label", label: "Sound" },
+    { type: "bool", key: "tapSpam", label: "Hand Tap Spam", default: false, desc: "sends the game's hand tap sound to everyone" },
+    { type: "int", key: "tapIdx", label: "Tap Sound", min: 0, max: 120, default: 1 },
+    { type: "bool", key: "tapRandom", label: "Random Tap Sound", default: false },
+    { type: "bool", key: "tagSndSpam", label: "Tag Sound Spam (master)", default: false },
+
+    { type: "label", label: "Guns [G + T]", section: true },
+    { type: "label", label: "Player Guns (hold trigger to lock on)" },
+    { type: "bool", key: "tagGun", label: "Tag Gun [G + T]", default: false },
+    { type: "bool", key: "vibGun", label: "Vibrate Gun [G + T]", default: false },
+    { type: "bool", key: "slowGun", label: "Slow Gun [G + T]", default: false },
+    { type: "bool", key: "matGun", label: "Mat Gun [G + T]", default: false },
+    { type: "bool", key: "followGun", label: "Follow Gun", default: false, desc: "while locked your rig orbits / rides / copies the player (others see it), or Stalk teleports you behind them. let go of trigger to stop" },
+    { type: "select", key: "followMode", label: "Follow Mode", options: ["Orbit", "Ride", "Copy", "Stalk"], default: "Orbit", desc: "Orbit uses the Rig Control orbit speed / radius" },
+    { type: "bool", key: "copyGun", label: "Copy Gun", default: false, desc: "takes their name, colour or fit (or all three) the moment it locks on" },
+    { type: "select", key: "copyGunMode", label: "Copy What", options: ["Name", "Colour", "Fit", "Everything"], default: "Everything" },
+    { type: "bool", key: "masterGun", label: "Give Master Gun", default: false, desc: "asks Photon to make them master (works when you're master)" },
+    { type: "bool", key: "untagGun", label: "Untag Gun (master)", default: false },
+    { type: "bool", key: "huntGun", label: "Hunt Target Gun (master)", default: false, desc: "hunt mode: makes them your target" },
+    { type: "bool", key: "projGun", label: "Projectile Gun", default: false, desc: "shoots the projectile picked in Projectiles at the locked player (or where you aim), every Projectile Delay" },
+    { type: "bool", key: "inspectGun", label: "Inspect Gun", default: false, desc: "shows their mod check report (turn Player Inspector on for the full stats)" },
+    { type: "bool", key: "trackGun", label: "Track Gun", default: false, desc: "adds their user id to the Player Tracker" },
+    { type: "bool", key: "botWearGun", label: "Bots Wear Gun", default: false, desc: "your bots put on their fit" },
+    { type: "bool", key: "muteGun", label: "Mute Gun (local)", default: false, desc: "toggles their voice for you only" },
+    { type: "bool", key: "hideGun", label: "Hide Gun (local)", default: false, desc: "toggles their rig for you only" },
+    { type: "label", label: "ID Gun" },
+    { type: "bool", key: "idGun", label: "ID Gun [G + T]", default: false, desc: "hold right grip: a line comes out of your hand and shows a dim green on a player. hold trigger to lock on and grab their user id into Picked ID below" },
+    { type: "select", key: "idPick", label: "Picked ID", options: IDG_OPTS, default: "None", desc: "every id the ID gun grabbed this session, newest selected" },
+    { type: "button", label: "Show Picked ID", onClick: function () { run(function () { var e = idgSel(); console.log("[id] " + e.name + "  user " + e.uid); notify(e.name + ": " + e.uid, 8, "info", "Picked ID"); }); } },
+    { type: "button", label: "Track Picked ID", onClick: function () { run(function () { var e = idgSel(); trkAdd(e.uid, e.name); }); }, desc: "adds it to the Player Tracker's User IDs" },
+    { type: "button", label: "Use Picked ID As Custom ID", onClick: function () { run(function () { var e = idgSel(); p.pfCustomId = e.uid; p.pfIdMode = "Custom"; notify("Custom ID set to " + e.name + "'s id (press Login With Custom ID Now to use it). this is a new account of your own, not theirs", 6, "info", "Picked ID"); }); } },
+    { type: "button", label: "Clear Picked IDs", onClick: function () { IDG_OPTS.length = 1; IDG.map = {}; p.idPick = "None"; } },
+    { type: "label", label: "Movement Guns" },
+    { type: "bool", key: "teleGun", label: "Teleport Gun [G + T]", default: false },
+    { type: "bool", key: "grapple", label: "Grapple Gun [G + T]", default: false, desc: "hold grip to aim, hold trigger to hook where it points and get pulled in" },
+    { type: "float", key: "grapplePow", label: "Grapple Pull", min: 5, max: 60, default: 22, decimals: 0 },
+    { type: "bool", key: "launchGun", label: "Launch Gun", default: false, desc: "each trigger pull flings you toward where you aim (or the locked player)" },
+    { type: "float", key: "launchPow", label: "Launch Power", min: 3, max: 40, default: 14, decimals: 0 },
+    { type: "bool", key: "platGun", label: "Platform Gun (local)", default: false, desc: "each trigger pull drops a platform where you aim, in the locked colour. only you can stand on them" },
+    { type: "float", key: "platGunSize", label: "Platform Size", min: 0.2, max: 3, default: 0.8, decimals: 1 },
+    { type: "int", key: "platGunMax", label: "Max Platforms", min: 1, max: 40, default: 10, desc: "the oldest goes when you place one more" },
+    { type: "button", label: "Clear Platforms", onClick: function () { run(gunPlatsClear); } },
+    { type: "label", label: "World Guns" },
+    { type: "bool", key: "grabGun", label: "Object Grab Gun [G + T]", default: false, desc: "aim at any networked object (balloons, holdables, game props), hold trigger: you take ownership of it and it follows your hand for everyone. let go of trigger to drop it. as master it can't be refused" },
+    { type: "bool", key: "rigGun", label: "Rig Gun [G + T]", default: false, desc: "your body appears where you shoot for everyone, while you stay put. turn off to bring it back" },
+    { type: "bool", key: "prefabGun", label: "Prefab Gun [G + T]", default: false, desc: "PhotonNetwork.Instantiate at the gun dot, everyone sees it. capped, the oldest is destroyed first" },
+    { type: "label", label: "Fire Rate" },
+    { type: "int", key: "spamMs", label: "Spam Interval (ms)", min: 100, max: 2000, default: 250, desc: "100 ms floor: faster than that and Photon kicks YOU for flooding" },
+
+    { type: "label", label: "Gun Look", section: true },
+    { type: "label", label: "Colour" },
+    { type: "select", key: "gunCol", label: "Aim Colour", options: GUN_COL_OPTS, default: "White", desc: "the line while it isn't on a target. Custom = the Aim R / G / B sliders" },
+    { type: "select", key: "gunLockCol", label: "Locked Colour", options: GUN_COL_OPTS, default: "Green", desc: "grip alone over a player shows it dimmed (a suggestion). hold trigger and it locks on at full colour: the line stays on that player wherever you aim until you let go of trigger" },
+    { type: "float", key: "gunR", label: "Aim R (Custom)", min: 0, max: 1, default: 1, decimals: 2 },
+    { type: "float", key: "gunG", label: "Aim G (Custom)", min: 0, max: 1, default: 1, decimals: 2 },
+    { type: "float", key: "gunB", label: "Aim B (Custom)", min: 0, max: 1, default: 1, decimals: 2 },
+    { type: "float", key: "gunLR", label: "Locked R (Custom)", min: 0, max: 1, default: 0.2, decimals: 2 },
+    { type: "float", key: "gunLG", label: "Locked G (Custom)", min: 0, max: 1, default: 1, decimals: 2 },
+    { type: "float", key: "gunLB", label: "Locked B (Custom)", min: 0, max: 1, default: 0.3, decimals: 2 },
+    { type: "float", key: "gunAlpha", label: "Opacity", min: 0.1, max: 1, default: 1, decimals: 2 },
+    { type: "label", label: "Line" },
+    { type: "float", key: "gunWidth", label: "Line Width", min: 0.002, max: 0.08, default: 0.012, decimals: 3 },
+    { type: "float", key: "gunTaper", label: "Taper (thin tip)", min: 0, max: 1, default: 0, decimals: 2 },
+    { type: "bool", key: "gunLockThick", label: "Thicker When Locked", default: false },
+    { type: "select", key: "gunPattern", label: "Line Pattern", options: ["Solid", "Dashed", "Dotted", "Dash Dot", "Beads", "Pulse", "Fade", "Gradient", "Strobe"], default: "Solid", desc: "Dashed / Dotted / Dash Dot / Beads tile along the line (Pattern Repeat, Pattern Flow). Pulse breathes the width, Fade goes see-through at your hand, Gradient runs aim colour -> locked colour. some copies only have a plain shader that draws every pattern solid" },
+    { type: "float", key: "gunPatScale", label: "Pattern Repeat (per m)", min: 0.5, max: 40, default: 6, decimals: 1 },
+    { type: "float", key: "gunFlow", label: "Pattern Flow Speed", min: -10, max: 10, default: 2, decimals: 1, desc: "dashes march toward the tip (negative: back to your hand). 0 = still" },
+    { type: "label", label: "Line Shape (math)" },
+    { type: "select", key: "gunCurve", label: "Line Shape (math)", options: ["Straight", "Bend", "Sine Wave", "Spiral", "Zigzag", "Lightning", "Pulse Wave", "Heartbeat"], default: "Straight", desc: "Bend = quadratic bezier: leaves your hand straight and curves into the target (pair with End Smoothing). Sine Wave = sin, Spiral = helix (cos + sin), Zigzag = triangle wave, Lightning = random jitter, Pulse Wave = a gaussian bump running to the tip, Heartbeat = an ECG blip. waves are pinned to 0 at both ends" },
+    { type: "int", key: "gunPoints", label: "Line Points", min: 3, max: 64, default: 24, desc: "how smooth curved shapes are. more = smoother, a little more work per frame" },
+    { type: "float", key: "gunAmp", label: "Wave Size (m)", min: 0, max: 0.5, default: 0.05, decimals: 3 },
+    { type: "float", key: "gunFreq", label: "Waves Per Metre", min: 0.1, max: 20, default: 2, decimals: 1 },
+    { type: "float", key: "gunWaveSpeed", label: "Wave Speed", min: 0, max: 30, default: 6, decimals: 1 },
+    { type: "float", key: "gunBend", label: "Bend Strength", min: 0, max: 1.5, default: 0.6, decimals: 2, desc: "Bend shape: how far along your aim the curve's control point sits (times the line length)" },
+    { type: "float", key: "gunSmooth", label: "End Smoothing", min: 0, max: 0.95, default: 0, decimals: 2, desc: "the tip trails behind where you aim instead of snapping. 0 = instant" },
+    { type: "label", label: "End Dot / Aim" },
+    { type: "select", key: "gunDotShape", label: "End Dot", options: ["Sphere", "Cube", "Capsule", "Cylinder", "None"], default: "Sphere" },
+    { type: "float", key: "gunDotSize", label: "End Dot Size", min: 0.01, max: 0.5, default: 0.1, decimals: 2 },
+    { type: "bool", key: "gunDotPulse", label: "Pulse Dot When Locked", default: true },
+    { type: "float", key: "gunLockDist", label: "Lock Radius (m)", min: 0.3, max: 4, default: 1.2, decimals: 1, desc: "how close the aim point has to land to a player for the line to snap onto them" },
+    { type: "float", key: "gunRange", label: "Max Range (m)", min: 5, max: 512, default: 512, decimals: 0 },
+    { type: "label", label: "Vibration / Sound" },
+    { type: "bool", key: "gunHaptic", label: "Vibrate On Lock / Fire", default: true, desc: "a light buzz when the line snaps onto a target, a stronger one when the gun fires (right controller)" },
+    { type: "float", key: "gunHapStr", label: "Vibration Strength", min: 0.05, max: 1, default: 0.4, decimals: 2 },
+    { type: "bool", key: "gunHapAim", label: "Buzz While Aiming", default: false, desc: "a soft constant rumble while the gun is out, stronger when locked" },
+    { type: "bool", key: "gunSound", label: "Gun Sounds (only you hear)", default: false, desc: "plays the game's hand-tap sounds on your own offline rig: nothing goes over the network" },
+    { type: "int", key: "gunSndLock", label: "Lock Sound (tap index)", min: 0, max: 100, default: 8, desc: "index into this copy's hand-tap sounds (surfaces: grass, wood, metal...). the count differs per copy" },
+    { type: "int", key: "gunSndFire", label: "Fire Sound (tap index)", min: 0, max: 100, default: 2 },
+    { type: "float", key: "gunSndVol", label: "Sound Volume", min: 0, max: 1, default: 0.5, decimals: 2 },
+    { type: "button", label: "Test Gun Feedback", onClick: function () { run(function () { gunBuzz(p.gunHapStr, 0.07); var w = p.gunSound; p.gunSound = true; gun.sndAt = 0; gunSnd(p.gunSndFire); p.gunSound = w; }); }, desc: "buzz + fire sound once (sound plays even with Gun Sounds off)" },
+    { type: "button", label: "Reset Gun Look", onClick: function () { DEFS.forEach(function (d) { if (d.key && d.key.indexOf("gun") === 0 && d.default !== undefined) p[d.key] = d.default; }); } },
+
+    { type: "label", label: "Movement", section: true },
+    { type: "label", label: "Flying" },
+    { type: "bool", key: "fly", label: "Fly", default: false },
+    { type: "select", key: "flyBtn", label: "Fly Button", options: BTNS, default: "B" },
+    { type: "float", key: "flySpeed", label: "Fly Speed", min: 1, max: 40, default: 12, decimals: 1 },
+    { type: "bool", key: "stickFly", label: "Joystick Fly", default: false, desc: "left stick moves where you look, right stick up / down" },
+    { type: "float", key: "stickFlySpeed", label: "Joystick Fly Speed", min: 2, max: 40, default: 10, decimals: 0 },
+    { type: "bool", key: "jetpack", label: "Jetpack (left trigger)", default: false, desc: "thrust up and the way you look" },
+    { type: "float", key: "jetPow", label: "Jetpack Power", min: 5, max: 60, default: 20, decimals: 0 },
+    { type: "bool", key: "ironMan", label: "Iron Man [G]", default: false, desc: "grips push you the way your palms face" },
+    { type: "bool", key: "lowGrav", label: "Low Gravity", default: false },
+    { type: "label", label: "Jumping" },
+    { type: "bool", key: "speed", label: "Speed Boost", default: false },
+    { type: "float", key: "maxJump", label: "Max Jump Speed", min: 6.5, max: 20, default: 9, decimals: 1 },
+    { type: "float", key: "jumpMult", label: "Jump Multiplier", min: 1.1, max: 10, default: 1.5, decimals: 1 },
+    { type: "bool", key: "superJump", label: "Super Jump (right stick click)", default: false },
+    { type: "float", key: "superJumpPow", label: "Super Jump Power", min: 5, max: 40, default: 16, decimals: 0 },
+    { type: "select", key: "airJump", label: "Air Jump (left stick click)", options: ["Off", "Double", "Infinite"], default: "Off" },
+    { type: "float", key: "airJumpPow", label: "Air Jump Power", min: 4, max: 25, default: 9, decimals: 0 },
+    { type: "bool", key: "dash", label: "Dash (A)", default: false },
+    { type: "float", key: "dashPow", label: "Dash Power", min: 2, max: 40, default: 12, decimals: 0 },
+    { type: "bool", key: "throwSelf", label: "Throw Self [G release]", default: false, desc: "swing a hand while gripping and let go: you fly the way the hand was moving" },
+    { type: "float", key: "throwMult", label: "Throw Strength", min: 1, max: 6, default: 2.5, decimals: 1 },
+    { type: "bool", key: "bounce", label: "Super Bounce", default: false, desc: "every surface your hand hits throws you away from it" },
+    { type: "float", key: "bouncePow", label: "Bounce Power", min: 2, max: 25, default: 8, decimals: 0 },
+    { type: "label", label: "Climbing / Body" },
+    { type: "bool", key: "longArms", label: "Long Arms", default: false },
+    { type: "float", key: "armSize", label: "Arm Size", min: 1, max: 3, default: 1.3, decimals: 2 },
+    { type: "bool", key: "platforms", label: "Platforms [G]", default: false },
+    { type: "bool", key: "wallWalk", label: "Wall Walk (Spider Monke)", default: false, desc: "gravity pulls you into whatever wall your hand is touching" },
+    { type: "bool", key: "wallGrip", label: "Wall Walk Only While Gripping", default: true },
+    { type: "float", key: "wallPull", label: "Wall Pull", min: 4, max: 30, default: 12, decimals: 0 },
+    { type: "select", key: "slip", label: "Surfaces", options: ["Off", "No Slip", "Ice Everywhere"], default: "Off" },
+    { type: "bool", key: "noclip", label: "No Clip", default: false, desc: "hold the chosen button" },
+    { type: "select", key: "clipBtn", label: "No Clip Button", options: BTNS, default: "Left Trigger" },
+    { type: "bool", key: "airFreeze", label: "Air Freeze", default: false, desc: "hold the button to hang in the air" },
+    { type: "select", key: "freezeBtn", label: "Air Freeze Button", options: BTNS, default: "Y" },
+    { type: "label", label: "Teleports" },
+    { type: "select", key: "mapSel", label: "Map", options: ["Forest", "City", "Cave", "Canyon", "Mountain", "Clouds"], default: "City" },
+    { type: "button", label: "Go To Map", onClick: function () { run(function () { goMap(p.mapSel); }); }, desc: "walks you into that map's portal: if you're in a room on another map you move to that map's rooms" },
+    { type: "int", key: "wpSlot", label: "Waypoint Slot", min: 1, max: 5, default: 1 },
+    { type: "button", label: "Save Waypoint", onClick: function () { run(function () { mx.wp[p.wpSlot] = pos3(G.head); notify("waypoint " + p.wpSlot + " saved", 2, "success", "Waypoints"); }); } },
+    { type: "button", label: "Go To Waypoint", onClick: function () { run(function () { var w = mx.wp[p.wpSlot]; if (!w) throw new Error("waypoint " + p.wpSlot + " is empty"); teleportHeadTo(w); }); } },
+    { type: "bool", key: "checkpoint", label: "Checkpoint (Y set, X go)", default: false },
+
+    { type: "label", label: "My Rig", section: true },
+    { type: "label", label: "Ghost / Invis" },
+    { type: "bool", key: "ghost", label: "Ghost (A toggles)", default: false, desc: "your rig freezes where it is for everyone else" },
+    { type: "bool", key: "invis", label: "Invis (B toggles)", default: false, desc: "parks your rig far under the map for everyone else" },
+    { type: "bool", key: "below", label: "Below Players", default: false, desc: "your rig sits under the map for everyone while you play normally" },
+    { type: "label", label: "Look (everyone sees)" },
+    { type: "float", key: "colR", label: "Red", min: 0, max: 1, default: 1, decimals: 2 },
+    { type: "float", key: "colG", label: "Green", min: 0, max: 1, default: 0.4, decimals: 2 },
+    { type: "float", key: "colB", label: "Blue", min: 0, max: 1, default: 0.8, decimals: 2 },
+    { type: "button", label: "Set Color", onClick: function () { run(function () { setColor(p.colR, p.colG, p.colB); }); } },
+    { type: "bool", key: "rgb", label: "RGB Monke", default: false },
+    { type: "bool", key: "strobe", label: "Strobe Color", default: false },
+    { type: "select", key: "headMod", label: "Head", options: ["Off", "Spin X", "Spin Y", "Spin Z", "Upside Down", "Backwards", "Sideways", "Broken Neck", "Spaz"], default: "Off", desc: "networked: everyone sees your head do it" },
+    { type: "bool", key: "noHands", label: "No Hands", default: false },
+    { type: "select", key: "bodyMod", label: "Body (everyone sees)", options: ["Off", "Helicopter", "Upside Down", "Lay Down", "Backwards"], default: "Off", desc: "your networked body spins / flips. your hands and head still move" },
+    { type: "bool", key: "spaz", label: "Spaz Hands", default: false, desc: "your hands jitter around for everyone" },
+    { type: "float", key: "spazAmt", label: "Spaz Amount", min: 0.05, max: 1, default: 0.25, decimals: 2 },
+    { type: "bool", key: "fakeLag", label: "Fake Lag", default: false, desc: "your rig freezes for everyone, then jumps to where you are. off while ghost / invis / ride / anti tag use your rig" },
+    { type: "int", key: "lagMs", label: "Fake Lag Freeze (ms)", min: 150, max: 2000, default: 600 },
+    { type: "label", label: "Anti Tag" },
+    { type: "bool", key: "antiTag", label: "Anti Tag", default: false, desc: "when someone who is it gets close, your networked rig drops under the map so they can't touch it. you keep playing normally" },
+    { type: "float", key: "antiTagDist", label: "Anti Tag Range (m)", min: 1.5, max: 8, default: 3.5, decimals: 1 },
+    { type: "label", label: "Orbit / Ride / Copy" },
+    { type: "float", key: "orbitRadius", label: "Orbit Radius (m)", min: 0.5, max: 5, default: 1.5, decimals: 1 },
+    { type: "float", key: "orbitSpeed", label: "Orbit Speed", min: 0.5, max: 12, default: 3, decimals: 1 },
+    { type: "button", label: "Stop Orbit / Ride / Copy", onClick: function () { run(rideStop); } },
+    { type: "button", label: "Stop Stalking", onClick: function () { run(function () { stk.actor = -1; notify("stopped stalking", 2, "info", "Players"); }); } },
+    { type: "label", label: "Silhouettes (only you see them)" },
+    { type: "bool", key: "rigGhost", label: "Rig Silhouettes", default: true, desc: "see-through copies of your gorilla, posed like you. only you see them" },
+    { type: "bool", key: "ghostReal", label: "Where My Rig Really Is", default: true, desc: "when a rig mod moved or turned your networked rig (rig gun, orbit / ride / copy, follow gun, anti tag, body mods): a copy where everyone else sees you" },
+    { type: "bool", key: "ghostHome", label: "My Normal Spot When Rig Is Away", default: true, desc: "when your own rig is frozen somewhere else (ghost, invis, below players, tag gun parking): a copy where your rig would normally be" },
+    { type: "bool", key: "ghostGun", label: "Rig Gun Preview", default: true, desc: "while aiming the rig gun: a copy where your body will land if you fire" },
+    { type: "float", key: "ghostAlpha", label: "Silhouette Opacity", min: 0.05, max: 0.8, default: 0.25, decimals: 2 },
+    { type: "select", key: "ghostColReal", label: "Real Rig Colour", options: GUN_COL_OPTS, default: "Cyan", desc: "Custom = the gun's Aim R / G / B" },
+    { type: "select", key: "ghostColHome", label: "Normal Spot Colour", options: GUN_COL_OPTS, default: "White" },
+    { type: "select", key: "ghostColGun", label: "Rig Gun Preview Colour", options: GUN_COL_OPTS, default: "Purple" },
+    { type: "button", label: "Retry Silhouettes", onClick: function () { run(function () { ghostsClear(); gs.ok = true; }); }, desc: "if they turned themselves off after an error" },
+
+    { type: "label", label: "World", section: true },
+    { type: "label", label: "Doors / Music" },
+    { type: "button", label: "Open All Doors", onClick: function () { run(function () { doorSet(true, false); }); } },
+    { type: "button", label: "Close All Doors", onClick: function () { run(function () { doorSet(false, false); }); } },
+    { type: "select", key: "doorLock", label: "Door Lock", options: ["Off", "Keep Open", "Keep Shut"], default: "Off", desc: "re-sends the door state every second. reliable as master" },
+    { type: "bool", key: "drumSpam", label: "Drum Spam", default: false, desc: "sends the drum set RPC (everyone hears it from you)" },
+    { type: "int", key: "drumIdx", label: "Drum", min: 0, max: 20, default: 0 },
+    { type: "bool", key: "drumRandom", label: "Random Drum", default: true },
+    { type: "bool", key: "instSpam", label: "Instrument Spam", default: false, desc: "random notes on the game's self-only instruments, sent to everyone" },
+    { type: "int", key: "instIdx", label: "Instrument", min: 0, max: 20, default: 0 },
+    { type: "label", label: "Projectiles (copies with ObjectPools, ~2023)" },
+    { type: "int", key: "projIdx", label: "Projectile", min: 0, max: 60, default: 0, desc: "pick from the game's own projectile pool, the Status block shows the name" },
+    { type: "bool", key: "projSpam", label: "Projectile Spam [G]", default: false, desc: "right grip fires the chosen projectile out of your right hand (sent like your slingshot). others see it most reliably while you have a slingshot equipped and the interval is 250 ms or slower" },
+    { type: "float", key: "projSpeed", label: "Projectile Speed", min: 2, max: 60, default: 20, decimals: 0 },
+    { type: "int", key: "projDelay", label: "Projectile Delay (ms)", min: 50, max: 2000, default: 250, desc: "time between shots for spam and rain" },
+    { type: "bool", key: "projFeedback", label: "Shot Feedback", default: true, desc: "buzzes your right controller on every shot (where the game has it) and shows a 'sent' count so you know it fired" },
+    { type: "bool", key: "projRain", label: "Projectile Rain (all)", default: false, desc: "drops the chosen projectile on every player" },
+    { type: "bool", key: "projRainbow", label: "Random Projectile", default: false, desc: "picks a random projectile from the pool every shot" },
+    { type: "label", label: "Network Prefabs" },
+    { type: "button", label: "Scan Photon Prefabs", onClick: function () { run(prefabScan); } },
+    { type: "int", key: "prefabIdx", label: "Prefab", min: 0, max: 80, default: 0, desc: "from the scan (the Status block shows the name). a typed name below wins" },
+    { type: "text", key: "prefabName", label: "Prefab Name", default: "" },
+    { type: "int", key: "prefabCap", label: "Max Alive Prefabs", min: 1, max: 30, default: 10 },
+    { type: "button", label: "Destroy My Prefabs", onClick: function () { run(prefabClear); } },
+    { type: "label", label: "Rig Clones / NPCs" },
+    { type: "button", label: "Spawn Clone Rig", onClick: function () { run(cloneSpawn); } },
+    { type: "button", label: "Record Movement (for clone replay)", onClick: function () { run(recStart); } },
+    { type: "int", key: "recSecs", label: "Record Length (s)", min: 3, max: 15, default: 10 },
+    { type: "select", key: "cloneMode", label: "Clone Does", options: ["Copy Me", "Statue", "Replay Recording"], default: "Copy Me", desc: "Copy Me = moves its head and hands like you, standing where it spawned. Statue = frozen in the pose you had" },
+    { type: "int", key: "cloneCap", label: "Max Clones", min: 1, max: 1, default: 1, desc: "1 for now: a second clone froze PEPSI in testing" },
+    { type: "button", label: "Destroy My Clones", onClick: function () { run(cloneClear); } },
+    { type: "button", label: "Spawn NPC (AI prefab)", onClick: function () { run(npcSpawn); } },
+    { type: "int", key: "npcIdx", label: "NPC", min: 0, max: 20, default: 0, desc: "from the AI-looking prefabs the game has loaded (status shows the name). as master it spawns as a room object so the AI runs" },
+    { type: "button", label: "Destroy My NPCs", onClick: function () { run(npcClear); } },
+
+    { type: "label", label: "Visuals (only you)", section: true },
+    { type: "bool", key: "chams", label: "Chams / IT ESP", default: false, desc: "players glow through walls: red = it, green = safe" },
+    { type: "bool", key: "skeleton", label: "Skeleton ESP", default: false, desc: "lines between every player's hands, body and head (red = it)" },
+    { type: "bool", key: "nameTags", label: "Better Name Tags", default: false, desc: "[IT] / [M] and red text on the name above each player" },
+    { type: "bool", key: "tracers", label: "Tracers", default: false, desc: "lines from your right hand to every player (only you see them, red = tagged)" },
+    { type: "bool", key: "fullBright", label: "Full Bright / No Fog", default: false },
+    { type: "select", key: "sky", label: "Sky", options: ["Off", "Black", "White", "Red", "Pink", "Blue", "Green", "Purple"], default: "Off" },
+
+    { type: "label", label: "Info / Tracking", section: true },
+    { type: "label", label: "Player Inspector / Mod Check" },
+    { type: "bool", key: "inspect", label: "Player Inspector", default: true, desc: "shows ping (estimate), update rate, user id and a mod check under each player in the player list" },
+    { type: "bool", key: "modAlert", label: "Alert When Someone Looks Modded", default: true },
+    { type: "float", key: "modSpeed", label: "Speed Flag (m/s)", min: 8, max: 40, default: 14, decimals: 0, desc: "average body speed over a second above this, three times in a row = speed / fly flag" },
+    { type: "float", key: "armMax", label: "Long Arms Flag (m)", min: 1, max: 3, default: 1.35, decimals: 2, desc: "head to hand distance (scaled by their size) above this, held for a second = long arms flag" },
+    { type: "button", label: "Mod Check Report (log)", onClick: function () { run(modReportAll); } },
+    { type: "label", label: "Player Tracker" },
+    { type: "bool", key: "trackOn", label: "Player Tracker", default: false, desc: "a scout client (custom id + _scout, one more Photon connection) asks Photon's FindFriends where the user ids below are: online or not and which room, private rooms included" },
+    { type: "text", key: "trackIds", label: "User IDs (comma separated)", default: "", desc: "the id the ID button in the player list shows, or press Track on a player" },
+    { type: "int", key: "trackSec", label: "Check Every (s)", min: 5, max: 120, default: 20 },
+    { type: "bool", key: "trackAuto", label: "Auto Join Them", default: false, desc: "joins a tracked player's room when they show up in one (at most every 20 s)" },
+    { type: "button", label: "Check Now", onClick: function () { TRK.askAt = 0; } },
+    { type: "label", label: "Alerts / Muting" },
+    { type: "bool", key: "joinAlerts", label: "Join / Leave Alerts", default: false },
+    { type: "bool", key: "muteAll", label: "Mute All Players", default: false, desc: "only on your end. Mute in the player list mutes one person" },
+
+    { type: "label", label: "Bots", section: true },
+    { type: "label", label: "Spawn" },
     { type: "text", key: "botName", label: "Bot Name", default: "BOT" },
     { type: "int", key: "botCount", label: "Bot Count", min: 1, max: 50, default: 1, desc: "each bot is its own PlayFab account (custom id + _bot, _bot2, ...) and takes a player slot: capped by the room's free slots. every bot is also a connection on the copy's Photon app: small copies on Photon's free plan allow about 20 online in the WHOLE game, and going over locks everyone out" },
     { type: "bool", key: "botRaise", label: "Raise Room Limit For Bots (master)", default: false, desc: "when you're master and the room is full, raises its max players so the next bot fits (up to 255). without master, bots stop at the room's limit" },
+    { type: "button", label: "Spawn Bots", onClick: function () { run(botsSpawn); }, desc: "adds bots until there are Bot Count of them: each logs into PlayFab with its own custom id, joins your room, spawns a rig and moves in the formation" },
+    { type: "button", label: "Remove Bots", onClick: function () { run(function () { botsStop("removed"); }); } },
+    { type: "bool", key: "gnSync", label: "Raise GorillaNot Room Size", default: true, desc: "Gorilla Tag's own GorillaNot (in every copy) leaves any room with more players than its roomSize (10): that was the kick past 11 bots. keeps yours at the room's max players. other players' clients still run theirs" },
+    { type: "label", label: "Formation" },
     { type: "select", key: "botMode", label: "Bot Formation", options: ["Orbit", "Ring", "Line Behind", "In Front", "Side", "Wall", "Tower", "Swarm", "Follow Path", "On Me"], default: "Orbit", desc: "where the bots stand around you (same shapes as the Murder Mystery clones). Follow Path replays your movement late, each bot one Follow Delay after the last, so they trail you in a line" },
     { type: "float", key: "botRadius", label: "Bot Distance (m)", min: 0.5, max: 6, default: 1.5, decimals: 1 },
     { type: "float", key: "botSpin", label: "Bot Orbit Speed (deg/s)", min: 10, max: 360, default: 90, decimals: 0 },
     { type: "bool", key: "botFace", label: "Bot Faces Me", default: true, desc: "orbit / swarm / in front: turns the bot's body toward you" },
     { type: "int", key: "botDelay", label: "Follow Delay (ms)", min: 200, max: 3000, default: 700, desc: "Follow Path only: how far behind you (or the bot in front) each bot replays your movement" },
-    { type: "button", label: "Spawn Bots", onClick: function () { run(botsSpawn); }, desc: "adds bots until there are Bot Count of them: each logs into PlayFab with its own custom id, joins your room, spawns a rig and moves in the formation" },
-    { type: "button", label: "Remove Bots", onClick: function () { run(function () { botsStop("removed"); }); } },
+    { type: "label", label: "Shooting" },
     { type: "bool", key: "botProj", label: "Bots Shoot Projectiles", default: false, desc: "each bot fires the projectile picked in the Projectile section (Projectile / rainbow / speed) from its own rig through the game's slingshot RPC. needs a room with a game manager" },
     { type: "select", key: "botProjAim", label: "Bot Aim", options: ["Where I Aim", "At Players", "At Me", "Up (Fountain)", "Random"], default: "Where I Aim", desc: "Where I Aim = the way your right hand points; At Players = the nearest real player to each bot" },
     { type: "int", key: "botProjMs", label: "Bot Shot Interval (ms)", min: 100, max: 2000, default: 300, desc: "per bot. 100 ms floor: faster and Photon drops that bot for flooding" },
-    { type: "label", label: "Bot Looks" },
+    { type: "label", label: "Looks" },
     { type: "bool", key: "botAutoLook", label: "Copy My Look On Join", default: true, desc: "a couple of seconds after each bot joins: your player properties, your fit and your colour (the colour walks it to the stump for a moment)" },
     { type: "select", key: "botNameStyle", label: "Bot Names", options: ["Numbered", "Same Name", "Copy Mine", "Random"], default: "Numbered", desc: "Numbered = Bot Name + 2, 3...; Copy Mine = your nickname; Random = monke-ish names. new bots use it, Rename Bots applies it now" },
     { type: "button", label: "Rename Bots", onClick: function () { run(botsRename); }, desc: "changes every bot's nickname live (board + name tag)" },
@@ -94,8 +433,7 @@ var DEFS = [
     { type: "button", label: "Bots Copy My Fit", onClick: function () { run(function () { botsWear(fitOfRig(myNetRig()), "your fit"); }); }, desc: "or press Bots Wear on a player below to copy theirs. copies that check ownership only show what the bot account owns" },
     { type: "button", label: "Clear Bot Fits", onClick: function () { run(function () { botsWear(fitOfRig(myNetRig()).map(function () { return "null"; }), "nothing"); }); } },
     { type: "button", label: "Copy My Properties To Bots", onClick: function () { run(function () { botEach(botCopyProps, "properties copied"); }); }, desc: "your player's custom properties on every bot (for copies that kick players missing them)" },
-    { type: "bool", key: "gnSync", label: "Raise GorillaNot Room Size", default: true, desc: "Gorilla Tag's own GorillaNot (in every copy) leaves any room with more players than its roomSize (10): that was the kick past 11 bots. keeps yours at the room's max players. other players' clients still run theirs" },
-    { type: "label", label: "Lobby Replay (played by the bots)" },
+    { type: "label", label: "Lobby Replay" },
     { type: "bool", key: "recOn", label: "Record Lobby", default: false, desc: "keeps the last Record Length seconds of every other player's movement in this room (not the bots). turns itself off when you leave the room or start a replay" },
     { type: "int", key: "recLen", label: "Record Length (s)", min: 10, max: 180, default: 60, desc: "memory grows with players x seconds: 60 s of a full lobby is fine" },
     { type: "bool", key: "recMe", label: "Record Me Too", default: false },
@@ -105,22 +443,15 @@ var DEFS = [
     { type: "button", label: "Replay With Bots", onClick: function () { run(replayStart); }, desc: "each ready bot replays one recorded player (the busiest first): spawn as many bots as players you want back" },
     { type: "button", label: "Stop Replay", onClick: function () { run(function () { replayStop("stopped"); }); } },
     { type: "button", label: "Clear Recording", onClick: function () { run(function () { if (RP.on) replayStop("cleared"); recStop("cleared"); p.recOn = false; recFree(); notify("recording cleared", 2, "info", "Replay"); }); } },
-    { type: "label", label: "Player Tracker" },
-    { type: "bool", key: "trackOn", label: "Player Tracker", default: false, desc: "a scout client (custom id + _scout, one more Photon connection) asks Photon's FindFriends where the user ids below are: online or not and which room, private rooms included" },
-    { type: "text", key: "trackIds", label: "User IDs (comma separated)", default: "", desc: "the id the ID button in the player list shows, or press Track on a player" },
-    { type: "int", key: "trackSec", label: "Check Every (s)", min: 5, max: 120, default: 20 },
-    { type: "bool", key: "trackAuto", label: "Auto Join Them", default: false, desc: "joins a tracked player's room when they show up in one (at most every 20 s)" },
-    { type: "button", label: "Check Now", onClick: function () { TRK.askAt = 0; } },
-    { type: "label", label: "ID Gun" },
-    { type: "bool", key: "idGun", label: "ID Gun [G + T]", default: false, desc: "hold right grip: a line comes out of your hand and turns green on a player. pull trigger to grab their user id into Picked ID below" },
-    { type: "select", key: "idPick", label: "Picked ID", options: IDG_OPTS, default: "None", desc: "every id the ID gun grabbed this session, newest selected" },
-    { type: "button", label: "Show Picked ID", onClick: function () { run(function () { var e = idgSel(); console.log("[id] " + e.name + "  user " + e.uid); notify(e.name + ": " + e.uid, 8, "info", "Picked ID"); }); } },
-    { type: "button", label: "Track Picked ID", onClick: function () { run(function () { var e = idgSel(); trkAdd(e.uid, e.name); }); }, desc: "adds it to the Player Tracker's User IDs" },
-    { type: "button", label: "Use Picked ID As Custom ID", onClick: function () { run(function () { var e = idgSel(); p.pfCustomId = e.uid; p.pfIdMode = "Custom"; notify("Custom ID set to " + e.name + "'s id (press Login With Custom ID Now to use it). this is a new account of your own, not theirs", 6, "info", "Picked ID"); }); } },
-    { type: "button", label: "Clear Picked IDs", onClick: function () { IDG_OPTS.length = 1; IDG.map = {}; p.idPick = "None"; } },
-    { type: "label", label: "Game Fixes" },
-    { type: "bool", key: "sbFix", label: "Scoreboard Error Fix", default: true, desc: "PEPSI's scoreboard lines threw an error every frame for every player without a rig (bots, extra players): ~125 logged exceptions a second. pauses those lines until their player has a rig" },
-    { type: "bool", key: "quietLogs", label: "Mute Game Logs", default: false, desc: "turns off Unity's logger: no more logcat spam from the game (makes logcat useless for debugging the game while on)" },
+
+    { type: "label", label: "Protection / Performance", section: true },
+    { type: "label", label: "Protection" },
+    { type: "bool", key: "rpcGuard", label: "RPC Flood Guard", default: true, desc: "drops a player's RPCs / game events past the limit each second (sound spam, vibrate spam, lag RPCs)" },
+    { type: "int", key: "rpcMax", label: "Max RPCs Per Second Per Player", min: 10, max: 400, default: 60 },
+    { type: "bool", key: "rigGuard", label: "Rig Flood Guard", default: true, desc: "drops a player's rig sync events past the limit (freeze / lag all spams these). normal players send about 10 to 30 a second" },
+    { type: "int", key: "rigMax", label: "Max Rig Updates Per Second Per Player", min: 30, max: 400, default: 90 },
+    { type: "bool", key: "spawnGuard", label: "Spawn Flood Guard", default: true, desc: "drops network spawns / destroys past 30 a second from one player (prefab spam lag). off for 15 s after joining a room so the join burst always goes through" },
+    { type: "bool", key: "autoBlock", label: "Auto Block Flooders", default: true, desc: "a player who floods 3 seconds in a row gets all their events ignored for 15 seconds (room joins / leaves still go through)" },
     { type: "label", label: "Low Memory / Performance" },
     { type: "bool", key: "perfOn", label: "Low Memory Mode", default: true, desc: "turns the game's own graphics down so it uses far less RAM and runs smoother. the first apply hitches once while textures reload" },
     { type: "select", key: "texLimit", label: "Texture Quality", options: ["Full", "Half", "Quarter"], default: "Half", desc: "half = about a quarter of the texture memory" },
@@ -130,259 +461,12 @@ var DEFS = [
     { type: "float", key: "lodBias", label: "Detail Distance (LOD bias)", min: 0.2, max: 2.0, default: 0.6, decimals: 1 },
     { type: "select", key: "refresh", label: "Refresh Rate", options: ["Game", "72", "80", "90"], default: "72" },
     { type: "select", key: "ffr", label: "Foveated Rendering", options: ["Game", "Off", "Low", "Medium", "High", "High Top"], default: "High" },
+    { type: "select", key: "fps", label: "FPS Cap", options: ["Off", "90", "72", "60", "45"], default: "Off" },
     { type: "bool", key: "freeOnRoom", label: "Free Memory On Room Change", default: true, desc: "unloads assets nothing uses anymore + runs the garbage collector a few seconds after every room change" },
     { type: "button", label: "Free Memory Now", onClick: function () { run(function () { freeMemory(true); }); } },
-
-    { type: "label", label: "Protection" },
-    { type: "bool", key: "rpcGuard", label: "RPC Flood Guard", default: true, desc: "drops a player's RPCs / game events past the limit each second (sound spam, vibrate spam, lag RPCs)" },
-    { type: "int", key: "rpcMax", label: "Max RPCs Per Second Per Player", min: 10, max: 400, default: 60 },
-    { type: "bool", key: "rigGuard", label: "Rig Flood Guard", default: true, desc: "drops a player's rig sync events past the limit (freeze / lag all spams these). normal players send about 10 to 30 a second" },
-    { type: "int", key: "rigMax", label: "Max Rig Updates Per Second Per Player", min: 30, max: 400, default: 90 },
-    { type: "bool", key: "spawnGuard", label: "Spawn Flood Guard", default: true, desc: "drops network spawns / destroys past 30 a second from one player (prefab spam lag). off for 15 s after joining a room so the join burst always goes through" },
-    { type: "bool", key: "autoBlock", label: "Auto Block Flooders", default: true, desc: "a player who floods 3 seconds in a row gets all their events ignored for 15 seconds (room joins / leaves still go through)" },
-
-    { type: "label", label: "Tag" },
-    { type: "button", label: "Tag All", onClick: function () { run(function () { tagAllStart(false); }); } },
-    { type: "bool", key: "spamTag", label: "Spam Tag", default: false, desc: "keeps tagging everyone who isn't tagged. as master it also untags + retags so the tag keeps flashing" },
-    { type: "bool", key: "tagGun", label: "Tag Gun [G + T]", default: false },
-    { type: "bool", key: "tagAura", label: "Tag Aura", default: false, desc: "tags anyone who gets within the aura range" },
-    { type: "float", key: "auraRange", label: "Aura Range", min: 1, max: 15, default: 4, decimals: 1 },
-    { type: "button", label: "Tag Self", onClick: function () { run(tagSelf); } },
-    { type: "button", label: "Untag Self (master)", onClick: function () { run(function () { untag(localP()); }); } },
-    { type: "button", label: "Untag All (master)", onClick: function () { run(untagAll); } },
-    { type: "bool", key: "noTagFreeze", label: "No Tag Freeze", default: false },
-    { type: "bool", key: "tagReach", label: "Tag Reach", default: false, desc: "raises your own max tag distance and drops the tag cooldown" },
-    { type: "float", key: "tagReachDist", label: "Tag Reach Distance", min: 0.2, max: 10, default: 3, decimals: 1 },
-
-    { type: "bool", key: "neverIt", label: "Never It (master)", default: false, desc: "the moment you get tagged you're taken back off the tagged list (in classic tag the 'it' goes to someone random, in hunt you come back alive)" },
-
-    { type: "label", label: "World Control (v3.3)" },
-    { type: "bool", key: "grabGun", label: "Object Grab Gun [G + T]", default: false, desc: "aim at any networked object (balloons, holdables, game props), hold trigger: you take ownership of it and it follows your hand for everyone. let go of trigger to drop it. as master it can't be refused" },
-    { type: "button", label: "Open All Doors", onClick: function () { run(function () { doorSet(true, false); }); } },
-    { type: "button", label: "Close All Doors", onClick: function () { run(function () { doorSet(false, false); }); } },
-    { type: "select", key: "doorLock", label: "Door Lock", options: ["Off", "Keep Open", "Keep Shut"], default: "Off", desc: "re-sends the door state every second. reliable as master" },
-    { type: "bool", key: "drumSpam", label: "Drum Spam", default: false, desc: "sends the drum set RPC (everyone hears it from you)" },
-    { type: "int", key: "drumIdx", label: "Drum", min: 0, max: 20, default: 0 },
-    { type: "bool", key: "drumRandom", label: "Random Drum", default: true },
-    { type: "bool", key: "instSpam", label: "Instrument Spam", default: false, desc: "random notes on the game's self-only instruments, sent to everyone" },
-    { type: "int", key: "instIdx", label: "Instrument", min: 0, max: 20, default: 0 },
-
-    { type: "label", label: "FPS Spoofer" },
-    { type: "bool", key: "fpsSpoof", label: "FPS Spoofer", default: false, desc: "overwrites the FPS this copy sends about you: an fps field on your rig (name tag) and / or an fps key in your player properties. the Status block shows which one it found" },
-    { type: "int", key: "fpsFake", label: "Fake FPS", min: 1, max: 999, default: 120 },
-    { type: "bool", key: "fpsJitter", label: "Make It Look Real", default: true, desc: "wobbles the number a little (plus or minus 2) like a real frame counter" },
-    { type: "button", label: "FPS Finder (stand still 2 s)", onClick: function () { run(fpsFind); }, desc: "scans your rig's scripts for the number that tracks your real FPS and every text that says fps (the one above heads). the spoofer then writes what it found. results show in the Status block" },
-    { type: "text", key: "fpsKey", label: "Prop Key (blank = auto)", default: "", desc: "auto uses any of your properties with fps in the name. type a key to force it (it gets added if the game never set one)" },
-
-    { type: "label", label: "Player Inspector / Mod Check (v3.3)" },
-    { type: "bool", key: "inspect", label: "Player Inspector", default: true, desc: "shows ping (estimate), update rate, user id and a mod check under each player in the player list" },
-    { type: "bool", key: "modAlert", label: "Alert When Someone Looks Modded", default: true },
-    { type: "float", key: "modSpeed", label: "Speed Flag (m/s)", min: 8, max: 40, default: 14, decimals: 0, desc: "average body speed over a second above this, three times in a row = speed / fly flag" },
-    { type: "float", key: "armMax", label: "Long Arms Flag (m)", min: 1, max: 3, default: 1.35, decimals: 2, desc: "head to hand distance (scaled by their size) above this, held for a second = long arms flag" },
-    { type: "button", label: "Mod Check Report (log)", onClick: function () { run(modReportAll); } },
-
-    { type: "label", label: "Vibrate / Slow" },
-    { type: "button", label: "Vibrate All", onClick: function () { run(function () { everyone(vibrate); }); } },
-    { type: "bool", key: "vibSpam", label: "Vibrate Spam (all)", default: false },
-    { type: "bool", key: "vibGun", label: "Vibrate Gun [G + T]", default: false },
-    { type: "button", label: "Slow All", onClick: function () { run(function () { everyone(slow); }); } },
-    { type: "bool", key: "slowSpam", label: "Slow Spam (all)", default: false },
-    { type: "bool", key: "slowGun", label: "Slow Gun [G + T]", default: false },
-
-    { type: "label", label: "Material" },
-    { type: "int", key: "matIdx", label: "Material", min: 0, max: 40, default: 1, desc: "index into the rig's material list (0 is your normal color). the Status block shows how many this copy has" },
-    { type: "button", label: "Set My Material", onClick: function () { run(function () { setMatSelf(p.matIdx); }); } },
-    { type: "select", key: "matSpam", label: "Mat Spam (self)", options: ["Off", "Cycle", "Random", "Strobe"], default: "Off" },
-    { type: "button", label: "Mat All", onClick: function () { run(function () { everyone(function (pl) { setMatOther(pl, p.matIdx); }); }); } },
-    { type: "bool", key: "matAllSpam", label: "Mat Spam All", default: false, desc: "random material on everyone. needs master or a copy without the sender check" },
-    { type: "bool", key: "matGun", label: "Mat Gun [G + T]", default: false },
-    { type: "bool", key: "infMatSpam", label: "Infection Mat Spam (master)", default: false, desc: "flips everyone between tagged and not tagged, everyone flashes lava color" },
-
-    { type: "label", label: "Color" },
-    { type: "float", key: "colR", label: "Red", min: 0, max: 1, default: 1, decimals: 2 },
-    { type: "float", key: "colG", label: "Green", min: 0, max: 1, default: 0.4, decimals: 2 },
-    { type: "float", key: "colB", label: "Blue", min: 0, max: 1, default: 0.8, decimals: 2 },
-    { type: "button", label: "Set Color", onClick: function () { run(function () { setColor(p.colR, p.colG, p.colB); }); } },
-    { type: "bool", key: "rgb", label: "RGB Monke", default: false },
-
-    { type: "label", label: "Sound" },
-    { type: "bool", key: "tapSpam", label: "Hand Tap Spam", default: false, desc: "sends the game's hand tap sound to everyone" },
-    { type: "int", key: "tapIdx", label: "Tap Sound", min: 0, max: 120, default: 1 },
-    { type: "bool", key: "tapRandom", label: "Random Tap Sound", default: false },
-    { type: "bool", key: "tagSndSpam", label: "Tag Sound Spam (master)", default: false },
-
-    { type: "label", label: "Projectiles (copies with ObjectPools, ~2023)" },
-    { type: "int", key: "projIdx", label: "Projectile", min: 0, max: 60, default: 0, desc: "pick from the game's own projectile pool, the Status block shows the name" },
-    { type: "bool", key: "projSpam", label: "Projectile Spam [G]", default: false, desc: "right grip fires the chosen projectile out of your right hand (sent like your slingshot). others see it most reliably while you have a slingshot equipped and the interval is 250 ms or slower" },
-    { type: "float", key: "projSpeed", label: "Projectile Speed", min: 2, max: 60, default: 20, decimals: 0 },
-    { type: "int", key: "projDelay", label: "Projectile Delay (ms)", min: 50, max: 2000, default: 250, desc: "time between shots for spam and rain" },
-    { type: "bool", key: "projFeedback", label: "Shot Feedback", default: true, desc: "buzzes your right controller on every shot (where the game has it) and shows a 'sent' count so you know it fired" },
-    { type: "bool", key: "projRain", label: "Projectile Rain (all)", default: false, desc: "drops the chosen projectile on every player" },
-    { type: "bool", key: "projRainbow", label: "Random Projectile", default: false, desc: "picks a random projectile from the pool every shot" },
-
-    { type: "label", label: "Hunt (copies with Hunt mode)" },
-    { type: "button", label: "Tag My Target", onClick: function () { run(tagMyTarget); } },
-    { type: "bool", key: "autoTarget", label: "Auto Tag Target", default: false, desc: "keeps tagging your hunt target (teleports your rig to them for a moment)" },
-
-    { type: "label", label: "Paintbrawl / Battle (copies with Battle mode)" },
-    { type: "button", label: "Pop All Balloons (master)", onClick: function () { run(function () { battleLivesAll(0); }); } },
-    { type: "button", label: "Revive All (master)", onClick: function () { run(function () { battleLivesAll(3); }); } },
-    { type: "bool", key: "infLives", label: "Infinite Lives (master)", default: false },
-    { type: "button", label: "Slingshot Hit All", onClick: function () { run(function () { everyone(battleHit); }); } },
-    { type: "bool", key: "hitSpam", label: "Slingshot Hit Spam (all)", default: false, desc: "reports a slingshot hit on everyone. the master still runs its own hit cooldown" },
-
-    { type: "label", label: "Network Prefabs (from PeakPriv)" },
-    { type: "button", label: "Scan Photon Prefabs", onClick: function () { run(prefabScan); } },
-    { type: "int", key: "prefabIdx", label: "Prefab", min: 0, max: 80, default: 0, desc: "from the scan (the Status block shows the name). a typed name below wins" },
-    { type: "text", key: "prefabName", label: "Prefab Name", default: "" },
-    { type: "bool", key: "prefabGun", label: "Prefab Gun [G + T]", default: false, desc: "PhotonNetwork.Instantiate at the gun dot, everyone sees it. capped, the oldest is destroyed first" },
-    { type: "int", key: "prefabCap", label: "Max Alive Prefabs", min: 1, max: 30, default: 10 },
-    { type: "button", label: "Destroy My Prefabs", onClick: function () { run(prefabClear); } },
-
-    { type: "label", label: "Anti Tag / Rig Control" },
-    { type: "bool", key: "antiTag", label: "Anti Tag", default: false, desc: "when someone who is it gets close, your networked rig drops under the map so they can't touch it. you keep playing normally" },
-    { type: "float", key: "antiTagDist", label: "Anti Tag Range (m)", min: 1.5, max: 8, default: 3.5, decimals: 1 },
-    { type: "select", key: "bodyMod", label: "Body (everyone sees)", options: ["Off", "Helicopter", "Upside Down", "Lay Down", "Backwards"], default: "Off", desc: "your networked body spins / flips. your hands and head still move" },
-    { type: "bool", key: "rigGun", label: "Rig Gun [G + T]", default: false, desc: "your body appears where you shoot for everyone, while you stay put. turn off to bring it back" },
-    { type: "float", key: "orbitRadius", label: "Orbit Radius (m)", min: 0.5, max: 5, default: 1.5, decimals: 1 },
-    { type: "float", key: "orbitSpeed", label: "Orbit Speed", min: 0.5, max: 12, default: 3, decimals: 1 },
-    { type: "button", label: "Stop Orbit / Ride / Copy", onClick: function () { run(rideStop); } },
-
-    { type: "label", label: "Rig Clones / NPCs" },
-    { type: "button", label: "Spawn Clone Rig", onClick: function () { run(cloneSpawn); } },
-    { type: "button", label: "Record Movement (for clone replay)", onClick: function () { run(recStart); } },
-    { type: "int", key: "recSecs", label: "Record Length (s)", min: 3, max: 15, default: 10 },
-    { type: "select", key: "cloneMode", label: "Clone Does", options: ["Copy Me", "Statue", "Replay Recording"], default: "Copy Me", desc: "Copy Me = moves its head and hands like you, standing where it spawned. Statue = frozen in the pose you had" },
-    { type: "int", key: "cloneCap", label: "Max Clones", min: 1, max: 1, default: 1, desc: "1 for now: a second clone froze PEPSI in testing" },
-    { type: "button", label: "Destroy My Clones", onClick: function () { run(cloneClear); } },
-    { type: "button", label: "Spawn NPC (AI prefab)", onClick: function () { run(npcSpawn); } },
-    { type: "int", key: "npcIdx", label: "NPC", min: 0, max: 20, default: 0, desc: "from the AI-looking prefabs the game has loaded (status shows the name). as master it spawns as a room object so the AI runs" },
-    { type: "button", label: "Destroy My NPCs", onClick: function () { run(npcClear); } },
-
-    { type: "label", label: "Rig (from PeakPriv)" },
-    { type: "select", key: "headMod", label: "Head", options: ["Off", "Spin X", "Spin Y", "Spin Z", "Upside Down", "Backwards", "Sideways", "Broken Neck", "Spaz"], default: "Off", desc: "networked: everyone sees your head do it" },
-    { type: "bool", key: "noHands", label: "No Hands", default: false },
-    { type: "bool", key: "below", label: "Below Players", default: false, desc: "your rig sits under the map for everyone while you play normally" },
-    { type: "bool", key: "strobe", label: "Strobe Color", default: false },
-    { type: "bool", key: "tracers", label: "Tracers", default: false, desc: "lines from your right hand to every player (only you see them, red = tagged)" },
-
-    { type: "label", label: "Safety (from PeakPriv)" },
-    { type: "button", label: "End Infection (master)", onClick: function () { run(endInfection); } },
-    { type: "select", key: "region", label: "Region", options: ["us", "usw", "eu", "asia", "jp", "au", "sa", "kr", "in"], default: "us" },
-    { type: "button", label: "Connect To Region", onClick: function () { run(connectRegion); } },
-    { type: "select", key: "fps", label: "FPS Cap", options: ["Off", "90", "72", "60", "45"], default: "Off" },
-
-    { type: "label", label: "Movement+ (from PeakPriv)" },
-    { type: "bool", key: "lowGrav", label: "Low Gravity", default: false },
-    { type: "bool", key: "dash", label: "Dash (A)", default: false },
-    { type: "float", key: "dashPow", label: "Dash Power", min: 2, max: 40, default: 12, decimals: 0 },
-    { type: "bool", key: "ironMan", label: "Iron Man [G]", default: false, desc: "grips push you the way your palms face" },
-    { type: "bool", key: "checkpoint", label: "Checkpoint (Y set, X go)", default: false },
-
-    { type: "label", label: "CosmeticX" },
-    { type: "button", label: "Unlock All Cosmetics", onClick: function () { run(function () { cosUnlockAll(false); }); } },
-    { type: "bool", key: "keepUnlocked", label: "Keep Unlocked", default: false, desc: "re-unlocks every 5 s if the game reloads your inventory (it does on joins)" },
-    { type: "bool", key: "bigTryOn", label: "Huge Try-On Room", default: false, desc: "blows the try-on area up so it covers the whole map and keeps you counted as inside it" },
-    { type: "float", key: "tryOnScale", label: "Try-On Room Size", min: 10, max: 5000, default: 2000, decimals: 0 },
-
-    { type: "label", label: "Spam Rate" },
-    { type: "int", key: "spamMs", label: "Spam Interval (ms)", min: 100, max: 2000, default: 250, desc: "100 ms floor: faster than that and Photon kicks YOU for flooding" },
-
-    { type: "label", label: "Movement" },
-    { type: "bool", key: "fly", label: "Fly", default: false },
-    { type: "select", key: "flyBtn", label: "Fly Button", options: BTNS, default: "B" },
-    { type: "float", key: "flySpeed", label: "Fly Speed", min: 1, max: 40, default: 12, decimals: 1 },
-    { type: "bool", key: "speed", label: "Speed Boost", default: false },
-    { type: "float", key: "maxJump", label: "Max Jump Speed", min: 6.5, max: 20, default: 9, decimals: 1 },
-    { type: "float", key: "jumpMult", label: "Jump Multiplier", min: 1.1, max: 10, default: 1.5, decimals: 1 },
-    { type: "bool", key: "longArms", label: "Long Arms", default: false },
-    { type: "float", key: "armSize", label: "Arm Size", min: 1, max: 3, default: 1.3, decimals: 2 },
-    { type: "bool", key: "platforms", label: "Platforms [G]", default: false },
-    { type: "bool", key: "noclip", label: "No Clip", default: false, desc: "hold the chosen button" },
-    { type: "select", key: "clipBtn", label: "No Clip Button", options: BTNS, default: "Left Trigger" },
-    { type: "bool", key: "ghost", label: "Ghost (A toggles)", default: false, desc: "your rig freezes where it is for everyone else" },
-    { type: "bool", key: "invis", label: "Invis (B toggles)", default: false, desc: "parks your rig far under the map for everyone else" },
-    { type: "bool", key: "teleGun", label: "Teleport Gun [G + T]", default: false },
-
-    { type: "label", label: "Teleports" },
-    { type: "select", key: "mapSel", label: "Map", options: ["Forest", "City", "Cave", "Canyon", "Mountain", "Clouds"], default: "City" },
-    { type: "button", label: "Go To Map", onClick: function () { run(function () { goMap(p.mapSel); }); }, desc: "walks you into that map's portal: if you're in a room on another map you move to that map's rooms" },
-    { type: "int", key: "wpSlot", label: "Waypoint Slot", min: 1, max: 5, default: 1 },
-    { type: "button", label: "Save Waypoint", onClick: function () { run(function () { mx.wp[p.wpSlot] = pos3(G.head); notify("waypoint " + p.wpSlot + " saved", 2, "success", "Waypoints"); }); } },
-    { type: "button", label: "Go To Waypoint", onClick: function () { run(function () { var w = mx.wp[p.wpSlot]; if (!w) throw new Error("waypoint " + p.wpSlot + " is empty"); teleportHeadTo(w); }); } },
-
-    { type: "label", label: "Movement Extra" },
-    { type: "bool", key: "stickFly", label: "Joystick Fly", default: false, desc: "left stick moves where you look, right stick up / down" },
-    { type: "float", key: "stickFlySpeed", label: "Joystick Fly Speed", min: 2, max: 40, default: 10, decimals: 0 },
-    { type: "bool", key: "wallWalk", label: "Wall Walk (Spider Monke)", default: false, desc: "gravity pulls you into whatever wall your hand is touching" },
-    { type: "bool", key: "wallGrip", label: "Wall Walk Only While Gripping", default: true },
-    { type: "float", key: "wallPull", label: "Wall Pull", min: 4, max: 30, default: 12, decimals: 0 },
-    { type: "select", key: "slip", label: "Surfaces", options: ["Off", "No Slip", "Ice Everywhere"], default: "Off" },
-    { type: "bool", key: "superJump", label: "Super Jump (right stick click)", default: false },
-    { type: "float", key: "superJumpPow", label: "Super Jump Power", min: 5, max: 40, default: 16, decimals: 0 },
-
-    { type: "label", label: "Movement v3.1" },
-    { type: "bool", key: "grapple", label: "Grapple Gun [G + T]", default: false, desc: "hold grip to aim, hold trigger to hook where it points and get pulled in" },
-    { type: "float", key: "grapplePow", label: "Grapple Pull", min: 5, max: 60, default: 22, decimals: 0 },
-    { type: "bool", key: "jetpack", label: "Jetpack (left trigger)", default: false, desc: "thrust up and the way you look" },
-    { type: "float", key: "jetPow", label: "Jetpack Power", min: 5, max: 60, default: 20, decimals: 0 },
-    { type: "select", key: "airJump", label: "Air Jump (left stick click)", options: ["Off", "Double", "Infinite"], default: "Off" },
-    { type: "float", key: "airJumpPow", label: "Air Jump Power", min: 4, max: 25, default: 9, decimals: 0 },
-    { type: "bool", key: "throwSelf", label: "Throw Self [G release]", default: false, desc: "swing a hand while gripping and let go: you fly the way the hand was moving" },
-    { type: "float", key: "throwMult", label: "Throw Strength", min: 1, max: 6, default: 2.5, decimals: 1 },
-    { type: "bool", key: "airFreeze", label: "Air Freeze", default: false, desc: "hold the button to hang in the air" },
-    { type: "select", key: "freezeBtn", label: "Air Freeze Button", options: BTNS, default: "Y" },
-    { type: "bool", key: "bounce", label: "Super Bounce", default: false, desc: "every surface your hand hits throws you away from it" },
-    { type: "float", key: "bouncePow", label: "Bounce Power", min: 2, max: 25, default: 8, decimals: 0 },
-
-    { type: "label", label: "Players v3.1" },
-    { type: "bool", key: "tagAlarm", label: "Tagger Alarm", default: false, desc: "buzzes your hand and warns you when someone who is it gets close" },
-    { type: "float", key: "alarmDist", label: "Alarm Distance (m)", min: 2, max: 20, default: 7, decimals: 0 },
-    { type: "bool", key: "fakeLag", label: "Fake Lag", default: false, desc: "your rig freezes for everyone, then jumps to where you are. off while ghost / invis / ride / anti tag use your rig" },
-    { type: "int", key: "lagMs", label: "Fake Lag Freeze (ms)", min: 150, max: 2000, default: 600 },
-    { type: "bool", key: "spaz", label: "Spaz Hands", default: false, desc: "your hands jitter around for everyone" },
-    { type: "float", key: "spazAmt", label: "Spaz Amount", min: 0.05, max: 1, default: 0.25, decimals: 2 },
-    { type: "bool", key: "muteAll", label: "Mute All Players", default: false, desc: "only on your end. Mute in the player list mutes one person" },
-    { type: "bool", key: "joinAlerts", label: "Join / Leave Alerts", default: false },
-    { type: "button", label: "Stop Stalking", onClick: function () { run(function () { stk.actor = -1; notify("stopped stalking", 2, "info", "Players"); }); } },
-
-    { type: "label", label: "Visuals (only you)" },
-    { type: "bool", key: "chams", label: "Chams / IT ESP", default: false, desc: "players glow through walls: red = it, green = safe" },
-    { type: "bool", key: "skeleton", label: "Skeleton ESP", default: false, desc: "lines between every player's hands, body and head (red = it)" },
-    { type: "bool", key: "nameTags", label: "Better Name Tags", default: false, desc: "[IT] / [M] and red text on the name above each player" },
-    { type: "bool", key: "fullBright", label: "Full Bright / No Fog", default: false },
-    { type: "select", key: "sky", label: "Sky", options: ["Off", "Black", "White", "Red", "Pink", "Blue", "Green", "Purple"], default: "Off" },
-
-    { type: "label", label: "Room" },
-    { type: "text", key: "roomCode", label: "Room Code", default: "" },
-    { type: "button", label: "Join Code", onClick: function () { run(function () { joinCode(p.roomCode); }); } },
-    { type: "button", label: "Join Random Public", onClick: function () { run(joinRandom); } },
-    { type: "button", label: "Leave Room", onClick: function () { run(leaveRoom); } },
-    { type: "button", label: "Reconnect", onClick: function () { run(reconnect); } },
-    { type: "text", key: "nick", label: "Nickname", default: "" },
-    { type: "button", label: "Set Nickname", onClick: function () { run(function () { setNick(p.nick); }); } },
-    { type: "bool", key: "nameCycle", label: "Rapid Name Changer", default: false, desc: "changes your Photon nickname on a timer, everyone sees it on the board and above your head. your old name comes back when you turn it off" },
-    { type: "select", key: "nameMode", label: "Name Mode", options: ["List", "Random List", "Scroll Text", "Random Letters"], default: "List" },
-    { type: "text", key: "nameList", label: "Names (comma separated)", default: "MONKE,GORILLA,BANANA,PEPSI,STARSEED" },
-    { type: "text", key: "scrollText", label: "Scroll Text", default: "HELLO FROM THE MENU " },
-    { type: "int", key: "nameMs", label: "Name Interval (ms)", min: 200, max: 3000, default: 333, desc: "200 ms floor so Photon doesn't drop you for flooding" },
-    { type: "button", label: "Become Master", onClick: function () { run(function () { setMaster(localP()); }); } },
-    { type: "bool", key: "alwaysMaster", label: "Always Master", default: false, desc: "takes master back whenever someone else gets it. if another player runs the same thing you'll trade it back and forth" },
-    { type: "int", key: "masterMs", label: "Always Master Check (ms)", min: 300, max: 3000, default: 500, desc: "how often it checks. 300 ms floor so Photon doesn't drop you for flooding" },
-    { type: "bool", key: "antiAfk", label: "Anti AFK Kick", default: true },
-    { type: "button", label: "Lock / Unlock Room (master)", onClick: function () { run(function () { roomToggle("IsOpen"); }); } },
-    { type: "button", label: "Hide / Show Room (master)", onClick: function () { run(function () { roomToggle("IsVisible"); }); } },
-    { type: "int", key: "maxPlayers", label: "Max Players", min: 1, max: 255, default: 10 },
-    { type: "button", label: "Set Max Players (master)", onClick: function () { run(setMaxPlayers); } },
-    { type: "select", key: "modeSel", label: "Game Mode", options: ["Infection", "Hunt", "Battle"], default: "Infection" },
-    { type: "button", label: "Switch Game Mode (master)", onClick: function () { run(switchMode); }, desc: "swaps the room's game manager. copies that never had a mode won't have its prefab" },
-    { type: "button", label: "Scan Public Rooms", onClick: function () { run(roomScan); }, desc: "out of a room only: sits in the lobby and lists every public room (private ones are never sent by the server)" },
-    { type: "button", label: "Stop Room Scan", onClick: function () { run(roomScanStop); } },
-    { type: "button", label: "Join Last Room", onClick: function () { run(function () { if (!rj.last) throw new Error("no room yet this session"); markIntent(); joinCode(rj.last); }); } },
-    { type: "bool", key: "autoRejoin", label: "Auto Rejoin", default: false, desc: "if you get dropped from a room (not when you leave yourself) it reconnects and joins it again" },
-    { type: "int", key: "hopMin", label: "Lobby Hop: Min Players", min: 2, max: 10, default: 5 },
-    { type: "button", label: "Lobby Hop", onClick: function () { run(hopStart); }, desc: "keeps leaving and joining public rooms on the selected map (Teleports) until one has enough players" },
-    { type: "button", label: "Stop Lobby Hop", onClick: function () { run(function () { hop.on = false; notify("lobby hop stopped", 2, "info", "Room"); }); } },
+    { type: "label", label: "Game Fixes" },
+    { type: "bool", key: "sbFix", label: "Scoreboard Error Fix", default: true, desc: "PEPSI's scoreboard lines threw an error every frame for every player without a rig (bots, extra players): ~125 logged exceptions a second. pauses those lines until their player has a rig" },
+    { type: "bool", key: "quietLogs", label: "Mute Game Logs", default: false, desc: "turns off Unity's logger: no more logcat spam from the game (makes logcat useless for debugging the game while on)" },
 ];
 var p = props(DEFS);
 
@@ -908,7 +992,7 @@ function shotFeedback() {
 }
 function projStep(now) {
     var ms = Math.max(50, p.projDelay);
-    if (p.projSpam && input.grip(1) && !p.tagGun && !p.vibGun && !p.slowGun && !p.matGun && !p.teleGun && !p.prefabGun && !p.grabGun && !p.idGun && !p.grapple && now - proj.last > ms) {
+    if (p.projSpam && input.grip(1) && !playerGunOn() && !p.grabGun && !p.grapple && now - proj.last > ms) {
         proj.last = now;
         safe("projectile spam", function () { var d = fwd(G.rightHand); launchProj(add3(pos3(G.rightHand), mul3(d, 0.2)), mul3(d, p.projSpeed)); });
     }
@@ -1483,15 +1567,15 @@ function guardOn() {
             if (drop) { pg.dropped++; pg.by[sender] = (pg.by[sender] || 0) + 1; }
             return drop;
         }
-        // v3.8.1: watch-only hook. it used to replace OnEvent and call the original from the hook, and an exception in
-        // the original (a modder's malformed event) unwound into the Frida frame and aborted the game. a dropped event
-        // now gets its code swapped for 0 (PUN ignores it) while OnEvent runs, and put back after
+        // v3.8.2: enter-only hook. replacing OnEvent (v3.8) or attaching an onLeave (v3.8.1, to put the code back) both
+        // leave a Frida frame under OnEvent, and an exception in it (a modder's malformed event) can't unwind through
+        // that frame: the game aborts with "uncaught Il2CppExceptionWrapper". a dropped event just gets its code set to
+        // 0 (PUN ignores it); PUN writes Code again for every event it reads, so it never needs putting back
         pg.listener = Interceptor.attach(addr, {
             onEnter: function (args) {
                 var ev = st ? args[0] : args[1];
-                try { if (check(ev)) { this.ev = ev; this.code = ev.add(offCode).readU8(); ev.add(offCode).writeU8(0); } } catch (e) {}
+                try { if (check(ev)) ev.add(offCode).writeU8(0); } catch (e) {}
             },
-            onLeave: function () { if (this.ev) { try { this.ev.add(offCode).writeU8(this.code); } catch (e) {} } },
         });
         pg.on = true; pg.addr = addr;
         log("protection: watching PhotonNetwork.OnEvent (code@" + offCode + " sender@" + offSender + ")");
@@ -1624,9 +1708,12 @@ function infoStep(now) {
 }
 
 // ------------------------------------------------------------------------------------------
-// guns (aim line from the right hand)
+// guns (aim line from the right hand). every gun (tag / vibrate / slow / mat / teleport / prefab / rig / ID / grab /
+// grapple) draws through gunDraw: one line + end dot, the aim colour while aiming, the lock colour once it snaps
+// onto a target. the Gun Look settings shape it (colours, width, pattern, curve maths, end dot, buzz + sounds)
 // ------------------------------------------------------------------------------------------
-var gun = { line: null, dot: null, last: 0 };
+var gun = { line: null, dot: null, last: 0, lineMat: null, dotMat: null, dotRend: null, dotShape: "", tex: null, texKey: "",
+    shown: false, drew: false, wasLocked: false, end: null, at: 0, n: 0, wKey: "", cKey: "", vKey: "", dKey: "", jit: null, jitAt: 0, buzzAt: 0, sndAt: 0 };
 var matCache = {};
 function gunMat(c) {
     var key = c.join(",");
@@ -1648,73 +1735,298 @@ function gunMatNew(c) {
     m.method("set_color").invoke(c);
     return m;
 }
+var GUN_PRIM = { Sphere: 0, Capsule: 1, Cylinder: 2, Cube: 3 };
+function gunDotNew() {
+    var dot = C.GameObject.method("CreatePrimitive").invoke(GUN_PRIM[p.gunDotShape] !== undefined ? GUN_PRIM[p.gunDotShape] : 0);
+    safe("dotcol", function () { C.UObject.method("Destroy", 1).invoke(dot.method("GetComponent", 1).invoke(physics().class("UnityEngine.Collider").type.object)); });
+    if (!alive(gun.dotMat)) gun.dotMat = gunMatNew([1, 1, 1, 1]);
+    gun.dotRend = dot.method("GetComponent", 1).invoke(core().class("UnityEngine.Renderer").type.object);
+    gun.dotRend.method("set_material").invoke(gun.dotMat);
+    safe("dot shadows", function () { gun.dotRend.method("set_shadowCastingMode").invoke(0); gun.dotRend.method("set_receiveShadows").invoke(false); });
+    safe("dontdestroy", function () { C.UObject.method("DontDestroyOnLoad").invoke(dot); });
+    gun.dotShape = p.gunDotShape; gun.dKey = ""; gun.cKey = "";
+    return dot;
+}
 function gunObjs() {
-    if (gun.line && (!alive(gun.line.go) || !alive(gun.dot) || !alive(gun.line.lr))) gun.line = gun.dot = null; // scene change destroyed them
+    // scene change destroyed them
+    if (gun.line && (!alive(gun.line.go) || !alive(gun.dot) || !alive(gun.line.lr) || !alive(gun.lineMat) || !alive(gun.dotMat))) gunClear();
+    if (gun.line && gun.dotShape !== p.gunDotShape) {
+        safe("dot reshape", function () { C.UObject.method("Destroy", 1).invoke(gun.dot); });
+        gun.dot = gunDotNew(); gun.dot.method("SetActive").invoke(gun.shown && p.gunDotShape !== "None");
+    }
     if (gun.line) return;
     var go = C.GameObject.alloc(); go.method(".ctor", 1).invoke(Il2Cpp.string("gtc_gun_line"));
     var LR = tryClass(["UnityEngine.LineRenderer"], [core()]);
     var lr = go.method("AddComponent", 1).invoke(LR.type.object);
-    lr.method("set_startWidth").invoke(0.012); lr.method("set_endWidth").invoke(0.012);
-    safe("gun line setup", function () { lr.method("set_positionCount").invoke(2); lr.method("set_useWorldSpace").invoke(true); lr.method("set_numCapVertices").invoke(4); });
+    safe("gun line setup", function () { lr.method("set_useWorldSpace").invoke(true); lr.method("set_numCapVertices").invoke(4); lr.method("set_numCornerVertices").invoke(2); });
     safe("gun line shadows", function () { lr.method("set_shadowCastingMode").invoke(0); lr.method("set_receiveShadows").invoke(false); });
-    lr.method("set_material").invoke(gunMat([1, 1, 1, 1]));
+    safe("gun line tile", function () { lr.method("set_textureMode").invoke(1); }); // Tile: the pattern repeats per metre
+    gun.lineMat = gunMatNew([1, 1, 1, 1]);
+    lr.method("set_material").invoke(gun.lineMat);
     safe("dontdestroy", function () { C.UObject.method("DontDestroyOnLoad").invoke(go); });
-    var dot = C.GameObject.method("CreatePrimitive").invoke(0);
-    safe("dotcol", function () { C.UObject.method("Destroy", 1).invoke(dot.method("GetComponent", 1).invoke(physics().class("UnityEngine.Collider").type.object)); });
-    tr(dot).method("set_localScale").invoke([0.1, 0.1, 0.1]);
-    dot.method("GetComponent", 1).invoke(core().class("UnityEngine.Renderer").type.object).method("set_material").invoke(gunMat([0.2, 0.5, 1, 1]));
-    safe("dontdestroy", function () { C.UObject.method("DontDestroyOnLoad").invoke(dot); });
-    gun.line = { go: go, lr: lr, col: "" }; gun.dot = dot;
+    gun.line = { go: go, lr: lr }; gun.n = 0; gun.wKey = gun.cKey = gun.vKey = gun.texKey = "";
+    gun.dot = gunDotNew();
+    gun.shown = true; gunShow(false);
 }
-// line + dot colour, only re-set when it changes
-function gunColor(c) {
-    var k = c.join(",");
-    if (!gun.line || gun.line.col === k) return;
-    gun.line.col = k;
-    var m = gunMat(c);
-    gun.line.lr.method("set_material").invoke(m);
-    gun.dot.method("GetComponent", 1).invoke(core().class("UnityEngine.Renderer").type.object).method("set_material").invoke(m);
+function gunShow(on) {
+    if (!gun.line) { gun.shown = false; return; }
+    if (on === gun.shown) return;
+    gun.shown = on;
+    safe("gun show", function () { gun.line.go.method("SetActive").invoke(on); gun.dot.method("SetActive").invoke(on && p.gunDotShape !== "None"); });
 }
-function gunShow(on) { if (gun.line) { gun.line.go.method("SetActive").invoke(on); gun.dot.method("SetActive").invoke(on); } }
-function gunClear() { try { if (gun.line) { C.UObject.method("Destroy", 1).invoke(gun.line.go); C.UObject.method("Destroy", 1).invoke(gun.dot); } } catch (e) {} gun.line = gun.dot = null; }
+function gunClear() {
+    try { if (gun.line) { C.UObject.method("Destroy", 1).invoke(gun.line.go); C.UObject.method("Destroy", 1).invoke(gun.dot); } } catch (e) {}
+    [gun.lineMat, gun.dotMat, gun.tex].forEach(function (o) { try { if (alive(o)) C.UObject.method("Destroy", 1).invoke(o); } catch (e) {} });
+    gun.line = gun.dot = gun.lineMat = gun.dotMat = gun.tex = gun.dotRend = null; gun.shown = false; gun.end = null;
+}
+// end of frame: hide the line when no gun drew it this frame
+function gunEnd() { if (!gun.drew && gun.shown) { gunShow(false); gun.wasLocked = gun.wasSugg = false; } gun.drew = false; }
+
+// pattern: a 16 px alpha mask tiled along the line (GUI/Text + Sprites shaders read it; Unlit/Color draws solid)
+var GUN_MASK = {
+    Dashed: function (i) { return i < 10; },
+    Dotted: function (i) { return i % 8 < 3; },
+    "Dash Dot": function (i) { return i < 8 || (i >= 11 && i < 13); },
+    Beads: function (i) { var x = (i % 8) - 3.5; return Math.max(0, 1 - Math.abs(x) / 4); }
+};
+function gunTex() {
+    var pat = GUN_MASK[p.gunPattern] ? p.gunPattern : "Solid";
+    if (gun.texKey === pat && (pat === "Solid" || alive(gun.tex))) return;
+    gun.texKey = pat;
+    if (pat === "Solid") { safe("gun tex off", function () { gun.lineMat.method("set_mainTexture").invoke(NULL); }); return; }
+    if (!alive(gun.tex)) {
+        var T = core().class("UnityEngine.Texture2D"), t = T.alloc();
+        t.method(".ctor", 2).invoke(16, 1);
+        safe("gun tex wrap", function () { t.method("set_wrapMode").invoke(0); t.method("set_filterMode").invoke(0); });
+        gun.tex = t;
+    }
+    var f = GUN_MASK[pat];
+    for (var i = 0; i < 16; i++) { var a = f(i); gun.tex.method("SetPixel", 3).invoke(i, 0, [1, 1, 1, a === true ? 1 : a === false ? 0 : a]); }
+    gun.tex.method("Apply", 0).invoke();
+    gun.lineMat.method("set_mainTexture").invoke(gun.tex);
+}
+var GUN_COLS = { White: [1, 1, 1], Red: [1, 0.2, 0.2], Orange: [1, 0.55, 0.1], Yellow: [1, 0.95, 0.2], Green: [0.2, 1, 0.3],
+    Cyan: [0.2, 0.95, 1], Blue: [0.25, 0.45, 1], Purple: [0.65, 0.3, 1], Pink: [1, 0.4, 0.8], Black: [0.05, 0.05, 0.05] };
+function gunCol(name, rgb, t) {
+    if (name === "Rainbow") return hsv((t * 0.5) % 1);
+    if (name === "Custom") return rgb;
+    return GUN_COLS[name] || [1, 1, 1];
+}
+function cross3(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
+function unit3(v) { var l = len3(v); return l > 1e-5 ? mul3(v, 1 / l) : [0, 0, 1]; }
+function tri(x) { x = x - Math.floor(x); return 4 * Math.abs(x - 0.5) - 1; } // triangle wave, period 1, -1..1
+
+// the line's points: the shape maths. f runs 0 (hand) to 1 (tip); env pins both ends so waves start + end on the line
+function gunPoints(from, to, aimDir, t, now) {
+    var d = sub3(to, from), L = len3(d), dir = unit3(d), shape = p.gunCurve;
+    var n = shape === "Straight" ? 2 : Math.max(3, p.gunPoints);
+    var up = Math.abs(dir[1]) > 0.95 ? [1, 0, 0] : [0, 1, 0];
+    var r = unit3(cross3(dir, up)), u = cross3(r, dir);
+    var A = p.gunAmp, cyc = p.gunFreq * L, ph = t * p.gunWaveSpeed;
+    var ctrl = add3(from, mul3(aimDir, L * p.gunBend)); // bend: leaves the hand straight, curves into the target
+    if (shape === "Lightning" && (!gun.jit || gun.jit.length !== n * 2 || now - gun.jitAt > 70)) {
+        gun.jitAt = now; gun.jit = [];
+        for (var k = 0; k < n * 2; k++) gun.jit.push(Math.random() * 2 - 1);
+    }
+    var pts = [];
+    for (var i = 0; i < n; i++) {
+        var f = i / (n - 1), env = Math.sin(Math.PI * f), base, off = 0, off2 = 0;
+        if (shape === "Bend") { var g = 1 - f; base = add3(add3(mul3(from, g * g), mul3(ctrl, 2 * g * f)), mul3(to, f * f)); }
+        else base = add3(from, mul3(d, f));
+        switch (shape) {
+            case "Sine Wave": off = Math.sin(2 * Math.PI * cyc * f - ph) * env; break;
+            case "Spiral": var th = 2 * Math.PI * cyc * f - ph; off = Math.cos(th) * env; off2 = Math.sin(th) * env; break;
+            case "Zigzag": off = tri(cyc * f - ph / (2 * Math.PI)) * env; break;
+            case "Lightning": off = gun.jit[i * 2] * env; off2 = gun.jit[i * 2 + 1] * env; break;
+            case "Pulse Wave": var c0 = (ph / (2 * Math.PI)) % 1, x = (f - c0) * 8; off = Math.exp(-x * x) * env * 1.5; break;
+            case "Heartbeat": var hb = (t * p.gunWaveSpeed * 0.25) % 1, y = (f - hb) * 14; off = (Math.exp(-y * y) - 0.5 * Math.exp(-(y - 1.2) * (y - 1.2))) * env * 1.5; break;
+        }
+        pts.push(add3(base, add3(mul3(u, off * A), mul3(r, off2 * A))));
+    }
+    return pts;
+}
+
+// draw the gun line from the hand to `to`. state: 0 / false = aiming, 1 = suggestion (over a target, trigger not held:
+// locked colour but dimmed, no pulse), 2 / true = locked (full locked colour, dot pulse, lock buzz + sound)
+function gunDraw(from, to, state, now) {
+    var locked = state === true || state === 2, sugg = state === 1;
+    gunObjs();
+    gun.drew = true;
+    if (!gun.shown) gun.end = null; // reappearing: the smoothed tip starts at the aim point, not where it was
+    var t = now / 1000, dt = gun.at ? Math.min(0.1, (now - gun.at) / 1000) : 0.016; gun.at = now;
+    // end smoothing: the tip trails the aim point (frame-rate independent)
+    if (!gun.end || p.gunSmooth <= 0) gun.end = to;
+    else { var k = 1 - Math.pow(p.gunSmooth, dt * 60); gun.end = add3(gun.end, mul3(sub3(to, gun.end), k)); }
+    var end = gun.end, lr = gun.line.lr;
+    var pts = gunPoints(from, end, fwd(G.rightHand), t, now);
+    if (gun.n !== pts.length) { lr.method("set_positionCount").invoke(pts.length); gun.n = pts.length; }
+    for (var i = 0; i < pts.length; i++) lr.method("SetPosition").invoke(i, pts[i]);
+
+    // width (pulse breathes it), taper thins the tip
+    var w = p.gunWidth * (p.gunPattern === "Pulse" ? 0.75 + 0.5 * (0.5 + 0.5 * Math.sin(t * 8)) : 1) * (locked && p.gunLockThick ? 1.6 : 1);
+    var wk = w.toFixed(4) + "/" + p.gunTaper;
+    if (gun.wKey !== wk) { gun.wKey = wk; lr.method("set_startWidth").invoke(w); lr.method("set_endWidth").invoke(w * (1 - p.gunTaper * 0.95)); }
+
+    // colour
+    var cAim = gunCol(p.gunCol, [p.gunR, p.gunG, p.gunB], t), cLock = gunCol(p.gunLockCol, [p.gunLR, p.gunLG, p.gunLB], t);
+    var c = locked || sugg ? cLock : cAim, grad = p.gunPattern === "Gradient";
+    var a = p.gunAlpha * (sugg ? 0.45 : 1);
+    if (p.gunPattern === "Strobe") a *= Math.floor(t * 14) % 2 ? 1 : 0.15;
+    var col = grad ? [1, 1, 1, a] : [c[0], c[1], c[2], a], ck = col.map(function (x) { return x.toFixed(2); }).join(",") + "|" + c.map(function (x) { return x.toFixed(2); }).join(",");
+    if (gun.cKey !== ck) { gun.cKey = ck; gun.lineMat.method("set_color").invoke(col); gun.dotMat.method("set_color").invoke([c[0], c[1], c[2], Math.max(a, 0.6)]); }
+    // vertex colours (times the material colour): Fade goes see-through at the hand, Gradient runs aim colour at the
+    // hand -> lock colour at the tip (locked: lock colour all the way)
+    var vs = [1, 1, 1, 1], ve = [1, 1, 1, 1];
+    if (p.gunPattern === "Fade") vs = [1, 1, 1, 0.05];
+    if (grad) { var g0 = locked ? cLock : cAim; vs = [g0[0], g0[1], g0[2], 1]; ve = [cLock[0], cLock[1], cLock[2], 1]; }
+    var vk = vs.concat(ve).map(function (x) { return x.toFixed(2); }).join(",");
+    if (gun.vKey !== vk) { gun.vKey = vk; safe("gun vcol", function () { lr.method("set_startColor").invoke(vs); lr.method("set_endColor").invoke(ve); }); }
+
+    // pattern texture + flow
+    gunTex();
+    if (gun.texKey !== "Solid") safe("gun flow", function () {
+        gun.lineMat.method("set_mainTextureScale").invoke([p.gunPatScale, 1]);
+        gun.lineMat.method("set_mainTextureOffset").invoke([-((t * p.gunFlow) % 1), 0]);
+    });
+
+    // end dot
+    if (p.gunDotShape !== "None") {
+        var s = p.gunDotSize * (locked && p.gunDotPulse ? 1 + 0.3 * Math.sin(t * 12) : 1);
+        tr(gun.dot).method("set_position").invoke(end);
+        var dk = s.toFixed(3);
+        if (gun.dKey !== dk) { gun.dKey = dk; tr(gun.dot).method("set_localScale").invoke([s, s, s]); }
+    }
+    gunShow(true);
+
+    // feedback
+    if (locked && !gun.wasLocked) { gunBuzz(p.gunHapStr * 0.6, 0.04); gunSnd(p.gunSndLock); }
+    if (sugg && !gun.wasSugg) gunBuzz(p.gunHapStr * 0.2, 0.02);
+    if (p.gunHapAim && now - gun.buzzAt > 120) { gun.buzzAt = now; gunBuzz(p.gunHapStr * (locked ? 0.3 : 0.12), 0.02); }
+    gun.wasLocked = locked; gun.wasSugg = sugg;
+}
+// a gun did something (shot, tag, grab, hook): stronger buzz + the fire sound
+function gunFired() { gunBuzz(p.gunHapStr, 0.07); gunSnd(p.gunSndFire); }
+function gunBuzz(amp, dur) {
+    if (!p.gunHaptic || amp <= 0 || !hasM(G.tagger.class, "StartVibration")) return;
+    safe("gun buzz", function () { call(G.tagger, "StartVibration", [false, Math.min(1, amp), dur]); });
+}
+// the game's hand-tap sounds played on your own (offline) rig: only you hear them, nothing goes over the network
+function gunSnd(idx) {
+    var now = Date.now();
+    if (!p.gunSound || now - gun.sndAt < 60 || !alive(G.offRig) || !hasM(G.offRig.class, "PlayHandTapLocal")) return;
+    gun.sndAt = now;
+    safe("gun sound", function () { call(G.offRig, "PlayHandTapLocal", [idx, false, p.gunSndVol]); });
+}
+
 function aimRay() {
     var start = pos3(G.rightHand), dir = fwd(G.rightHand);
-    var hits = physics().class("UnityEngine.Physics").method("RaycastAll", 4).invoke(add3(start, mul3(dir, 0.25)), dir, 512.0, -129);
+    var hits = physics().class("UnityEngine.Physics").method("RaycastAll", 4).invoke(add3(start, mul3(dir, 0.25)), dir, p.gunRange, -129);
     var best = null, bd = Infinity;
     for (var i = 0; hits && i < hits.length; i++) { var pt = X(hits.get(i).method("get_point").invoke()), d = len3(sub3(pt, start)); if (d > 0.01 && d < bd) { bd = d; best = pt; } }
-    return { from: start, to: best || add3(start, mul3(dir, 30)) };
+    return { from: start, to: best || add3(start, mul3(dir, Math.min(30, p.gunRange))) };
 }
 function nearestRig(p3, maxD) {
     var best = null, bd = maxD;
     rigsNow().list.forEach(function (e) { var d = len3(sub3(rigBody(e.rig), p3)); if (d < bd) { bd = d; best = e.rig; } });
     return best;
 }
+// the guns that aim at players (grab + grapple draw their own line when none of these are on)
+function playerGunOn() {
+    return p.tagGun || p.vibGun || p.slowGun || p.matGun || p.teleGun || p.prefabGun || p.rigGun || p.idGun ||
+        p.followGun || p.copyGun || p.masterGun || p.untagGun || p.huntGun || p.muteGun || p.hideGun || p.inspectGun ||
+        p.trackGun || p.botWearGun || p.projGun || p.launchGun || p.platGun;
+}
+// one gun action: errors (needs master, not in this copy...) show as a notification instead of vanishing into the log
+function gunDo(name, fn) { try { fn(); return true; } catch (e) { notify(String(e && e.message || e).slice(0, 120), 3, "warning", name); return false; } }
+// v3.12 guns
+var gx = { plats: [], prevT: false, rideBy: false, projAt: 0, rigPrev: null };
+function gunPlat(at) {
+    var go = C.GameObject.method("CreatePrimitive").invoke(3);
+    tr(go).method("set_localScale").invoke([p.platGunSize, 0.04, p.platGunSize]);
+    setPos(go, at);
+    safe("plat col", function () { var c = gunCol(p.gunLockCol, [p.gunLR, p.gunLG, p.gunLB], Date.now() / 1000); go.method("GetComponent", 1).invoke(core().class("UnityEngine.Renderer").type.object).method("set_material").invoke(gunMat([c[0], c[1], c[2], 1])); });
+    gx.plats.push(go);
+    while (gx.plats.length > p.platGunMax) { var o = gx.plats.shift(); safe("plat old", function () { C.UObject.method("Destroy", 1).invoke(o); }); }
+}
+function gunPlatsClear() { gx.plats.forEach(function (o) { safe("plat clear", function () { C.UObject.method("Destroy", 1).invoke(o); }); }); gx.plats = []; }
+// fires once when the gun locks onto a player
+function gunOnLock(pl) {
+    var name = pname(pl), a0 = actor(pl), did = false;
+    if (p.copyGun) {
+        var m = p.copyGunMode;
+        if (m === "Name" || m === "Everything") did = gunDo("Copy Gun", function () { stealName(pl); }) || did;
+        if (m === "Colour" || m === "Everything") did = gunDo("Copy Gun", function () { stealColor(pl); }) || did;
+        if (m === "Fit" || m === "Everything") did = gunDo("Copy Gun", function () { copyFit(pl); }) || did;
+    }
+    if (p.masterGun) did = gunDo("Give Master Gun", function () { setMaster(pl); }) || did;
+    if (p.untagGun) did = gunDo("Untag Gun", function () { untag(pl); }) || did;
+    if (p.huntGun) did = gunDo("Hunt Target Gun", function () { huntSetTarget(pl); notify(name + " is your target", 2, "success", "Hunt Target Gun"); }) || did;
+    if (p.muteGun) { if (mh.muted[a0]) delete mh.muted[a0]; else mh.muted[a0] = 1; mh.at = 0; notify((mh.muted[a0] ? "muted " : "unmuted ") + name, 2, "info", "Mute Gun"); did = true; }
+    if (p.hideGun) { if (mh.hidden[a0]) delete mh.hidden[a0]; else mh.hidden[a0] = 1; mh.at = 0; notify((mh.hidden[a0] ? "hid " : "unhid ") + name, 2, "info", "Hide Gun"); did = true; }
+    if (p.inspectGun) did = gunDo("Inspect Gun", function () { notify(modReport({ pl: pl, a: a0, name: name }).join("\n"), 8, "info", "Inspect Gun"); }) || did;
+    if (p.trackGun) did = gunDo("Track Gun", function () { var uid = opt(function () { return str(pl.method("get_UserId").invoke()); }, ""); if (!uid) throw new Error(name + " has no user id in this room"); trkAdd(uid, name); }) || did;
+    if (p.botWearGun) did = gunDo("Bots Wear Gun", function () { if (!BOT.list.length) throw new Error("no bots spawned"); botsWear(fitOfRig(rigOf(pl)), name + "'s fit"); }) || did;
+    return did;
+}
+function gunRideEnd() {
+    if (!gx.rideBy) return;
+    gx.rideBy = false;
+    if (p.followMode === "Stalk" || stk.actor >= 0) stk.actor = -1;
+    if (rd.mode) rideStop();
+}
+// sticky lock: grip alone only suggests the player under the aim (locked colour, dimmed). holding trigger locks onto
+// them and the line stays on that player wherever you point until trigger is let go (or they leave)
+function gunLockValid(r) {
+    if (!alive(r)) return false;
+    var k = r.handle.toString();
+    return rigsNow().list.some(function (e) { return e.rig.handle.toString() === k; });
+}
 function gunStep(now) {
-    var any = (p.tagGun || p.vibGun || p.slowGun || p.matGun || p.teleGun || p.prefabGun || p.rigGun || p.grabGun || p.idGun) && input.grip(1);
-    if (!any) { IDG.prevT = false; if (!(p.grapple && input.grip(1))) gunShow(false); return; }
-    gunObjs();
+    if (!playerGunOn() || !input.grip(1)) { IDG.prevT = false; gx.prevT = false; gx.rigPrev = null; gun.lockRig = null; gunRideEnd(); return; }
     var a = aimRay();
-    var hit = nearestRig(a.to, 1.2);
-    var to = hit ? rigBody(hit) : a.to;
-    gun.line.lr.method("SetPosition").invoke(0, a.from); gun.line.lr.method("SetPosition").invoke(1, to);
-    tr(gun.dot).method("set_position").invoke(to);
-    gunColor(hit ? [0.2, 1, 0.3, 1] : [1, 1, 1, 1]);
-    gunShow(true);
     var trig = input.trigger(1) >= 0.6;
-    if (p.idGun && trig && !IDG.prevT) safe("id gun", function () { idgGrab(hit); });
+    if (!trig || (gun.lockRig && !gunLockValid(gun.lockRig))) gun.lockRig = null;
+    var hit = gun.lockRig || nearestRig(a.to, p.gunLockDist);
+    var newLock = false;
+    if (trig && hit && !gun.lockRig) { gun.lockRig = hit; newLock = true; }
+    var locked = !!gun.lockRig;
+    var to = hit ? rigBody(hit) : a.to;
+    gunDraw(a.from, to, locked ? 2 : hit ? 1 : 0, now);
+    gx.rigPrev = p.rigGun ? add3(locked ? to : a.to, [0, 0.45, 0]) : null;
+    // the ID gun grabs once per lock (or tells you it missed on a trigger pull at nothing)
+    if (p.idGun && (newLock || (trig && !IDG.prevT && !hit))) { safe("id gun", function () { idgGrab(hit); }); if (hit) gunFired(); }
     IDG.prevT = trig;
+    var lpl = locked ? playerOfRig(gun.lockRig) : null;
+    if (newLock && lpl && gunOnLock(lpl)) gunFired();
+    // follow gun: orbit / ride / copy / stalk the locked player for as long as the lock holds
+    if (p.followGun && lpl) {
+        var la = actor(lpl);
+        if (p.followMode === "Stalk") { if (stk.actor !== la) { stk.actor = la; stk.name = pname(lpl); } }
+        else if (rd.mode !== p.followMode || rd.actor !== la) rideStart(lpl, p.followMode);
+        gx.rideBy = true;
+    } else gunRideEnd();
+    var edge = trig && !gx.prevT; gx.prevT = trig;
+    if (edge && p.platGun) { gunPlat(add3(a.to, [0, 0.02, 0])); gunFired(); }
+    if (edge && p.launchGun) { setVel(mul3(norm3(sub3(locked ? to : a.to, pos3(G.body))), p.launchPow)); gunFired(); }
+    if (trig && p.projGun && now - gx.projAt >= Math.max(p.spamMs, p.projDelay)) {
+        gx.projAt = now;
+        var from = add3(pos3(G.rightHand), mul3(fwd(G.rightHand), 0.2)), aimAt = locked ? add3(to, [0, 0.2, 0]) : a.to;
+        if (gunDo("Projectile Gun", function () { launchProj(from, mul3(norm3(sub3(aimAt, from)), p.projSpeed)); })) gunFired();
+    }
     if (!trig || now - gun.last < p.spamMs) return;
     gun.last = now;
-    if (p.teleGun) teleportHeadTo(add3(a.to, [0, 1.6, 0]));
-    if (p.rigGun) rgun.at = add3(a.to, [0, 0.45, 0]);
-    if (p.prefabGun) safe("prefab gun", function () { prefabSpawn(add3(a.to, [0, 0.3, 0])); });
-    if (!hit) return;
-    var pl = playerOfRig(hit);
-    if (!pl) return;
-    if (p.tagGun && !isTagged(pl) && !tq.list.length) { if (isMaster()) safe("tag gun", function () { masterTag(pl); }); else tagStart([pl]); }
-    if (p.vibGun) safe("vib gun", function () { vibrate(pl); });
-    if (p.slowGun) safe("slow gun", function () { slow(pl); });
-    if (p.matGun) safe("mat gun", function () { setMatOther(pl, Math.floor(Math.random() * Math.max(1, matCount()))); });
+    var fired = false, at = locked ? to : a.to;
+    if (p.teleGun) { teleportHeadTo(add3(at, [0, 1.6, 0])); fired = true; }
+    if (p.rigGun) { rgun.at = add3(at, [0, 0.45, 0]); fired = true; }
+    if (p.prefabGun) { safe("prefab gun", function () { prefabSpawn(add3(at, [0, 0.3, 0])); }); fired = true; }
+    var pl = lpl;
+    if (pl) {
+        if (p.tagGun && !isTagged(pl) && !tq.list.length) { if (isMaster()) safe("tag gun", function () { masterTag(pl); }); else tagStart([pl]); fired = true; }
+        if (p.vibGun) { safe("vib gun", function () { vibrate(pl); }); fired = true; }
+        if (p.slowGun) { safe("slow gun", function () { slow(pl); }); fired = true; }
+        if (p.matGun) { safe("mat gun", function () { setMatOther(pl, Math.floor(Math.random() * Math.max(1, matCount()))); }); fired = true; }
+    }
+    if (fired) gunFired();
 }
 // ID gun: one grab per trigger pull. the user id comes from Photon (rooms that don't publish user ids give "")
 function idgGrab(hit) {
@@ -1768,7 +2080,7 @@ function movementStep(dt) {
     // platforms
     if (p.platforms) {
         if (input.grip(0)) { if (!mv.platL) mv.platL = makePlat(G.leftHand); } else if (mv.platL) { C.UObject.method("Destroy", 1).invoke(mv.platL); mv.platL = null; }
-        if (input.grip(1) && !p.tagGun && !p.vibGun && !p.slowGun && !p.matGun && !p.teleGun && !p.prefabGun && !p.rigGun && !p.grabGun && !p.idGun && !p.grapple) { if (!mv.platR) mv.platR = makePlat(G.rightHand); } else if (mv.platR) { C.UObject.method("Destroy", 1).invoke(mv.platR); mv.platR = null; }
+        if (input.grip(1) && !playerGunOn() && !p.grabGun && !p.grapple) { if (!mv.platR) mv.platR = makePlat(G.rightHand); } else if (mv.platR) { C.UObject.method("Destroy", 1).invoke(mv.platR); mv.platR = null; }
     }
     // noclip
     var clip = p.noclip && btnHeld(p.clipBtn);
@@ -1895,6 +2207,106 @@ function rigTake(who) {
     return n;
 }
 function rigFree(who) { if (own.by === who) { safe("rig free", function () { if (own.rig) own.rig.method("set_enabled").invoke(true); }); own.by = ""; own.rig = null; } }
+
+// ---- rig silhouettes (v3.13): see-through copies of your own gorilla, all local (nobody else sees them).
+//   real = where your networked rig actually is when a rig mod moved / turned it (rig gun, orbit / ride, anti tag, body)
+//   home = where your rig would normally be (your head) while your own rig is frozen away (ghost, invis, below, tag park)
+//   gun  = rig gun preview: where your body lands if you fire now
+// one mesh baked from your rig's skin each frame, shared by all three, each placed by a pivot transform
+var gs = { mesh: null, smr: null, smrFor: "", g: {}, awaySince: 0, bakeAt: 0, scaled: false, ok: true };
+function Q4(v) { return [v.field("x").value, v.field("y").value, v.field("z").value, v.field("w").value]; }
+function qMul(a, b) {
+    return [a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+        a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]];
+}
+function qConj(a) { return [-a[0], -a[1], -a[2], a[3]]; }
+function qYaw(deg) { var h = deg * Math.PI / 360; return [0, Math.sin(h), 0, Math.cos(h)]; }
+function yawOf(f) { return Math.atan2(f[0], f[2]) * 180 / Math.PI; }
+function ghostSmr() {
+    var k = G.offRig.handle.toString();
+    if (alive(gs.smr) && gs.smrFor === k) return gs.smr;
+    var S = core().class("UnityEngine.SkinnedMeshRenderer");
+    var s = fieldOf(G.offRig, ["mainSkin"]);
+    if (!alive(s)) s = opt(function () { return G.offRig.method("GetComponentInChildren", 1).invoke(S.type.object); }, null);
+    gs.smr = alive(s) ? s : null; gs.smrFor = k;
+    return gs.smr;
+}
+function ghostBake(now) {
+    var smr = ghostSmr(); if (!smr) throw new Error("your rig has no skinned mesh to copy");
+    if (!alive(gs.mesh)) { var M = core().class("UnityEngine.Mesh"); gs.mesh = M.alloc(); gs.mesh.method(".ctor", 0).invoke(); gs.bakeAt = 0; for (var k in gs.g) gs.g[k].meshSet = false; }
+    if (now - gs.bakeAt < 22) return smr; // ~45 Hz is plenty for a see-through copy
+    gs.bakeAt = now;
+    var b2m = findM(smr.class, "BakeMesh", 2);
+    if (b2m) { b2m.bind(smr).invoke(gs.mesh, true); gs.scaled = true; } else { smr.method("BakeMesh", 1).invoke(gs.mesh); gs.scaled = false; }
+    return smr;
+}
+function ghostObj(kind) {
+    var g = gs.g[kind];
+    if (g && alive(g.pivot) && alive(g.child) && alive(g.mat)) return g;
+    if (g) ghostKill(kind);
+    var GO = C.GameObject;
+    var pv = GO.alloc(); pv.method(".ctor", 1).invoke(Il2Cpp.string("gtc_ghost_" + kind));
+    var ch = GO.alloc(); ch.method(".ctor", 1).invoke(Il2Cpp.string("gtc_ghost_" + kind + "_mesh"));
+    tr(ch).method("SetParent", 2).invoke(tr(pv), false);
+    var mf = ch.method("AddComponent", 1).invoke(core().class("UnityEngine.MeshFilter").type.object);
+    var mr = ch.method("AddComponent", 1).invoke(core().class("UnityEngine.MeshRenderer").type.object);
+    var mat = gunMatNew([1, 1, 1, 0.25]);
+    mr.method("set_material").invoke(mat);
+    safe("ghost shadows", function () { mr.method("set_shadowCastingMode").invoke(0); mr.method("set_receiveShadows").invoke(false); });
+    safe("dontdestroy", function () { C.UObject.method("DontDestroyOnLoad").invoke(pv); });
+    g = gs.g[kind] = { pivot: pv, child: ch, mf: mf, mat: mat, ck: "", on: true, meshSet: false };
+    ghostShow(g, false);
+    return g;
+}
+function ghostShow(g, on) { if (g.on === on) return; g.on = on; safe("ghost show", function () { g.pivot.method("SetActive").invoke(on); }); }
+function ghostKill(kind) {
+    var g = gs.g[kind]; if (!g) return;
+    [g.pivot, g.mat].forEach(function (o) { try { if (alive(o)) C.UObject.method("Destroy", 1).invoke(o); } catch (e) {} });
+    delete gs.g[kind];
+}
+function ghostsClear() { Object.keys(gs.g).forEach(ghostKill); try { if (alive(gs.mesh)) C.UObject.method("Destroy", 1).invoke(gs.mesh); } catch (e) {} gs.mesh = null; gs.smr = null; }
+function ghostsHide() { for (var k in gs.g) ghostShow(gs.g[k], false); }
+// place the baked mesh so world point `src` lands on `dst`, turned by quaternion q around it
+function ghostPlace(kind, smr, src, dst, q, colName, now) {
+    var g = ghostObj(kind);
+    if (!g.meshSet) { g.mf.method("set_sharedMesh").invoke(gs.mesh); g.meshSet = true; }
+    var c = gunCol(colName, [p.gunR, p.gunG, p.gunB], now / 1000), col = [c[0], c[1], c[2], p.ghostAlpha];
+    var ck = col.map(function (x) { return x.toFixed(2); }).join(",");
+    if (g.ck !== ck) { g.ck = ck; g.mat.method("set_color").invoke(col); }
+    var st = tr(smr), pt = tr(g.pivot), ct = tr(g.child);
+    pt.method("set_position").invoke(src); pt.method("set_rotation").invoke([0, 0, 0, 1]);
+    ct.method("set_position").invoke(st.method("get_position").invoke());
+    ct.method("set_rotation").invoke(st.method("get_rotation").invoke());
+    if (!gs.scaled) ct.method("set_localScale").invoke(st.method("get_lossyScale").invoke());
+    pt.method("set_rotation").invoke(q); pt.method("set_position").invoke(dst);
+    ghostShow(g, true);
+}
+function ghostStep(now) {
+    if (!p.rigGhost || !gs.ok) { ghostsHide(); return; }
+    var want = {};
+    // real: your networked rig is somewhere / turned some way your own rig isn't
+    var net = netRigOnly();
+    if (p.ghostReal && net && !net.method("get_enabled").invoke()) {
+        var np = pos3(net), op = pos3(G.offRig), nq = Q4(tr(net).method("get_rotation").invoke()), oq = Q4(tr(G.offRig).method("get_rotation").invoke());
+        var dq = qMul(nq, qConj(oq)), ang = 2 * Math.acos(Math.min(1, Math.abs(dq[3]))) * 180 / Math.PI;
+        if (len3(sub3(np, op)) > 0.4 || ang > 20) want.real = { src: op, dst: np, q: dq, col: p.ghostColReal };
+    }
+    // home: your own rig is frozen away from your head
+    if (p.ghostHome) {
+        var ht = G.offRig.field("head").value.field("rigTarget").value, hp = X(ht.method("get_position").invoke()), me = pos3(G.head);
+        var away = len3(sub3(hp, me)) > 0.6;
+        if (!away) gs.awaySince = 0; else if (!gs.awaySince) gs.awaySince = now;
+        if (away && now - gs.awaySince > 250) want.home = { src: hp, dst: me, q: qYaw(yawOf(fwd(G.head)) - yawOf(X(ht.method("get_forward").invoke()))), col: p.ghostColHome };
+    } else gs.awaySince = 0;
+    // gun: rig gun preview while aiming it
+    if (p.ghostGun && p.rigGun && gx.rigPrev) want.gun = { src: pos3(G.offRig), dst: gx.rigPrev, q: [0, 0, 0, 1], col: p.ghostColGun };
+    var kinds = Object.keys(want);
+    for (var k in gs.g) if (!want[k]) ghostShow(gs.g[k], false);
+    if (!kinds.length) return;
+    var smr;
+    try { smr = ghostBake(now); } catch (e) { gs.ok = false; ghostsHide(); notify("rig silhouettes off: " + String(e && e.message || e).slice(0, 100), 4, "warning", "Silhouettes"); return; }
+    kinds.forEach(function (k) { var w = want[k]; ghostPlace(k, smr, w.src, w.dst, w.q, w.col, now); });
+}
 
 // ---- anti tag
 var at = { on: false, rig: null, told: 0 };
@@ -2191,15 +2603,13 @@ function setVel(v) { G.rb.method("set_velocity").invoke(v); }
 function norm3(v) { var l = len3(v); return l > 1e-5 ? mul3(v, 1 / l) : [0, 0, 0]; }
 
 function grappleStep(dt) {
-    if (!p.grapple || !input.grip(1)) { b2.hook = null; return; }
+    if (!p.grapple || !input.grip(1)) { b2.hook = null; b2.hooked = false; return; }
     if (input.trigger(1) > 0.6) { if (!b2.hook) b2.hook = aimRay().to; }
     else b2.hook = null;
     var to = b2.hook || aimRay().to, from = pos3(G.rightHand);
-    gunObjs();
-    gun.line.lr.method("SetPosition").invoke(0, from); gun.line.lr.method("SetPosition").invoke(1, to);
-    tr(gun.dot).method("set_position").invoke(to);
-    gunColor(b2.hook ? [0.2, 1, 0.3, 1] : [1, 1, 1, 1]);
-    gunShow(true);
+    if (b2.hook && !b2.hooked) gunFired();
+    b2.hooked = !!b2.hook;
+    if (!playerGunOn()) gunDraw(from, to, !!b2.hook, Date.now());
     if (!b2.hook) return;
     var d = sub3(b2.hook, pos3(G.body));
     if (len3(d) < 1.2) { setVel(mul3(vel(), 0.8)); return; }
@@ -2529,7 +2939,7 @@ function methodByParam(klass, name, count, typeHas) {
     }
     return null;
 }
-var grab = { obj: null, view: null, go: null, name: "", at: 0, prevT: false, list: null, listAt: 0, checked: false };
+var grab = { obj: null, view: null, go: null, name: "", at: 0, prevT: false, list: null, listAt: 0, checked: false, aim: null, aimAt: 0 };
 function netObjects(now) {
     if (grab.list && now - grab.listAt < 3000) return grab.list;
     grab.listAt = now; grab.list = [];
@@ -2562,17 +2972,31 @@ function takeOwnership(view, go) {
     }
     if (!opt(function () { return !!view.method("get_IsMine").invoke(); }, false)) safe("request own", function () { view.method("RequestOwnership").invoke(); });
 }
+// the networked object nearest the aim ray (rescanned every 100 ms while aiming)
+function grabAimed(now, force) {
+    if (!force && now - grab.aimAt < 100 && (!grab.aim || alive(grab.aim.go))) return grab.aim;
+    grab.aimAt = now; grab.aim = null;
+    var from = pos3(G.rightHand), dir = fwd(G.rightHand), bt = Infinity;
+    netObjects(now).forEach(function (e) {
+        var pt = opt(function () { return pos3(e.go); }, null); if (!pt) return;
+        var r = rayDist(pt, from, dir);
+        if (r.off < Math.max(0.5, r.t * 0.06) && r.t < Math.min(60, p.gunRange) && r.t < bt) { bt = r.t; grab.aim = e; }
+    });
+    return grab.aim;
+}
 function grabStep(now) {
-    if (!p.grabGun) { grab.obj = null; grab.prevT = false; return; }
-    var trig = input.grip(1) && input.trigger(1) > 0.6;
+    if (!p.grabGun) { grab.obj = null; grab.prevT = false; grab.aim = null; return; }
+    var grip = input.grip(1), trig = grip && input.trigger(1) > 0.6;
+    // same line as the other guns: aim colour on nothing, lock colour + snapped onto the object it would grab
+    if (grip && !playerGunOn()) safe("grab line", function () {
+        var held = trig && grab.obj && alive(grab.go), tgt = held ? null : grabAimed(now);
+        var at = held ? pos3(grab.go) : tgt ? opt(function () { return pos3(tgt.go); }, null) : null;
+        gunDraw(pos3(G.rightHand), at || aimRay().to, held ? 2 : at ? 1 : 0, now);
+    });
     if (trig && !grab.prevT) {
-        var from = pos3(G.rightHand), dir = fwd(G.rightHand), best = null, bt = Infinity;
-        netObjects(now).forEach(function (e) {
-            var pt = opt(function () { return pos3(e.go); }, null); if (!pt) return;
-            var r = rayDist(pt, from, dir);
-            if (r.off < Math.max(0.5, r.t * 0.06) && r.t < 60 && r.t < bt) { bt = r.t; best = e; }
-        });
+        var best = grabAimed(now, true);
         if (best) {
+            gunFired();
             grab.obj = tr(best.go); grab.view = best.view; grab.go = best.go; grab.at = now; grab.checked = false;
             grab.name = opt(function () { return str(best.go.method("get_name").invoke()); }, "object");
             takeOwnership(best.view, best.go);
@@ -4293,7 +4717,7 @@ onFrame(function () {
         var st = opt(function () { return String(pn("get_NetworkClientState")); }, "?");
         if (st !== trans.st) { if (trans.st !== undefined) trans.quietUntil = Math.max(trans.quietUntil, now + 3000); trans.st = st; }
     }
-    if (now < trans.quietUntil) return;
+    if (now < trans.quietUntil) { safe("gun end", gunEnd); safe("silhouettes", ghostsHide); return; }
     // not fully in a room (lobby, leaving, joining): only local stuff runs. Network spam during a join was the
     // second-join freeze (projectile spam kept firing at a game manager that was being torn down)
     safe("extras any", function () { extrasAnyStep(now, dt); });
@@ -4302,6 +4726,9 @@ onFrame(function () {
         safe("perf", function () { perfStep(now); });
         safe("move+", function () { moveExtraStep(dt); });
         safe("move", function () { movementStep(dt); });
+        safe("gun end", gunEnd);
+        gx.rigPrev = null;
+        safe("silhouettes", function () { ghostStep(now); });
         return;
     }
     safe("info", function () { infoStep(now); });
@@ -4326,6 +4753,8 @@ onFrame(function () {
     safe("perf", function () { perfStep(now); });
     safe("move+", function () { moveExtraStep(dt); });
     safe("move", function () { movementStep(dt); });
+    safe("gun end", gunEnd);
+    safe("silhouettes", function () { ghostStep(now); });
     if (now - afkAt > 5000) { afkAt = now; afkStep(); }
 });
 
@@ -4346,6 +4775,8 @@ onDisable(function () {
     try { if (p.fps !== "Off") setTargetFps(-1); } catch (e) {}
     try { if (G.ok) { p.headMod = "Off"; p.noHands = false; rigModStep(Date.now()); if (rg.below) modRigs().forEach(function (r) { r.method("set_enabled").invoke(true); }); } } catch (e) {}
     try { gunClear(); } catch (e) {}
+    try { gunPlatsClear(); } catch (e) {}
+    try { ghostsClear(); } catch (e) {}
     try { if (G.ok && inRoom()) { cloneClear(); npcClear(); } } catch (e) {}
     try { if (G.ok) extrasOff(); } catch (e) {}
     if (!G.ok) return;
