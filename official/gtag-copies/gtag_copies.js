@@ -47,6 +47,8 @@
 //              bots are gtag_pcbots.js + ~/Mods/pcbots
 //   v3.9      ID gun: aim at a player, trigger grabs their user id into the Picked ID selector (show / track /
 //              use as custom id). guns rebuild their line after a scene change and fall back to other shaders
+//   v3.13.1   silhouettes skin a mirror of your rig's bones instead of BakeMesh (stripped in old copies: "couldn't find
+//              non-static method BakeMesh")
 //   v3.13     rig silhouettes (local only): see-through copy of your gorilla where your networked rig really is,
 //              where your rig normally is while it's frozen away, and a rig gun landing preview
 //   v3.12     more guns: follow (orbit / ride / copy / stalk while locked), copy name / colour / fit, give master,
@@ -2208,12 +2210,13 @@ function rigTake(who) {
 }
 function rigFree(who) { if (own.by === who) { safe("rig free", function () { if (own.rig) own.rig.method("set_enabled").invoke(true); }); own.by = ""; own.rig = null; } }
 
-// ---- rig silhouettes (v3.13): see-through copies of your own gorilla, all local (nobody else sees them).
+// ---- rig silhouettes (v3.13.1): see-through copies of your own gorilla, all local (nobody else sees them).
 //   real = where your networked rig actually is when a rig mod moved / turned it (rig gun, orbit / ride, anti tag, body)
 //   home = where your rig would normally be (your head) while your own rig is frozen away (ghost, invis, below, tag park)
 //   gun  = rig gun preview: where your body lands if you fire now
-// one mesh baked from your rig's skin each frame, shared by all three, each placed by a pivot transform
-var gs = { mesh: null, smr: null, smrFor: "", g: {}, awaySince: 0, bakeAt: 0, scaled: false, ok: true };
+// each copy is a second SkinnedMeshRenderer on your rig's own mesh, skinned to a mirror of its bones that copies
+// their pose every frame (old copies strip SkinnedMeshRenderer.BakeMesh, so no baking). a pivot transform moves it
+var gs = { src: null, srcFor: "", g: {}, awaySince: 0, ok: true, poseAt: 0, pose: null };
 function Q4(v) { return [v.field("x").value, v.field("y").value, v.field("z").value, v.field("w").value]; }
 function qMul(a, b) {
     return [a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
@@ -2222,39 +2225,69 @@ function qMul(a, b) {
 function qConj(a) { return [-a[0], -a[1], -a[2], a[3]]; }
 function qYaw(deg) { var h = deg * Math.PI / 360; return [0, Math.sin(h), 0, Math.cos(h)]; }
 function yawOf(f) { return Math.atan2(f[0], f[2]) * 180 / Math.PI; }
-function ghostSmr() {
+// your rig's skin: mesh, bones, each bone's parent (index in the bone list, -1 = a root bone)
+function ghostSrc() {
     var k = G.offRig.handle.toString();
-    if (alive(gs.smr) && gs.smrFor === k) return gs.smr;
+    if (gs.src && gs.srcFor === k && alive(gs.src.smr) && alive(gs.src.mesh)) return gs.src;
+    gs.src = null; gs.srcFor = k;
     var S = core().class("UnityEngine.SkinnedMeshRenderer");
-    var s = fieldOf(G.offRig, ["mainSkin"]);
-    if (!alive(s)) s = opt(function () { return G.offRig.method("GetComponentInChildren", 1).invoke(S.type.object); }, null);
-    gs.smr = alive(s) ? s : null; gs.smrFor = k;
-    return gs.smr;
+    var smr = fieldOf(G.offRig, ["mainSkin"]);
+    if (!alive(smr)) smr = opt(function () { return G.offRig.method("GetComponentInChildren", 1).invoke(S.type.object); }, null);
+    if (!alive(smr)) throw new Error("your rig has no skinned mesh to copy");
+    var mesh = smr.method("get_sharedMesh").invoke(), arr = smr.method("get_bones").invoke();
+    if (!alive(mesh) || !arr || !arr.length) throw new Error("your rig's skin has no mesh / bones");
+    var bones = [], byH = {};
+    for (var i = 0; i < arr.length; i++) { var b = arr.get(i); bones.push(b); if (alive(b)) byH[b.handle.toString()] = i; }
+    var par = bones.map(function (b) {
+        if (!alive(b)) return -1;
+        var pr = b.method("get_parent").invoke();
+        var j = alive(pr) ? byH[pr.handle.toString()] : undefined;
+        return j === undefined ? -1 : j;
+    });
+    var rb = smr.method("get_rootBone").invoke(), rootIdx = alive(rb) && byH[rb.handle.toString()] !== undefined ? byH[rb.handle.toString()] : 0;
+    var subs = opt(function () { return mesh.method("get_subMeshCount").invoke(); }, 1);
+    gs.src = { smr: smr, mesh: mesh, bones: bones, par: par, rootIdx: rootIdx, subs: Math.max(1, subs) };
+    return gs.src;
 }
-function ghostBake(now) {
-    var smr = ghostSmr(); if (!smr) throw new Error("your rig has no skinned mesh to copy");
-    if (!alive(gs.mesh)) { var M = core().class("UnityEngine.Mesh"); gs.mesh = M.alloc(); gs.mesh.method(".ctor", 0).invoke(); gs.bakeAt = 0; for (var k in gs.g) gs.g[k].meshSet = false; }
-    if (now - gs.bakeAt < 22) return smr; // ~45 Hz is plenty for a see-through copy
-    gs.bakeAt = now;
-    var b2m = findM(smr.class, "BakeMesh", 2);
-    if (b2m) { b2m.bind(smr).invoke(gs.mesh, true); gs.scaled = true; } else { smr.method("BakeMesh", 1).invoke(gs.mesh); gs.scaled = false; }
-    return smr;
+// the source pose, read once per frame and shared by every copy: roots in world space, the rest local
+function ghostPose(src, now) {
+    if (gs.pose && gs.poseAt === now) return gs.pose;
+    var pose = src.bones.map(function (b, i) {
+        if (!alive(b)) return null;
+        var t = b;
+        if (src.par[i] < 0) return { w: true, p: t.method("get_position").invoke(), r: t.method("get_rotation").invoke(), s: t.method("get_lossyScale").invoke() };
+        return { w: false, p: t.method("get_localPosition").invoke(), r: t.method("get_localRotation").invoke() };
+    });
+    gs.pose = pose; gs.poseAt = now;
+    return pose;
 }
-function ghostObj(kind) {
+function ghostObj(kind, src) {
     var g = gs.g[kind];
-    if (g && alive(g.pivot) && alive(g.child) && alive(g.mat)) return g;
+    if (g && g.src === src && alive(g.pivot) && alive(g.skin) && alive(g.mat)) return g;
     if (g) ghostKill(kind);
-    var GO = C.GameObject;
-    var pv = GO.alloc(); pv.method(".ctor", 1).invoke(Il2Cpp.string("gtc_ghost_" + kind));
-    var ch = GO.alloc(); ch.method(".ctor", 1).invoke(Il2Cpp.string("gtc_ghost_" + kind + "_mesh"));
-    tr(ch).method("SetParent", 2).invoke(tr(pv), false);
-    var mf = ch.method("AddComponent", 1).invoke(core().class("UnityEngine.MeshFilter").type.object);
-    var mr = ch.method("AddComponent", 1).invoke(core().class("UnityEngine.MeshRenderer").type.object);
-    var mat = gunMatNew([1, 1, 1, 0.25]);
-    mr.method("set_material").invoke(mat);
-    safe("ghost shadows", function () { mr.method("set_shadowCastingMode").invoke(0); mr.method("set_receiveShadows").invoke(false); });
+    var GO = C.GameObject, T = core().class("UnityEngine.Transform");
+    function mk(name) { var o = GO.alloc(); o.method(".ctor", 1).invoke(Il2Cpp.string(name)); return o; }
+    var pv = mk("gtc_ghost_" + kind), ptr = tr(pv);
+    var mir = src.bones.map(function (b, i) { return tr(mk("gtc_ghost_" + kind + "_b" + i)); });
+    mir.forEach(function (m, i) {
+        m.method("SetParent", 2).invoke(src.par[i] >= 0 ? mir[src.par[i]] : ptr, false);
+        if (src.par[i] >= 0 && alive(src.bones[i])) safe("ghost bone scale", function () { m.method("set_localScale").invoke(src.bones[i].method("get_localScale").invoke()); });
+    });
+    var sk = mk("gtc_ghost_" + kind + "_skin");
+    tr(sk).method("SetParent", 2).invoke(ptr, false);
+    var smr = sk.method("AddComponent", 1).invoke(core().class("UnityEngine.SkinnedMeshRenderer").type.object);
+    smr.method("set_sharedMesh").invoke(src.mesh);
+    smr.method("set_bones").invoke(Il2Cpp.array(T, mir));
+    smr.method("set_rootBone").invoke(mir[src.rootIdx]);
+    safe("ghost offscreen", function () { smr.method("set_updateWhenOffscreen").invoke(true); });
+    var mat = gunMatNew([1, 1, 1, 0.25]), mats = [];
+    for (var i = 0; i < src.subs; i++) mats.push(mat);
+    var setMats = findM(smr.class, "set_materials", 1);
+    if (setMats && src.subs > 1) setMats.bind(smr).invoke(Il2Cpp.array(core().class("UnityEngine.Material"), mats));
+    else smr.method("set_material").invoke(mat);
+    safe("ghost shadows", function () { smr.method("set_shadowCastingMode").invoke(0); smr.method("set_receiveShadows").invoke(false); });
     safe("dontdestroy", function () { C.UObject.method("DontDestroyOnLoad").invoke(pv); });
-    g = gs.g[kind] = { pivot: pv, child: ch, mf: mf, mat: mat, ck: "", on: true, meshSet: false };
+    g = gs.g[kind] = { src: src, pivot: pv, ptr: ptr, mir: mir, skin: sk, mat: mat, ck: "", on: true };
     ghostShow(g, false);
     return g;
 }
@@ -2264,21 +2297,21 @@ function ghostKill(kind) {
     [g.pivot, g.mat].forEach(function (o) { try { if (alive(o)) C.UObject.method("Destroy", 1).invoke(o); } catch (e) {} });
     delete gs.g[kind];
 }
-function ghostsClear() { Object.keys(gs.g).forEach(ghostKill); try { if (alive(gs.mesh)) C.UObject.method("Destroy", 1).invoke(gs.mesh); } catch (e) {} gs.mesh = null; gs.smr = null; }
+function ghostsClear() { Object.keys(gs.g).forEach(ghostKill); gs.src = null; gs.pose = null; }
 function ghostsHide() { for (var k in gs.g) ghostShow(gs.g[k], false); }
-// place the baked mesh so world point `src` lands on `dst`, turned by quaternion q around it
-function ghostPlace(kind, smr, src, dst, q, colName, now) {
-    var g = ghostObj(kind);
-    if (!g.meshSet) { g.mf.method("set_sharedMesh").invoke(gs.mesh); g.meshSet = true; }
+// pose the copy like your rig with world point `src` at `dst`, turned by quaternion q around it
+function ghostPlace(kind, sk, srcPt, dst, q, colName, now) {
+    var g = ghostObj(kind, sk), pose = ghostPose(sk, now);
     var c = gunCol(colName, [p.gunR, p.gunG, p.gunB], now / 1000), col = [c[0], c[1], c[2], p.ghostAlpha];
     var ck = col.map(function (x) { return x.toFixed(2); }).join(",");
     if (g.ck !== ck) { g.ck = ck; g.mat.method("set_color").invoke(col); }
-    var st = tr(smr), pt = tr(g.pivot), ct = tr(g.child);
-    pt.method("set_position").invoke(src); pt.method("set_rotation").invoke([0, 0, 0, 1]);
-    ct.method("set_position").invoke(st.method("get_position").invoke());
-    ct.method("set_rotation").invoke(st.method("get_rotation").invoke());
-    if (!gs.scaled) ct.method("set_localScale").invoke(st.method("get_lossyScale").invoke());
-    pt.method("set_rotation").invoke(q); pt.method("set_position").invoke(dst);
+    g.ptr.method("set_position").invoke(srcPt); g.ptr.method("set_rotation").invoke([0, 0, 0, 1]);
+    for (var i = 0; i < pose.length; i++) {
+        var ps = pose[i], m = g.mir[i]; if (!ps) continue;
+        if (ps.w) { m.method("set_position").invoke(ps.p); m.method("set_rotation").invoke(ps.r); m.method("set_localScale").invoke(ps.s); }
+        else { m.method("set_localPosition").invoke(ps.p); m.method("set_localRotation").invoke(ps.r); }
+    }
+    g.ptr.method("set_rotation").invoke(q); g.ptr.method("set_position").invoke(dst);
     ghostShow(g, true);
 }
 function ghostStep(now) {
@@ -2303,9 +2336,14 @@ function ghostStep(now) {
     var kinds = Object.keys(want);
     for (var k in gs.g) if (!want[k]) ghostShow(gs.g[k], false);
     if (!kinds.length) return;
-    var smr;
-    try { smr = ghostBake(now); } catch (e) { gs.ok = false; ghostsHide(); notify("rig silhouettes off: " + String(e && e.message || e).slice(0, 100), 4, "warning", "Silhouettes"); return; }
-    kinds.forEach(function (k) { var w = want[k]; ghostPlace(k, smr, w.src, w.dst, w.q, w.col, now); });
+    try {
+        var sk = ghostSrc();
+        kinds.forEach(function (k2) { var w = want[k2]; ghostPlace(k2, sk, w.src, w.dst, w.q, w.col, now); });
+    } catch (e) {
+        gs.ok = false; ghostsHide();
+        log("silhouettes: " + (e && e.stack || e));
+        notify("rig silhouettes off: " + String(e && e.message || e).slice(0, 100), 4, "warning", "Silhouettes");
+    }
 }
 
 // ---- anti tag

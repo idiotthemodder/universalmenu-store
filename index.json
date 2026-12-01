@@ -1,6 +1,6 @@
 {
  "v": 1,
- "generated": "2026-12-01T04:22:03Z",
+ "generated": "2026-12-01T04:33:51Z",
  "plugins": [
   {
    "id": "buddy-beatdown",
@@ -351,14 +351,14 @@
     "com.Milk.CCL.IresTag",
     "com.prismtag"
    ],
-   "version": "790955a9dd27",
+   "version": "6bacf59ba22a",
    "updated": "2026-12-01",
    "files": [
     {
      "name": "gtag_copies.js",
      "path": "official/gtag-copies/gtag_copies.js",
-     "sha256": "7059a22413216d935410521d2a038ee210b1b4d84ae1334e534264f601c4b3d7",
-     "size": 337501
+     "sha256": "36555b2aa4036a8e40de3ae7506519331d9e784031f039520d532235eac8dc4a",
+     "size": 339816
     }
    ],
    "scan": {
