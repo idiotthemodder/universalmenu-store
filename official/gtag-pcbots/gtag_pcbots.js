@@ -1,4 +1,4 @@
-// game: com.PEPSI, beetlemods.somerandomgameidk, com.Leo.Agora, ORIGINAL.GTAG, com.MobyStudios.StarSeedTag, com.karma.funmonkehorror, com.jukeboystudios.bananataggersv1, com.ProjectApexv5.ProjectApexv5, nkhhi.gorillatag, com.antifridaroot.antiverityroot, com.HyperGamesLLC.HypersGTH, com.BBLDestroyer77.DiddybludHorrorV2, com.ZoomTagge.ZoomTaggers, com.LuckTaggers.Tricksy, com.sillygames.gorillaroomremastered, com.blitz.tag, com.Milk.CCL.IresTag, com.prismtag
+// game: com.PEPSI, beetlemods.somerandomgameidk, com.Leo.Agora, ORIGINAL.GTAG, com.MobyStudios.StarSeedTag, com.karma.funmonkehorror, com.jukeboystudios.bananataggersv1, com.ProjectApexv5.ProjectApexv5, nkhhi.gorillatag, com.antifridaroot.antiverityroot, com.HyperGamesLLC.HypersGTH, com.BBLDestroyer77.DiddybludHorrorV2, com.ZoomTagge.ZoomTaggers, com.LuckTaggers.Tricksy, com.sillygames.gorillaroomremastered, com.blitz.tag, com.Milk.CCL.IresTag, com.prismtag, com.FreakyRat.ogcloudy, com.ogtaggersv2
 // gtag_pcbots.js - PC-hosted bots for Gorilla Tag copies, controlled from the headset (v1.0).
 //
 // The bots run on the PC (~/Mods/pcbots, start it with ./run.sh): each one is its own Photon client with its own
@@ -9,7 +9,7 @@
 // Your movement is NOT streamed from here: the first PC bot in the room receives your rig updates from Photon like
 // any player and every bot resends them with its own ids and formation offset. The bots follow you between rooms.
 //
-// Link: the PC program runs `adb reverse tcp:8790 tcp:8790`, so this connects to 127.0.0.1:8790 (USB or wireless adb).
+// Link: the PC program runs `adb reverse tcp:8791 tcp:8791`, so this connects to 127.0.0.1:8791 (USB or wireless adb).
 // Without adb, start pcbots with --lan and put the PC's address in PC Address.
 //
 // The bots count against the copy's Photon app like real players (small copies on the free plan: ~20 online in the
@@ -20,17 +20,17 @@ var X = ui.read3;
 var DANCE_MOVES = ["Bounce", "Spin", "Sway", "Stadium Wave", "Conga", "Hop Spin", "Shuffle", "Pogo", "Wobble", "Random"];
 var NAMES_FORM = ["Orbit", "Ring", "Line Behind", "In Front", "Side", "Wall", "Tower", "Swarm", "Follow Path", "On Me"];
 var p = props([
+    { type: "label", label: "More Settings (you can ignore these)", section: true },
     { type: "label", label: "PC Link" },
     { type: "bool", key: "pcOn", label: "Connect To PC", default: true, desc: "connects to the pcbots program (~/Mods/pcbots/run.sh) through adb reverse. bots already in the room stay there if the link drops" },
     { type: "text", key: "pcHost", label: "PC Address", default: "127.0.0.1", desc: "127.0.0.1 = through adb reverse (the PC program sets it up). a LAN address needs pcbots --lan" },
-    { type: "int", key: "pcPort", label: "PC Port", min: 1024, max: 65535, default: 8790 },
+    { type: "int", key: "pcPort2", label: "PC Port", min: 1024, max: 65535, default: 8791 },
     { type: "text", key: "pcId", label: "Bot Account Base (blank = device id)", default: "", desc: "the bots log in as <this>_pc_bot, _pc_bot2, ... (separate accounts from the headset bots)" },
 
     { type: "label", label: "PC Bots" },
     { type: "int", key: "botCount", label: "Bot Count", min: 1, max: 60, default: 3, desc: "each is a player slot and a connection on the copy's Photon app" },
-    { type: "button", label: "Spawn PC Bots", onClick: function () { run(spawn); } },
-    { type: "button", label: "Remove PC Bots", onClick: function () { run(function () { send({ t: "remove" }); }); } },
     { type: "bool", key: "botRaise", label: "Raise Room Limit For Bots (master)", default: true, desc: "as master, raises the room's max players so every bot fits (and your GorillaNot room size with it)" },
+    { type: "bool", key: "botMaster", label: "Bot Holds Master", default: false, desc: "when you're master, a bot takes it over and keeps the room open and big enough if you crash. tagging stops working meanwhile: the master's game runs it" },
     { type: "select", key: "botMode", label: "Formation", options: NAMES_FORM, default: "Orbit" },
     { type: "float", key: "botRadius", label: "Distance (m)", min: 0.5, max: 6, default: 1.5, decimals: 1 },
     { type: "float", key: "botSpin", label: "Orbit Speed (deg/s)", min: 10, max: 360, default: 90, decimals: 0 },
@@ -46,12 +46,7 @@ var p = props([
     { type: "select", key: "dLayout", label: "Stand In A", options: ["Circle", "Crowd", "Line"], default: "Circle", desc: "circle faces the middle; crowd and line face the way you faced when you picked the spot (the computer: they face it)" },
     { type: "int", key: "dBpm", label: "Beat (BPM)", min: 40, max: 240, default: 120 },
     { type: "float", key: "dRadius", label: "Circle Size (m)", min: 0.6, max: 5, default: 1.6, decimals: 1 },
-    { type: "button", label: "Dance At Computer", onClick: function () { run(function () { var c = computerSpot(); danceAt(c.pos, c.face, "the computer"); }); } },
-    { type: "button", label: "Dance Here", onClick: function () { run(function () { danceAt(herePos(), myYaw(), "where you're standing"); }); }, desc: "the bots gather where you're standing now and stay there when you walk off" },
-    { type: "button", label: "Dance Around Me", onClick: function () { run(function () { DNC.follow = true; danceAt(herePos(), myYaw(), "you"); }); }, desc: "the dance spot follows you" },
-    { type: "button", label: "Stop Dancing", onClick: function () { run(danceStop); } },
     { type: "text", key: "dSpotName", label: "Spot Name", default: "Gazebo" },
-    { type: "button", label: "Save This Spot", onClick: function () { run(saveSpot); }, desc: "stand somewhere (the gazebo, a stump, the cave...) and save it: it shows up under DANCE SPOTS in the PC Bots tab" },
     { type: "text", key: "dSpots", label: "Saved Spots (JSON)", default: "[]", desc: "kept per game. edit or clear here" },
 
     { type: "label", label: "Bot Looks" },
@@ -65,6 +60,10 @@ var p = props([
     { type: "button", label: "Bots Copy My Fit", onClick: function () { run(function () { botsFit(myFit()); }); } },
     { type: "button", label: "Copy My Properties To Bots", onClick: function () { run(function () { send({ t: "props", bot: -1, props: myProps() }); }); } },
 
+    { type: "label", label: "Ghosts" },
+    { type: "bool", key: "ghostSound", label: "Ghost Sounds", default: true, desc: "the sounds come from ~/ghosts on the PC. summon ghosts from the PC Bots tab" },
+    { type: "int", key: "namoN", label: "Namo Count", min: 1, max: 15, default: 12, desc: "how many Namos one tap summons. each takes a player slot" },
+
     { type: "label", label: "Lobby Replay (PC)" },
     { type: "bool", key: "recOn", label: "Record Lobby", default: false, desc: "the PC records every player's movement in your room (not the bots). Save Recording keeps it as a file on the PC" },
     { type: "int", key: "recLen", label: "Record Length (s)", min: 10, max: 600, default: 120 },
@@ -72,23 +71,19 @@ var p = props([
     { type: "select", key: "rpPlace", label: "Replay Place", options: ["Where It Happened", "Around Me"], default: "Where It Happened" },
     { type: "bool", key: "rpNames", label: "Bots Take Their Names", default: true },
     { type: "bool", key: "rpLoop", label: "Loop Replay", default: false },
-    { type: "button", label: "Replay With Bots", onClick: function () { run(function () { replay(""); }); }, desc: "the newest recording: each bot replays one recorded player (busiest first)" },
-    { type: "button", label: "Stop Replay", onClick: function () { run(function () { send({ t: "rec", do: "playstop" }); }); } },
-    { type: "button", label: "Save Recording", onClick: function () { run(function () { send({ t: "rec", do: "save" }); }); } },
 
     { type: "label", label: "Bot Soundboard (PC)" },
     { type: "int", key: "sayBot", label: "Talking Bot (0 = first)", min: 0, max: 60, default: 0 },
     { type: "float", key: "sayVol", label: "Volume", min: 0.1, max: 3, default: 1, decimals: 1 },
     { type: "bool", key: "sayLoop", label: "Loop Sound", default: false },
-    { type: "button", label: "Stop Sounds", onClick: function () { run(function () { send({ t: "saystop" }); }); } },
-    { type: "button", label: "Refresh Sound List", onClick: function () { run(function () { send({ t: "sounds" }); }); }, desc: "put audio files in ~/Mods/pcbots/sounds on the PC" },
+    { type: "int", key: "musicBot", label: "Music Bot (0 = first)", min: 0, max: 60, default: 0 },
+    { type: "float", key: "musicVol", label: "Music Volume", min: 0.1, max: 3, default: 1, decimals: 1 },
 
     { type: "label", label: "Player Tracker (PC)" },
     { type: "bool", key: "trackOn", label: "Player Tracker", default: false, desc: "a PC scout client asks Photon's FindFriends where these user ids are (private rooms too)" },
     { type: "text", key: "trackIds", label: "User IDs (comma separated)", default: "" },
     { type: "int", key: "trackSec", label: "Check Every (s)", min: 5, max: 120, default: 20 },
     { type: "bool", key: "trackAuto", label: "Auto Join Them", default: false },
-    { type: "button", label: "Check Now", onClick: function () { trk.sent = ""; trk.now = true; } },
 ]);
 
 // ------------------------------------------------------------------------------------------
@@ -182,13 +177,48 @@ function headT() {
     for (var i = 0; i < cands.length && !HEAD.t; i++) HEAD.t = liveTr(opt(cands[i], null));
     return HEAD.t;
 }
+// height of the walkable ground under a point (null = none)
+var GND = {};
+function groundY(at) {
+    if (!GND.m) {
+        GND.m = img("UnityEngine.PhysicsModule").class("UnityEngine.Physics").method("RaycastAll", 4);
+        GND.mask = opt(function () { return Number(staticInstance(tryClass(["GorillaLocomotion.Player", "GorillaLocomotion.GTPlayer"])).field("locomotionEnabledLayers").value.field("m_Mask").value); }, 0) || 513;   // 513 = the stock game's layers
+    }
+    var hits = GND.m.invoke([at[0], at[1] + 1, at[2]], [0, -1, 0], 40.0, GND.mask), best = Infinity;
+    for (var i = 0; hits && i < hits.length; i++) {
+        var h = hits.get(i), d = Number(h.method("get_distance").invoke());
+        if (d < best && !opt(function () { return !!h.method("get_collider").invoke().method("get_isTrigger").invoke(); }, false)) best = d;
+    }
+    return best === Infinity ? null : at[1] + 1 - best;
+}
+// can a ghost walk straight from a to b (points at body height): nothing solid in the way at knee to chest height, and
+// ground all along without a big drop. for the PC's ghost pathfinding
+function walkable(a, b) {
+    var dx = b[0] - a[0], dz = b[2] - a[2], len = Math.sqrt(dx * dx + dz * dz);
+    if (len < 0.05) return true;
+    groundY(a);   // sets up GND
+    for (var up = -0.2; up <= 0.6; up += 0.4) {
+        var o = [a[0], a[1] + up, a[2]], dir = [dx / len, (b[1] - a[1]) / len, dz / len];
+        var hits = GND.m.invoke(o, dir, len, GND.mask);
+        for (var i = 0; hits && i < hits.length; i++) {
+            var h = hits.get(i);
+            if (!opt(function () { return !!h.method("get_collider").invoke().method("get_isTrigger").invoke(); }, false)) return false;
+        }
+    }
+    for (var k = 1; k * 0.75 < len; k++) {
+        var f = k * 0.75 / len, at = [a[0] + dx * f, a[1] + (b[1] - a[1]) * f, a[2] + dz * f], y = groundY(at);
+        if (y === null || at[1] - y > 1.5) return false;
+    }
+    return true;
+}
 function markIntent() { globalThis.__gtcIntentUntil = Date.now() + 10000; }
 function roomName() { var r = room(); return r ? str(r.method("get_Name").invoke()) : ""; }
 
 // ------------------------------------------------------------------------------------------
 // link to the PC (Frida sockets: reads happen on the JS thread, everything il2cpp waits for onFrame)
 // ------------------------------------------------------------------------------------------
-var L = { conn: null, state: "off", busy: false, retryAt: 0, inbox: [], buf: "", status: null, sounds: [], replays: [], logs: [], hello: false, err: "" };
+var L = { conn: null, state: "off", busy: false, retryAt: 0, inbox: [], buf: "", status: null, sounds: [], replays: [], ghosts: [], logs: [], hello: false, err: "" };
+var MUSIC = { on: false };   // looped song on the music bot (Bot Music section)
 function utf8Enc(s) {
     var out = [];
     for (var i = 0; i < s.length; i++) {
@@ -216,8 +246,8 @@ function utf8Dec(bytes) {
 function linkConnect() {
     if (L.busy || L.conn) return;
     L.busy = true; L.state = "connecting";
-    Socket.connect({ family: "ipv4", host: String(p.pcHost || "127.0.0.1").trim(), port: p.pcPort }).then(function (c) {
-        L.conn = c; L.busy = false; L.state = "connected"; L.buf = ""; L_partial = []; L.hello = false; L.cfgKey = ""; L.setKey = ""; trk.sent = "";
+    Socket.connect({ family: "ipv4", host: String(p.pcHost || "127.0.0.1").trim(), port: p.pcPort2 }).then(function (c) {
+        L.conn = c; L.busy = false; L.state = "connected"; L.buf = ""; L_partial = []; L.hello = false; L.cfgKey = ""; L.setKey = ""; SPOT.sent = {}; trk.sent = "";
         c.setNoDelay(true).catch(function () {});
         linkWrite({ t: "hello", v: "gtag_pcbots 1.0" });
         readLoop(c);
@@ -229,15 +259,29 @@ function readLoop(c) {
         if (!ab || ab.byteLength === 0) { linkDrop("PC closed the link"); return; }
         L.buf += utf8Dec(new Uint8Array(ab));
         var nl;
-        while ((nl = L.buf.indexOf("\n")) >= 0) { var line = L.buf.slice(0, nl); L.buf = L.buf.slice(nl + 1); if (line) { try { L.inbox.push(JSON.parse(line)); } catch (e) {} } }
+        while ((nl = L.buf.indexOf("\n")) >= 0) { var line = L.buf.slice(0, nl); L.buf = L.buf.slice(nl + 1); if (line) { try { var pm = JSON.parse(line); if (pm && pm.t === "replaced") L.replaced = true; else L.inbox.push(pm); } catch (e) {} } }
         if (L.inbox.length > 500) L.inbox.splice(0, L.inbox.length - 500);
         readLoop(c);
     }).catch(function (e) { if (L.conn === c) linkDrop("read failed: " + e); });
 }
-function linkDrop(why) { var c = L.conn; L.conn = null; L.state = why; L.retryAt = Date.now() + 3000; L.status = null; if (c) c.close().catch(function () {}); }
+// the PC keeps one headset link: a newer connection (a second menu injected into the same game) takes it over and
+// tells this one "replaced". stop retrying then, or the two keep kicking each other off every 3 s. toggle Connect To PC to retry.
+function linkDrop(why) { var c = L.conn; L.conn = null; L.state = L.replaced ? "taken over by another menu in this game (injected twice? restart the game)" : why; L.retryAt = L.replaced ? Infinity : Date.now() + 3000; L.status = null; if (c) c.close().catch(function () {}); }
+// Frida output streams allow one write in flight ("stream has outstanding operation"), and a frame can send several
+// messages (hello, cfg, set, pose), so queue them per connection and write one batch at a time
+var W = { c: null, q: [], busy: false };
+function linkFlush(c) {
+    if (W.c !== c || W.busy || !W.q.length) return;
+    var bytes = utf8Enc(W.q.join("")); W.q = []; W.busy = true;
+    c.output.writeAll(bytes).then(function () { if (W.c !== c) return; W.busy = false; linkFlush(c); })
+        .catch(function (e) { if (W.c === c) W.busy = false; if (L.conn === c) linkDrop("write failed: " + e); });
+}
 function linkWrite(o) {
     var c = L.conn; if (!c) return false;
-    c.output.writeAll(utf8Enc(JSON.stringify(o) + "\n")).catch(function (e) { if (L.conn === c) linkDrop("write failed: " + e); });
+    if (W.c !== c) { W.c = c; W.q = []; W.busy = false; }
+    if (W.q.length > 200) W.q.splice(0, W.q.length - 200);
+    W.q.push(JSON.stringify(o) + "\n");
+    linkFlush(c);
     return true;
 }
 function send(o) { if (!linkWrite(o)) throw new Error("not connected to the PC: start ~/Mods/pcbots/run.sh (" + L.state + ")"); }
@@ -344,7 +388,7 @@ function buildCfg() {
         voiceAppId: vi.appId, voiceAppVersion: vi.appVersion, voiceSuffix: vi.suffix, voiceView: vi.view, voicePrefab: vi.prefab, voiceTransport: vi.transport || "",
     };
 }
-function sendSet() { send({ t: "set", mode: p.botMode, radius: p.botRadius, spin: p.botSpin, face: p.botFace, delay: p.botDelay, nameStyle: p.botNameStyle, botName: p.botName }); }
+function sendSet() { send({ t: "set", mode: p.botMode, radius: p.botRadius, spin: p.botSpin, face: p.botFace, delay: p.botDelay, nameStyle: p.botNameStyle, botName: p.botName, master: !!p.botMaster }); }
 
 // ------------------------------------------------------------------------------------------
 // room limit + GorillaNot (stock GT anti-cheat in every copy: leaves rooms with more than roomSize players)
@@ -492,7 +536,7 @@ function colorStep(now) {
     COL.jobs = COL.jobs.filter(function (j) { if (now < j.at) return true; safe("colour rpc", function () { send({ t: "rpc", bot: j.bot, name: "InitializeNoobMaterial", args: j.args, cache: true }); }); return false; });
     if (!p.rainbow || !L.status || now - (COL.rbAt || 0) < 700) return;
     COL.rbAt = now;
-    var stump = capsuleCenter(), bots = L.status.bots.filter(function (b) { return b.stage === "room"; });
+    var stump = capsuleCenter(), bots = L.status.bots.filter(function (b) { return b.stage === "room" && !b.ghost; });
     bots.forEach(function (b, s) {
         if (stump) send({ t: "pin", bot: b.i, pos: [stump[0] + Math.cos(s / bots.length * 6.283) * 0.15, stump[1], stump[2] + Math.sin(s / bots.length * 6.283) * 0.15], ms: 1500 });
         var a = colorArgs(hsv(((now / 1000) * 0.15 + s / Math.max(1, bots.length)) % 1)); if (a) send({ t: "rpc", bot: b.i, name: "InitializeNoobMaterial", args: a, cache: true });
@@ -537,16 +581,286 @@ function myProps() {
     }
     return { t: "h", v: out };
 }
-var LOOK = { done: {} };
+// where the ghosts live, by the map's own object names. an area that isn't loaded is found once you go there
+var SPOT = { names: { bridge: "bridge", mirror: "mirrors2 (1)", mines: "Reflection Probe Cave Mines" }, at: {}, sent: {}, t: 0 };
+var LIVES = { PBBV: "the forest bridge", DAISY09: "the top of the stump", J3VU: "the stump", BANSHEE: "the forest treehouse", TIPTOE: "the forest", RUN: "the forest", ENDISHERE: "the city mirror", STATUE: "the mines" };
+function spotStep(now) {
+    if (now - SPOT.t < 5000) return;
+    SPOT.t = now;
+    var out = {}, any = false;
+    Object.keys(SPOT.names).forEach(function (k) {
+        if (!SPOT.at[k]) { var go = C.GO.method("Find", 1).invoke(Il2Cpp.string(SPOT.names[k])); if (alive(go)) SPOT.at[k] = pos3(go); }
+        if (SPOT.at[k] && !SPOT.sent[k]) { SPOT.sent[k] = true; out[k] = SPOT.at[k]; any = true; }
+    });
+    if (any) send({ t: "spots", at: out });
+}
+// where each player's report button is on the gazebo board, for the ghosts that pretend to report people
+function boardStep(now) {
+    var b = SPOT.at.bridge;
+    if (!b || !L.status || now - (SPOT.bt || 0) < 3000 || !L.status.bots.some(function (x) { return x.ghost === "PBBV" || x.ghost === "DAISY09"; })) return;
+    SPOT.bt = now;
+    var K = tryClass(["GorillaPlayerScoreboardLine"]); if (!K) return;
+    var all = C.UObj.method("FindObjectsOfType", 1).invoke(K.type.object), rows = [];
+    for (var i = 0; all && i < all.length; i++) safe("board line", function () {
+        var l = new Il2Cpp.Object(all.get(i).handle), at = pos3(l.field("reportButton").value);
+        if (len3([at[0] - b[0] + 11.5, at[1] - b[1] + 10.7, at[2] - b[2] - 1.4]) < 3) rows.push([opt(function () { return Number(l.field("playerActorNumber").value); }, -1)].concat(at));
+    });
+    rows.sort(function (x, y) { return y[2] - x[2]; });
+    if (rows.length) send({ t: "board", rows: rows });
+}
+// a hat's item id from its shop name ("" = not in this copy)
+var HATS = {};
+function hatId(name) {
+    if (HATS[name] !== undefined) return HATS[name];
+    var c = staticInstance(tryClass(["GorillaNetworking.CosmeticsController", "CosmeticsController"])), all = c && fieldOf(c, ["allCosmetics"]), n = alive(all) ? all.method("get_Count").invoke() : 0, id = "";
+    if (!n) return "";   // catalog not loaded yet
+    for (var i = 0; i < n && !id; i++) {
+        var it = all.method("get_Item").invoke(i), item = str(it.field("itemName").value);
+        if ([item, str(it.field("displayName").value), opt(function () { return str(it.field("overrideDisplayName").value); }, "")].indexOf(name) >= 0) id = item;
+    }
+    log(id ? name + " is item " + id : "no " + name + " in this copy");
+    return (HATS[name] = id);
+}
+// the bot's account doesn't own the hat, so your game would hide it: allow it on the bot's rig (on your headset)
+function hatStep(now) {
+    if (!L.status || now - (HATS_AT.t || 0) < 2000) return;
+    HATS_AT.t = now;
+    var want = {}, any = false;
+    L.status.bots.forEach(function (b) { if (b.hat && b.stage === "room") { var id = hatId(b.hat); if (id) { want[b.actor] = id; any = true; } } });
+    if (!any) return;
+    var rigs = C.UObj.method("FindObjectsOfType", 1).invoke(C.VRRig.type.object);
+    for (var i = 0; rigs && i < rigs.length; i++) {
+        var r = new Il2Cpp.Object(rigs.get(i).handle), pv = opt(function () { return goComp(r.method("get_gameObject").invoke(), C.PView); }, null);
+        var id = pv && want[opt(function () { return Number(pv.method("get_OwnerActorNr").invoke()); }, -1)]; if (!id) continue;
+        var have = str(r.field("concatStringOfCosmeticsAllowed").value);
+        if (have.indexOf(id) < 0) { r.field("concatStringOfCosmeticsAllowed").value = Il2Cpp.string(have + id); r.method("SetCosmeticsActive").invoke(); }
+    }
+}
+var HATS_AT = {};
+// pick on a player: the normal bots go round them (selected formation, in their face, or a cage), point and jab at them,
+// can copy their name and blast a sound at them. their position goes to the PC at 10 Hz; the PC stops 2 s after it stops
+var TGT = { actor: -1, name: "", rig: null, pv: null, findAt: 0, at: 0, doI: { v: 0 }, armI: { v: 0 }, copy: { v: false }, snd: { v: 0 } };
+var TGT_DO = ["Formation", "In Their Face", "Cage", "Rain", "Charge", "Inside Them", "Stack On Head", "Tornado", "Conga Behind Them"], TGT_ARMS = ["Point And Jab", "Slap", "Throw", "None"];
+function rigOfActor(a) {
+    var rigs = C.UObj.method("FindObjectsOfType", 1).invoke(C.VRRig.type.object);
+    for (var i = 0; rigs && i < rigs.length; i++) {
+        var r = new Il2Cpp.Object(rigs.get(i).handle), pv = opt(function () { return goComp(r.method("get_gameObject").invoke(), C.PView); }, null);
+        if (pv && opt(function () { return Number(pv.method("get_OwnerActorNr").invoke()); }, -1) === a) return { r: r, pv: pv };
+    }
+    return null;
+}
+function targetStep(now) {
+    if (TGT.actor < 0 || now - TGT.at < 100 || !inRoom()) return;
+    TGT.at = now;
+    // rigs are pooled: a rig whose owner changed isn't them any more
+    if (alive(TGT.rig) && opt(function () { return Number(TGT.pv.method("get_OwnerActorNr").invoke()); }, -1) !== TGT.actor) TGT.rig = null;
+    if (!alive(TGT.rig)) {
+        if (now - TGT.findAt < 1000) return;
+        TGT.findAt = now;
+        var arr = opt(function () { return pn("get_PlayerListOthers"); }, null), here = false;
+        for (var i = 0; arr && i < arr.length; i++) if (actorOf(arr.get(i)) === TGT.actor) here = true;
+        if (!here) { notify(TGT.name + " left", 3, "info", "PC Bots"); targetStop(); return; }
+        var f0 = rigOfActor(TGT.actor); if (!f0) return; TGT.rig = f0.r; TGT.pv = f0.pv;
+    }
+    var f = X(tr(TGT.rig).method("get_forward").invoke());
+    linkWrite({ t: "target", p: pos3(TGT.rig), f: [f[0], f[2]], name: TGT.name, do: TGT_DO[TGT.doI.v], arms: TGT_ARMS[TGT.armI.v], copy: TGT.copy.v });
+    attackStep(now);
+}
+function targetPick(a, nm) {
+    if (!botsInRoom()) throw new Error("spawn some normal bots first");
+    TGT.actor = a; TGT.name = nm; TGT.rig = null; TGT.findAt = 0;
+    notify("bots are picking on " + nm, 3, "info", "PC Bots");
+}
+// clone army: the bots wear their cosmetics and colour (with Copy Their Name on, they look just like them)
+function targetClone() {
+    if (!alive(TGT.rig)) throw new Error("pick a player first");
+    var items = TGT.rig.field("cosmeticSet").value.field("items").value, names = [];
+    for (var i = 0; i < items.length; i++) names.push(str(items.get(i).field("itemName").value) || "null");
+    botsFit(names);
+    var c = opt(function () { return C4(TGT.rig.field("materialsToChangeTo").value.get(0).method("get_color").invoke()); }, null);
+    if (c) botsColor(c, -1);
+    TGT.copy.v = true;
+    notify("bots are cloning " + TGT.name, 3, "info", "PC Bots");
+}
+function targetStop() { TGT.actor = -1; TGT.rig = null; linkWrite({ t: "untarget" }); }
+// the sound from up to 8 bots at once (more voices = lag for everyone in the room)
+function targetBlast(f) {
+    var n = 0; (L.status ? L.status.bots : []).forEach(function (b) { if (b.stage === "room" && !b.ghost && n < 8) { n++; send({ t: "say", bot: b.i, file: f, vol: p.sayVol, loop: true }); } });
+    if (!n) throw new Error("no normal bots in the room");
+}
+// attacks while picking on someone: the bots send the game's own RPCs from their own clients, up to 8 bots per round
+// so the room doesn't flood. the master only takes a tag from a bot that is it / infected and close to them (In Their
+// Face / Cage); others only show a shot that starts near the shooter's rig. slow / vibrate / tag sounds go to them only
+var ATTACKS = [
+    ["tag", "Tag"], ["sling", "Slingshot"], ["shotgun", "Shotgun (5 spread)"], ["rainbow", "Rainbow Shots"], ["above", "Shots From Above"],
+    ["slow", "Slow Them"], ["vibrate", "Vibrate Them"], ["tagsnd", "Tag Sounds On Them"], ["taps", "Hand Tap Spam"],
+    ["brawl", "Paintbrawl Hits"], ["splat", "Splat Effects"], ["drum", "Drum Spam"], ["notes", "Instrument Spam"], ["flash", "Flash Colours"]
+];
+TGT.atk = {}; ATTACKS.forEach(function (x) { TGT.atk[x[0]] = { v: false }; }); TGT.atkMs = { v: 300 };
+var ATK = { at: 0, findAt: 0, m: null, vid: 0, rr: 0, n: 0, list: null, trail: 0 };
+function atkMgr(now) {
+    if (ATK.m && alive(ATK.m) && now - ATK.findAt < 5000) return ATK.m;
+    ATK.findAt = now; ATK.m = null; ATK.vid = 0;
+    var m = staticInstance(tryClass(["GorillaGameManager"]));
+    if (!alive(m)) { var gm = tryClass(["GorillaGameModes.GameMode"]); m = gm && opt(function () { return gm.method("get_ActiveGameMode").invoke(); }, null); }
+    if (!alive(m)) return null;
+    var v = fieldOf(m, ["photonView"]) || opt(function () { return goComp(m.method("get_gameObject").invoke(), C.PView); }, null);
+    ATK.vid = v ? opt(function () { return Number(v.method("get_ViewID").invoke()); }, 0) : 0;
+    ATK.m = ATK.vid ? m : null;
+    return ATK.m;
+}
+// the RPC's own parameters minus PhotonMessageInfo, filled as typed JSON for the PC
+function atkArgs(klass, name, fill) {
+    var mm = findM(klass, name); if (!mm) return null;
+    var out = [];
+    mm.parameters.forEach(function (ps) { if (!/PhotonMessageInfo|RpcInfo/.test(ps.type.name)) out.push(fill(ps.type.name, out.length)); });
+    return out;
+}
+// the projectiles in the game's ObjectPools (and a trail): the pool hash is what LaunchSlingshotProjectile sends
+function atkProjs() {
+    if (ATK.list) return ATK.list;
+    ATK.list = [];
+    var OP = tryClass(["ObjectPools"]), inst = staticInstance(OP), dict = null;
+    if (!inst) return ATK.list;
+    OP.fields.forEach(function (fd) { if (!dict && !fd.isStatic && fd.type.name.indexOf("Dictionary") >= 0 && fd.type.name.indexOf("SinglePool") >= 0) dict = inst.field(fd.name).value; });
+    var ents = alive(dict) ? fieldOf(dict, ["_entries", "entries"]) : null;
+    for (var i = 0; ents && i < ents.length; i++) {
+        var e = ents.get(i); if (Number(e.field("hashCode").value) < 0) continue;
+        var go = opt(function () { return e.field("value").value.field("objectToPool").value; }, null); if (!alive(go)) continue;
+        var nm = str(go.method("get_name").invoke()), h = Number(e.field("key").value);
+        if (/trail/i.test(nm)) { if (!ATK.trail) ATK.trail = h; }
+        else if (/projectile|ball|rock|egg|pie/i.test(nm) && !/impact|fx|pop/i.test(nm)) ATK.list.push(h);
+    }
+    log("bot slingshot: " + ATK.list.length + " projectiles in the pool");
+    return ATK.list;
+}
+function atkTag(m, b) {
+    var k = findM(m.class, "ReportTagRPC") ? "ReportTagRPC" : findM(m.class, "ReportTag", 2) ? "ReportTag" : null;
+    if (!k) throw new Error("no tag report RPC in this copy");
+    // ReportTagRPC(tagged) / ReportTag(tagged, tagger)
+    send({ t: "rpc", bot: b.i, name: k, viewId: ATK.vid, args: atkArgs(m.class, k, function (t, n) { return { t: "p", v: n === 0 ? TGT.actor : b.actor }; }) });
+}
+function sub(a, c) { return [a[0] - c[0], a[1] - c[1], a[2] - c[2]]; }
+function norm(d) { var l = Math.sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) || 1; return d.map(function (x) { return x / l; }); }
+// one shot from `from` along unit `dir`
+function atkShot(m, b, from, dir, rainbow) {
+    var l = atkProjs(); if (!l.length) throw new Error("no projectile pool in this copy");
+    var hash = rainbow ? l[Math.floor(Math.random() * l.length)] : l[0], vel = dir.map(function (x) { return x * 25; });
+    from = from.map(function (x, i) { return x + dir[i] * 0.3; });
+    send({ t: "rpc", bot: b.i, name: "LaunchSlingshotProjectile", viewId: ATK.vid, args: atkArgs(m.class, "LaunchSlingshotProjectile", function (t, n) {
+        if (n === 0) return { t: "v3", v: from };
+        if (n === 1) return { t: "v3", v: vel };
+        if (n === 2) return { t: "i", v: hash };
+        if (n === 3) return { t: "i", v: ATK.trail };
+        if (t.indexOf("Boolean") >= 0) return { t: "b", v: false };
+        if (t.indexOf("Single") >= 0) return { t: "f", v: 1 };
+        return { t: "i", v: ++ATK.n };
+    }) });
+}
+function atkShoot(m, b, at, a) {
+    if (!findM(m.class, "LaunchSlingshotProjectile")) throw new Error("this copy has no LaunchSlingshotProjectile RPC");
+    var r = rigOfActor(b.actor); if (!r) return;
+    var from = pos3(r.r); from[1] += 0.5;
+    var head = [at[0], at[1] + 0.3, at[2]], dir = norm(sub(head, from)), rb = a.rainbow.v;
+    if (a.sling.v || (rb && !a.shotgun.v)) atkShot(m, b, from, dir, rb);
+    if (a.shotgun.v) for (var k = 0; k < 5; k++) atkShot(m, b, from, norm(dir.map(function (x) { return x + (Math.random() - 0.5) * 0.35; })), rb);
+    // straight down onto their head from 0.6 m above the bot (the bot is the shooter, so start near its rig)
+    if (a.above.v) atkShot(m, b, [from[0], from[1] + 0.6, from[2]], norm(sub(head, [from[0], from[1] + 0.6, from[2]])), rb);
+}
+// status effects: on their rig (newer old builds) or the game manager, sent to them only
+function atkStatus(m, b, names) {
+    var fill = function (t) { return t.indexOf("Single") >= 0 ? { t: "f", v: 2 } : t.indexOf("Int32") >= 0 ? { t: "i", v: 0 } : { t: "b", v: true }; };
+    for (var i = 0; i < names.length; i++) {
+        if (C.VRRig && findM(C.VRRig, names[i]) && TGT.pv) { send({ t: "rpc", bot: b.i, name: names[i], viewId: Number(TGT.pv.method("get_ViewID").invoke()), to: TGT.actor, args: atkArgs(C.VRRig, names[i], fill) }); return; }
+        if (findM(m.class, names[i])) { send({ t: "rpc", bot: b.i, name: names[i], viewId: ATK.vid, to: TGT.actor, args: atkArgs(m.class, names[i], fill) }); return; }
+    }
+    throw new Error(names[0] + " RPC isn't in this copy");
+}
+function atkTagSound(b) {
+    if (!C.VRRig || !findM(C.VRRig, "PlayTagSound") || !TGT.pv) throw new Error("no PlayTagSound RPC in this copy");
+    send({ t: "rpc", bot: b.i, name: "PlayTagSound", viewId: Number(TGT.pv.method("get_ViewID").invoke()), to: TGT.actor,
+        args: atkArgs(C.VRRig, "PlayTagSound", function (t, n) { return n === 0 ? { t: "i", v: Math.floor(Math.random() * 3) } : { t: "f", v: 1 }; }) });
+}
+// an RPC on the bot's own rig: everyone sees / hears it where the bot is (in their face)
+function atkOwn(b, name, fill) {
+    if (!C.VRRig || !findM(C.VRRig, name)) throw new Error("no " + name + " RPC in this copy");
+    send({ t: "rpc", bot: b.i, name: name, args: atkArgs(C.VRRig, name, fill) });
+}
+function rnd(n) { return Math.floor(Math.random() * n); }
+// PlayHandTap(soundIndex, isLeftHand, volume)
+function atkTaps(b) { atkOwn(b, "PlayHandTap", function (t, n) { return n === 0 ? { t: "i", v: rnd(10) } : t.indexOf("Boolean") >= 0 ? { t: "b", v: Math.random() < 0.5 } : { t: "f", v: 999 }; }); }
+// PlayDrum(drumIndex, volume)
+function atkDrum(b) { atkOwn(b, "PlayDrum", function (t, n) { return n === 0 ? { t: "i", v: rnd(6) } : { t: "f", v: 999 }; }); }
+// PlaySelfOnlyInstrument(selfOnlyIndex, noteIndex, volume)
+function atkNotes(b) { atkOwn(b, "PlaySelfOnlyInstrument", function (t, n) { return n === 0 ? { t: "i", v: rnd(3) } : n === 1 ? { t: "i", v: rnd(12) } : { t: "f", v: 999 }; }); }
+// InitializeNoobMaterial(r, g, b, leftHanded): not cached, so late joiners don't replay it
+function atkFlash(b) { atkOwn(b, "InitializeNoobMaterial", function (t) { return t.indexOf("Boolean") >= 0 ? { t: "b", v: false } : { t: "f", v: Math.random() }; }); }
+// paintbrawl: ReportSlingshotHit(tagged, hitLocation, projectileCount) to the master, who takes a balloon off them
+function atkBrawl(m, b, at) {
+    if (!findM(m.class, "ReportSlingshotHit")) throw new Error("no ReportSlingshotHit (not a paintbrawl room?)");
+    var c = ++ATK.n;
+    send({ t: "rpc", bot: b.i, name: "ReportSlingshotHit", viewId: ATK.vid, args: atkArgs(m.class, "ReportSlingshotHit", function (t, n) { return n === 0 ? { t: "p", v: TGT.actor } : n === 1 ? { t: "v3", v: [at[0], at[1] + 0.3, at[2]] } : { t: "i", v: c }; }) });
+}
+// SpawnSlingshotPlayerImpactEffect(hitLocation, r, g, b, a, projectileCount): a coloured splat on them for everyone
+function atkSplat(m, b, at) {
+    if (!findM(m.class, "SpawnSlingshotPlayerImpactEffect")) throw new Error("no SpawnSlingshotPlayerImpactEffect RPC in this copy");
+    var c = ++ATK.n, hit = [at[0] + (Math.random() - 0.5) * 0.4, at[1] + Math.random() * 0.5, at[2] + (Math.random() - 0.5) * 0.4];
+    send({ t: "rpc", bot: b.i, name: "SpawnSlingshotPlayerImpactEffect", viewId: ATK.vid, args: atkArgs(m.class, "SpawnSlingshotPlayerImpactEffect", function (t, n) {
+        if (n === 0) return { t: "v3", v: hit };
+        if (t.indexOf("Single") >= 0) return { t: "f", v: n === 4 ? 1 : Math.random() };
+        return { t: "i", v: c };
+    }) });
+}
+function attackStep(now) {
+    var a = TGT.atk;
+    if (!ATTACKS.some(function (x) { return a[x[0]].v; }) || !alive(TGT.rig) || now - ATK.at < TGT.atkMs.v) return;
+    ATK.at = now;
+    var m = atkMgr(now); if (!m) return;
+    var at = pos3(TGT.rig), list = (L.status ? L.status.bots : []).filter(function (b) { return b.stage === "room" && !b.ghost && b.actor > 0; });
+    var shoot = a.sling.v || a.shotgun.v || a.rainbow.v || a.above.v;
+    for (var k = 0; k < Math.min(8, list.length); k++) {
+        var b = list[(ATK.rr + k) % list.length];
+        if (a.tag.v) safe("bot tag", function () { atkTag(m, b); });
+        if (shoot) safe("bot slingshot", function () { atkShoot(m, b, at, a); });
+        if (a.taps.v) safe("bot hand taps", function () { atkTaps(b); });
+        if (a.brawl.v) safe("bot paintbrawl hit", function () { atkBrawl(m, b, at); });
+        if (a.splat.v) safe("bot splat", function () { atkSplat(m, b, at); });
+        if (a.drum.v) safe("bot drums", function () { atkDrum(b); });
+        if (a.notes.v) safe("bot instrument", function () { atkNotes(b); });
+        if (a.flash.v) safe("bot flash", function () { atkFlash(b); });
+        // one bot is enough for what only they get
+        if (k > 0) continue;
+        if (a.slow.v) safe("bot slow", function () { atkStatus(m, b, ["SetSlowedTime"]); });
+        if (a.vibrate.v) safe("bot vibrate", function () { atkStatus(m, b, ["SetTaggedTime", "SetJoinTaggedTime"]); });
+        if (a.tagsnd.v) safe("bot tag sound", function () { atkTagSound(b); });
+    }
+    ATK.rr += 8;
+}
+function ghost(name) {
+    if (!inRoom()) throw new Error("join a room first");
+    send(buildCfg()); L.cfgKey = cfgKey();
+    send({ t: "ghost", name: name, n: p.namoN, sound: !!p.ghostSound });
+    notify("summoning " + name + (LIVES[name] && SPOT.at.bridge ? ": look in " + LIVES[name] : ""), 5, "info", "Ghosts");
+}
+// a ghost's own colour and no cosmetics, instead of your look
+function ghostLook(b) {
+    safe("ghost fit", function () { if (findM(C.VRRig, "UpdateCosmetics")) send({ t: "rpc", bot: b.i, name: "UpdateCosmetics", args: [{ t: "sa", v: myFit().map(function (x, i) { return (i === 0 && b.hat && hatId(b.hat)) || "null"; }) }], cache: true }); });
+    safe("ghost colour", function () { botsColor(b.rgb, b.i); });
+}
+var LOOK = { done: {}, rgb: {} };
 function lookStep(now) {
-    if (!p.lookOnJoin || !L.status) return;
+    if (!L.status) return;
     L.status.bots.forEach(function (b) {
         if (b.stage !== "room") { delete LOOK.done[b.i]; return; }
+        if (!b.ghost && !p.lookOnJoin) return;
         var k = b.i + ":" + b.actor;
+        // a ghost that changes colour (Daisy09) does it while it has vanished
+        if (b.ghost && LOOK.done[b.i] === k && LOOK.rgb[b.i] !== String(b.rgb)) { LOOK.rgb[b.i] = String(b.rgb); safe("ghost colour", function () { botsColor(b.rgb, b.i); }); }
         if (LOOK.done[b.i] === k) return;
         if (!LOOK.done["at" + k]) { LOOK.done["at" + k] = now + 2500; return; }
         if (now < LOOK.done["at" + k]) return;
         LOOK.done[b.i] = k;
+        if (b.ghost) { LOOK.rgb[b.i] = String(b.rgb); ghostLook(b); return; }
         safe("look props", function () { send({ t: "props", bot: b.i, props: myProps() }); });
         safe("look fit", function () { var f = myFit(); if (C.VRRig && findM(C.VRRig, "UpdateCosmetics")) send({ t: "rpc", bot: b.i, name: "UpdateCosmetics", args: [{ t: "sa", v: f }], cache: true }); });
         safe("look colour", function () { botsColor(myColor(), b.i); });
@@ -593,8 +907,16 @@ function joinCode(code) {
 // ------------------------------------------------------------------------------------------
 function handle(m) {
     switch (m.t) {
-        case "hello": L.hello = true; L.sounds = m.sounds || []; L.replays = m.replays || []; log("PC: " + m.v); notify("connected to the PC (" + m.v + ")", 3, "success", "PC Bots"); break;
+        case "hello": L.hello = true; L.sounds = m.sounds || []; L.replays = m.replays || []; log("PC: " + m.v); notify("connected to the PC (" + m.v + ")", 3, "success", "PC Bots"); L.ghosts = m.ghosts || []; break;
         case "status": L.status = m; break;
+        case "ground": safe("ground", function () {
+            var r = []; m.q.forEach(function (q) { var y = groundY([q[1], q[2], q[3]]); if (y !== null) r.push([q[0], q[1], y, q[3]]); });
+            if (r.length) linkWrite({ t: "ground", r: r });
+        }); break;
+        case "sight": safe("sight", function () {
+            var r = m.q.map(function (q) { return [q[0], walkable([q[1], q[2], q[3]], [q[4], q[5], q[6]]) ? 1 : 0]; });
+            if (r.length) linkWrite({ t: "sight", r: r });
+        }); break;
         case "log": log("PC: " + m.m); L.logs.push(m.m); if (L.logs.length > 6) L.logs.shift(); break;
         case "notify": notify(String(m.m).slice(0, 140), 4, m.kind === "error" ? "error" : m.kind === "success" ? "success" : m.kind === "warning" ? "warning" : "info", "PC Bots"); break;
         case "sounds": L.sounds = m.list || []; break;
@@ -619,7 +941,7 @@ function cfgKey() { return [roomName(), opt(function () { return actorOf(localP(
 onFrame(function () {
     if (!init()) return;
     var now = Date.now();
-    if (!p.pcOn) { if (L.conn) linkDrop("off"); L.state = "off"; return; }
+    if (!p.pcOn) { if (L.conn) linkDrop("off"); L.state = "off"; L.replaced = false; L.retryAt = 0; return; }
     if (!L.conn) { if (now >= L.retryAt) linkConnect(); return; }
     while (L.inbox.length) { var m = L.inbox.shift(); try { handle(m); } catch (e) { log("PC message failed: " + e); } }
     if (!L.hello) return;
@@ -628,10 +950,13 @@ onFrame(function () {
         ME.cfgAt = now;
         var k = cfgKey();
         if (k !== L.cfgKey && inRoom()) safe("cfg", function () { send(buildCfg()); L.cfgKey = k; });
-        var sk = JSON.stringify([p.botMode, p.botRadius, p.botSpin, p.botFace, p.botDelay, p.botNameStyle, p.botName]);
+        var sk = JSON.stringify([p.botMode, p.botRadius, p.botSpin, p.botFace, p.botDelay, p.botNameStyle, p.botName, p.botMaster]);
         if (sk !== L.setKey) safe("set", function () { sendSet(); L.setKey = sk; });
         safe("tracker", trkStep);
         safe("record", recStep);
+        safe("spots", function () { spotStep(now); });
+        safe("hats", function () { hatStep(now); });
+        safe("board", function () { boardStep(now); });
 
     }
     if (now - (GN.at || 0) >= 250 && inRoom()) {
@@ -647,79 +972,118 @@ onFrame(function () {
         safe("me", function () {
             var r = myNetRig(), h = headT(); if (!r || !h) return;
             var f = X(h.method("get_forward").invoke());
-            linkWrite({ t: "me", p: pos3(r), f: [f[0], f[2]] });
+            var at = pos3(r);
+            linkWrite({ t: "me", p: at, f: [f[0], f[2]], g: botsActive() ? opt(function () { return groundY(at); }, null) : null });
         });
     }
     safe("dance", function () { danceStep(now); });
     safe("colour", function () { colorStep(now); });
     safe("looks", function () { lookStep(now); });
+    safe("target", function () { targetStep(now); });
 });
 onDisable(function () { try { if (L.conn) linkDrop("plugin off"); } catch (e) {} });
 
+// a setting drawn in the tab as well as under More Settings
+function pref(k) { return { get v() { return p[k]; }, set v(x) { p[k] = x; } }; }
+function pick(ui, label, k, list) { var r = { v: Math.max(0, list.indexOf(p[k])) }; if (ui.combo(label, r, list)) p[k] = list[r.v]; }
+function row(ui, list, per, id, fn, name) { list.forEach(function (x, i) { if (ui.button((name ? name(x) : x) + "##" + id + i)) run(function () { fn(x); }); if (i % per !== per - 1 && i < list.length - 1) ui.sameLine(); }); }
+function act(ui, label, fn, same) { if (same) ui.sameLine(); if (ui.button(label)) run(fn); }
+
 tab(function (ui) {
-    ui.separator();
-    ui.text("PC LINK: " + L.state + (L.conn && !L.hello ? " (waiting for hello)" : ""));
-    if (!L.conn) { ui.textDisabled("start it on the PC:  ~/Mods/pcbots/run.sh"); return; }
     var s = L.status;
-    if (!s) { ui.textDisabled("no status yet"); return; }
-    if (!s.haveCfg) ui.textDisabled("waiting for a room: join one so the PC learns the game's Photon setup");
-    ui.text("PC BOTS  " + s.bots.filter(function (b) { return b.stage === "room"; }).length + " in the room / " + s.want + " wanted" + (s.posIdx > 0 ? "" : "   (learning your rig layout...)"));
-    s.bots.forEach(function (b) {
-        ui.text((b.i + 1) + ". " + (b.name || "?") + "  " + (b.stage === "room" ? "actor " + b.actor + ", sent " + b.sent : b.stage) + (b.rp >= 0 ? "  replaying #" + b.rp : "") + (b.voice ? "  voice: " + b.voice : ""));
-        if (b.msg && b.stage !== "room") ui.textDisabled("   " + b.msg);
-    });
-    if (s.bots.length) {
-        ui.text("DANCE PARTY  " + (DNC.on ? p.dMove + " at " + DNC.name + (DNC.follow ? " (following you)" : "") : "off"));
-        if (ui.button("Computer##dnc")) run(function () { var c = computerSpot(); danceAt(c.pos, c.face, "the computer"); });
-        ui.sameLine(); if (ui.button("Here##dnc")) run(function () { danceAt(herePos(), myYaw(), "where you're standing"); });
-        ui.sameLine(); if (ui.button("Around Me##dnc")) run(function () { DNC.follow = true; danceAt(herePos(), myYaw(), "you"); });
-        if (DNC.on) { ui.sameLine(); if (ui.button("Stop##dnc")) run(danceStop); }
-        var sp = spots();
-        if (sp.length) {
-            ui.text("DANCE SPOTS");
-            sp.forEach(function (x, i) {
-                if (ui.button(x.n + "##dsp" + i)) run(function () { danceAt(x.p, x.f || 0, x.n); });
-                ui.sameLine(); if (ui.button("x##dspx" + i)) run(function () { deleteSpot(x.n); });
-                if (i % 3 !== 2) ui.sameLine();
-            });
-            ui.text("");
-        } else ui.textDisabled("stand at the gazebo (or anywhere) and press Save This Spot in the settings");
-        DANCE_MOVES.forEach(function (m, i) { if (ui.button((p.dMove === m ? "> " : "") + m + "##dmv" + i)) p.dMove = m; if (i % 5 !== 4) ui.sameLine(); });
-        ui.text("");
+    if (!L.conn || !s) { ui.text("1. On your PC, run:  ~/Mods/pcbots/run.sh"); ui.textDisabled(L.conn ? "connecting..." : L.state); return; }
+    if (!inRoom()) { ui.text("2. Join a room"); return; }
+    ui.text("TAP A GHOST");
+    row(ui, L.ghosts, 4, "gh", ghost);
+    act(ui, "REMOVE ALL", function () { send({ t: "remove" }); });
+    var here = s.bots.filter(function (b) { return b.stage === "room"; }).length, stuck = s.bots.filter(function (b) { return b.stage !== "room" && b.msg; })[0];
+    if (s.want) ui.text(here + " of " + s.want + " here" + (stuck ? "   (" + stuck.msg.slice(0, 70) + ")" : ""));
+    ui.checkbox("Ghost Sounds", pref("ghostSound"));
+    ui.sliderInt("Namo Count", pref("namoN"), 1, 15);
+    ui.checkbox("Bot Holds Master (tagging stops)", pref("botMaster"));
+
+    if (ui.collapsingHeader("Normal Bots", false)) {
+        ui.sliderInt("How Many", pref("botCount"), 1, 60);
+        act(ui, "Spawn Bots", spawn);
+        pick(ui, "They", "botMode", NAMES_FORM);
     }
-    var rc = s.rec;
-    if (rc && (rc.on || rc.n || rc.playing)) ui.text("replay: " + (rc.playing ? "playing " + rc.msg + " " + rc.pct + "%" : rc.on ? "recording" : "recorded") + "   " + rc.n + " updates, " + rc.actors + " player(s), " + rc.span + " s");
-    if (L.replays.length) {
-        ui.text("SAVED REPLAYS (on the PC)");
-        L.replays.slice(0, 10).forEach(function (f, i) { ui.textDisabled(f); ui.sameLine(); if (ui.button("Play##rpf" + i)) run(function () { replay(f); }); });
+    if (ui.collapsingHeader("Pick On Player", false)) {
+        ui.combo("Bots Do", TGT.doI, TGT_DO);
+        if (TGT_DO[TGT.doI.v] === "Formation") pick(ui, "Formation##tgt", "botMode", NAMES_FORM);
+        ui.combo("Arms##tgt", TGT.armI, TGT_ARMS); ui.checkbox("Copy Their Name", TGT.copy);
+        ui.text("Attacks");
+        ATTACKS.forEach(function (x, i) { if (i % 2) ui.sameLine(); ui.checkbox(x[1] + "##atk", TGT.atk[x[0]]); });
+        ui.sliderInt("Attack Every (ms)##tgt", TGT.atkMs, 100, 2000);
+        if (TGT.atk.tag.v) ui.textDisabled("tags only count from a bot that is it / infected, up close (In Their Face, Cage)");
+        ui.text(TGT.actor < 0 ? "nobody picked" : "picking on " + TGT.name);
+        if (TGT.actor >= 0) { act(ui, "Stop##tgt", targetStop, true); act(ui, "Clone Them##tgt", targetClone, true); }
+        act(ui, "+10 Bots##tgt", function () { p.botCount = Math.min(60, p.botCount + 10); spawn(); });
+        if (L.sounds.length) {
+            ui.combo("Sound##tgt", TGT.snd, L.sounds);
+            act(ui, "Blast##tgt", function () { targetBlast(L.sounds[TGT.snd.v] || L.sounds[0]); }, true);
+            act(ui, "Quiet##tgt", function () { send({ t: "saystop" }); }, true);
+        }
+        var tb = {}; s.bots.forEach(function (b) { tb[b.actor] = 1; });
+        var ta = opt(function () { return pn("get_PlayerListOthers"); }, null), k = 0;
+        for (var i = 0; ta && i < ta.length; i++) (function (pl) {
+            var a = actorOf(pl); if (tb[a]) return;
+            var nm = opt(function () { return str(pl.method("get_NickName").invoke()); }, "?");
+            if (k++ % 3) ui.sameLine();
+            if (ui.button(nm.slice(0, 16) + "##tg" + a)) run(function () { targetPick(a, nm); });
+        })(ta.get(i));
+        if (!k) ui.textDisabled("no other players here");
     }
-    if (L.sounds.length) {
-        ui.text("SOUNDS (bot " + (p.sayBot + 1) + " talks)");
-        L.sounds.slice(0, 40).forEach(function (f, i) { if (ui.button(f.slice(0, 28) + "##snd" + i)) run(function () { send({ t: "say", bot: p.sayBot, file: f, vol: p.sayVol, loop: p.sayLoop }); }); if (i % 3 !== 2) ui.sameLine(); });
-        ui.text("");
-    } else ui.textDisabled("no sounds: put audio files in ~/Mods/pcbots/sounds, then Refresh Sound List");
-    var t = s.track;
-    if (t && (t.on || trkIds().length)) {
-        ui.text("TRACKER  " + t.scout + (t.msg ? "   " + t.msg : ""));
+    if (ui.collapsingHeader("Dance (normal bots)", false)) {
+        pick(ui, "Dance", "dMove", DANCE_MOVES);
+        act(ui, "Here##dnc", function () { danceAt(herePos(), myYaw(), "where you're standing"); });
+        act(ui, "Around Me##dnc", function () { DNC.follow = true; danceAt(herePos(), myYaw(), "you"); }, true);
+        act(ui, "Computer##dnc", function () { var c = computerSpot(); danceAt(c.pos, c.face, "the computer"); }, true);
+        act(ui, "Stop##dnc", danceStop, true);
+        act(ui, "Save This Spot", saveSpot);
+        spots().forEach(function (x, i) { act(ui, x.n + "##dsp" + i, function () { danceAt(x.p, x.f || 0, x.n); }); act(ui, "x##dspx" + i, function () { deleteSpot(x.n); }, true); });
+    }
+    if (ui.collapsingHeader("Sounds", false)) {
+        act(ui, "Stop##snd", function () { send({ t: "saystop" }); });
+        act(ui, "Refresh##snd", function () { send({ t: "sounds" }); }, true);
+        if (!L.sounds.length) ui.textDisabled("put audio files in ~/Mods/pcbots/sounds");
+        row(ui, L.sounds.slice(0, 40), 3, "snd", function (f) { send({ t: "say", bot: p.sayBot, file: f, vol: p.sayVol, loop: p.sayLoop }); }, function (f) { return f.slice(0, 28); });
+    }
+    if (ui.collapsingHeader("Bot Music (PC)", false)) {
+        act(ui, "Refresh##music", function () { send({ t: "sounds" }); });
+        if (!L.sounds.length) ui.textDisabled("put audio files in ~/Mods/pcbots/sounds");
+        else {
+            // pick a song; changing it while music is on swaps the loop live (PlayFile replaces the bot's pcm)
+            var sr = { v: Math.max(0, L.sounds.indexOf(p.musicSong)) };
+            if (ui.combo("Song", sr, L.sounds)) { p.musicSong = L.sounds[sr.v]; if (MUSIC.on) send({ t: "say", bot: p.musicBot, file: p.musicSong, vol: p.musicVol, loop: true }); }
+            act(ui, "Play / Change", function () { if (!p.musicSong) p.musicSong = L.sounds[0]; MUSIC.on = true; send({ t: "say", bot: p.musicBot, file: p.musicSong, vol: p.musicVol, loop: true }); });
+            act(ui, "Stop##music", function () { MUSIC.on = false; send({ t: "saystop", bot: p.musicBot }); }, true);
+            ui.text("music: " + (MUSIC.on ? "playing " + (p.musicSong || L.sounds[0]) + " on bot " + p.musicBot : "off") + "   (Music Bot / Volume in Settings)");
+        }
+    }
+    if (ui.collapsingHeader("Record And Replay Players", false)) {
+        ui.checkbox("Record", pref("recOn"));
+        act(ui, "Replay", function () { replay(""); });
+        act(ui, "Stop##rp", function () { send({ t: "rec", do: "playstop" }); }, true);
+        act(ui, "Save##rp", function () { send({ t: "rec", do: "save" }); }, true);
+        row(ui, L.replays.slice(0, 10), 1, "rpf", replay);
+    }
+    if (ui.collapsingHeader("Player Tracker", false)) {
+        ui.checkbox("Tracker On", pref("trackOn"));
+        act(ui, "Check Now", function () { trk.sent = ""; trk.now = true; });
+        var res = (s.track && s.track.res) || {};
         trkIds().forEach(function (uid, i) {
-            var r0 = t.res && t.res[uid];
-            ui.text((trk.names[uid] || uid) + "   " + (!r0 ? "?" : r0.room ? "in " + r0.room : r0.online ? "online (not in a room)" : "offline"));
-            if (r0 && r0.room && r0.room !== roomName()) { ui.sameLine(); if (ui.button("Join##ptk" + i)) run(function () { joinCode(r0.room); }); }
+            var r0 = res[uid];
+            ui.text((trk.names[uid] || uid) + "   " + (!r0 ? "?" : r0.room ? "in " + r0.room : r0.online ? "online" : "offline"));
+            if (r0 && r0.room && r0.room !== roomName()) act(ui, "Join##ptk" + i, function () { joinCode(r0.room); }, true);
         });
-    }
-    if (inRoom()) {
-        ui.text("PLAYERS HERE (track by user id)");
         var bots = {}; s.bots.forEach(function (b) { bots[b.actor] = 1; });
-        opt(function () { return pn("get_PlayerListOthers"); }, null) && (function () {
-            var arr = pn("get_PlayerListOthers");
-            for (var i = 0; i < arr.length; i++) {
-                var pl = arr.get(i), a = actorOf(pl); if (bots[a]) continue;
-                var nm = opt(function () { return str(pl.method("get_NickName").invoke()); }, "?"), uid = opt(function () { return str(pl.method("get_UserId").invoke()); }, "");
-                ui.textDisabled(nm + "  #" + a); ui.sameLine();
-                if (ui.button("Track##pt" + a)) (function (u, n) { run(function () { trkAdd(u, n); }); })(uid, nm);
-            }
-        })();
+        var arr = opt(function () { return pn("get_PlayerListOthers"); }, null);
+        for (var i = 0; arr && i < arr.length; i++) (function (pl) {
+            var a = actorOf(pl); if (bots[a]) return;
+            var nm = opt(function () { return str(pl.method("get_NickName").invoke()); }, "?"), uid = opt(function () { return str(pl.method("get_UserId").invoke()); }, "");
+            act(ui, "Track " + nm + "##pt" + a, function () { trkAdd(uid, nm); });
+        })(arr.get(i));
     }
-    if (L.logs.length) { ui.text("PC LOG"); L.logs.forEach(function (l) { ui.textDisabled(l.slice(0, 110)); }); }
+    if (L.logs.length && ui.collapsingHeader("Log", false)) L.logs.forEach(function (l) { ui.textDisabled(l.slice(0, 110)); });
 });
 log("gtag pc bots plugin v1.1 loaded");

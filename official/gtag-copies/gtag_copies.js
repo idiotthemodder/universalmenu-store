@@ -1,7 +1,7 @@
 // gtag_copies.js - plugin for Gorilla Tag copies (fan games built on an old Gorilla Tag build with their own
 // Photon app id) for the universal menu (v3.2). Checked against com.PEPSI (obfuscated late-2022 base) and
 // com.MobyStudios.StarSeedTag 1.1.43 (plain 2023 base with Hunt / Paintbrawl / CTF / Ball modes), both Unity 2021.3.33.
-// game: com.PEPSI, beetlemods.somerandomgameidk, com.Leo.Agora, ORIGINAL.GTAG, com.MobyStudios.StarSeedTag, com.karma.funmonkehorror, com.jukeboystudios.bananataggersv1, com.ProjectApexv5.ProjectApexv5, nkhhi.gorillatag, com.antifridaroot.antiverityroot, com.HyperGamesLLC.HypersGTH, com.BBLDestroyer77.DiddybludHorrorV2, com.ZoomTagge.ZoomTaggers, com.LuckTaggers.Tricksy, com.sillygames.gorillaroomremastered, com.blitz.tag, com.Milk.CCL.IresTag, com.prismtag
+// game: com.PEPSI, beetlemods.somerandomgameidk, com.Leo.Agora, com.Hollowc.ttg, ORIGINAL.GTAG, com.MobyStudios.StarSeedTag, com.karma.funmonkehorror, com.jukeboystudios.bananataggersv1, com.ProjectApexv5.ProjectApexv5, nkhhi.gorillatag, com.antifridaroot.antiverityroot, com.HyperGamesLLC.HypersGTH, com.BBLDestroyer77.DiddybludHorrorV2, com.ZoomTagge.ZoomTaggers, com.LuckTaggers.Tricksy, com.sillygames.gorillaroomremastered, com.blitz.tag, com.Milk.CCL.IresTag, com.prismtag, com.FreakyRat.ogcloudy, com.ogtaggersv2
 //
 // Loads in every game, but stays idle unless it finds Gorilla Tag's own classes (GorillaTagger + a
 // GorillaLocomotion player). Everything is looked up by name the first time it is used, so one file works on
@@ -47,6 +47,15 @@
 //              bots are gtag_pcbots.js + ~/Mods/pcbots
 //   v3.9      ID gun: aim at a player, trigger grabs their user id into the Picked ID selector (show / track /
 //              use as custom id). guns rebuild their line after a scene change and fall back to other shaders
+//   v3.15     FPS spoofer removed. new: zero gravity, glide, pull mod, car monke, tp to random / nearest player,
+//              rig toys (grab rig, orbit myself, bobbing, earthquake, rig hopper, hand mods), vibrate / slow / mat aura,
+//              tag nearest, clock + player count name modes, fit cycler
+//   v3.14     the gun line, lock and Gun Look settings moved into the menu (Settings > Gun), so every plugin shares them.
+//              needs menu v1.12
+//   v3.13.3   materials work again: the picked material always shows on your screen, and others see it through the real RPC
+//              (checked against Photon's RPC list) or as tagged / normal colours when you're master in infection
+//   v3.13.2   silhouettes measure + copy the rig that follows you (networked in a room, offline outside); the on-you silhouette is placed from a calibration taken while your rig is home (its spot relative
+//              to your head), so it sits exactly where your rig would be. the rig-mod silhouette sits on you (where your rig would normally be), not where the networked rig went
 //   v3.13.1   silhouettes skin a mirror of your rig's bones instead of BakeMesh (stripped in old copies: "couldn't find
 //              non-static method BakeMesh")
 //   v3.13     rig silhouettes (local only): see-through copy of your gorilla where your networked rig really is,
@@ -70,9 +79,11 @@ var X = ui.read3;
 var BTNS = ["Right Trigger", "Left Trigger", "A", "B", "X", "Y"];
 // ID gun picks: the select below renders this array by reference, so entries pushed later show up in it
 var IDG_OPTS = ["None"];
-var IDG = { map: {}, prevT: false, lock: null };
+var IDG = { map: {} };
 var GUN_COL_OPTS = ["White", "Red", "Orange", "Yellow", "Green", "Cyan", "Blue", "Purple", "Pink", "Black", "Rainbow", "Custom"];
 
+var COMP_COLORS = { "White": "#ffffff", "Purple": "#b36bff", "Green": "#4dff88", "Cyan": "#4dd9ff", "Pink": "#ff7ac8", "Red": "#ff5a5a", "Yellow": "#ffe45c", "Black": "#000000" };
+var COMP_COLOR_NAMES = Object.keys(COMP_COLORS);
 var DEFS = [
     { type: "label", label: "Room", section: true },
     { type: "button", label: "Disconnect (Photon)", onClick: function () { run(photonDisconnect); } },
@@ -97,9 +108,17 @@ var DEFS = [
     { type: "button", label: "Hide / Show Room (master)", onClick: function () { run(function () { roomToggle("IsVisible"); }); } },
     { type: "int", key: "maxPlayers", label: "Max Players", min: 1, max: 255, default: 10 },
     { type: "button", label: "Set Max Players (master)", onClick: function () { run(setMaxPlayers); } },
-    { type: "select", key: "modeSel", label: "Game Mode", options: ["Infection", "Hunt", "Battle"], default: "Infection" },
-    { type: "button", label: "Switch Game Mode (master)", onClick: function () { run(switchMode); }, desc: "swaps the room's game manager. copies that never had a mode won't have its prefab" },
+    { type: "select", key: "modeSel", label: "Game Mode", options: ["Infection", "Casual", "Hunt", "Battle"], default: "Infection" },
+    { type: "button", label: "Switch Game Mode (master)", onClick: function () { run(switchMode); }, desc: "updates the room's gameMode property, removes the old manager, waits until it's gone, then spawns the new one. tagging keeps working and GorillaNot doesn't flag a second manager. copies that never had a mode won't have its prefab" },
+    { type: "button", label: "Give Slingshot (master)", onClick: function () { run(giveSlingshot); }, desc: "switches to Hunt for a moment (everyone gets the slingshot), then back to the mode you were in" },
+    { type: "int", key: "slingHoldMs", label: "Give Slingshot Hold (ms)", min: 200, max: 3000, default: 500 },
     { type: "bool", key: "antiAfk", label: "Anti AFK Kick", default: true },
+    { type: "label", label: "Custom Room Creator" },
+    { type: "text", key: "crCode", label: "New Room Code", default: "", desc: "empty = random 6 letters" },
+    { type: "int", key: "crMax", label: "New Room Max Players", min: 1, max: 255, default: 20, desc: "over 10: everyone else's GorillaNot (roomSize 10) closes the room once it passes 10 players. yours is held up by Raise GorillaNot Room Size" },
+    { type: "bool", key: "crHidden", label: "Hidden From Public List", default: true, desc: "joinable by code only" },
+    { type: "text", key: "crMode", label: "Game Mode String", default: "", desc: "the room's gameMode property. empty = the current room's (or forestDEFAULTINFECTION). keep a mode word in it (INFECTION / CASUAL / HUNT / BATTLE) or GorillaNot calls it invalid; an odd zone/queue part (e.g. myzoneDEFAULTINFECTION) still keeps matchmaking out" },
+    { type: "button", label: "Create Room", onClick: function () { run(createRoom); }, desc: "leaves the current room first, then creates yours as master" },
     { type: "label", label: "Region" },
     { type: "select", key: "region", label: "Region", options: ["us", "usw", "eu", "asia", "jp", "au", "sa", "kr", "in"], default: "us" },
     { type: "button", label: "Connect To Region", onClick: function () { run(connectRegion); } },
@@ -107,14 +126,14 @@ var DEFS = [
     { type: "label", label: "Account / Name", section: true },
     { type: "label", label: "PlayFab Login" },
     { type: "bool", key: "pfLogin", label: "Login With Custom ID On Startup", default: true, desc: "logs into the copy's PlayFab with LoginWithCustomID (CreateAccount on). the game's own PlayFab login (Oculus / Steam / device) is swapped for it. if the game already logged in before the menu loaded, Photon is disconnected and the session switched to the custom id (the game's own login handler reconnects it)" },
-    { type: "select", key: "pfIdMode", label: "Custom ID", options: ["Device ID", "Custom"], default: "Device ID", desc: "device id = PlayFab's device id for this headset (same account every launch). custom = the text below" },
+    { type: "select", key: "pfIdMode", label: "Custom ID", options: ["Device ID", "Custom"], default: "Device ID", desc: "device id = PlayFab's device id for this headset (same account every launch). custom = the text below. either way this id is also your Photon user id in rooms" },
     { type: "text", key: "pfCustomId", label: "Custom ID Text", default: "" },
     { type: "button", label: "Login With Custom ID Now", onClick: function () { run(function () { pfLoginNow(true); }); }, desc: "logs in again with the custom id, disconnecting Photon first so the game reconnects with the new account" },
     { type: "label", label: "Nickname" },
     { type: "text", key: "nick", label: "Nickname", default: "" },
     { type: "button", label: "Set Nickname", onClick: function () { run(function () { setNick(p.nick); }); } },
     { type: "bool", key: "nameCycle", label: "Rapid Name Changer", default: false, desc: "changes your Photon nickname on a timer, everyone sees it on the board and above your head. your old name comes back when you turn it off" },
-    { type: "select", key: "nameMode", label: "Name Mode", options: ["List", "Random List", "Scroll Text", "Random Letters"], default: "List" },
+    { type: "select", key: "nameMode", label: "Name Mode", options: ["List", "Random List", "Scroll Text", "Random Letters", "Clock", "Player Count"], default: "List" },
     { type: "text", key: "nameList", label: "Names (comma separated)", default: "MONKE,GORILLA,BANANA,PEPSI,STARSEED" },
     { type: "text", key: "scrollText", label: "Scroll Text", default: "HELLO FROM THE MENU " },
     { type: "int", key: "nameMs", label: "Name Interval (ms)", min: 200, max: 3000, default: 333, desc: "200 ms floor so Photon doesn't drop you for flooding" },
@@ -123,12 +142,6 @@ var DEFS = [
     { type: "bool", key: "keepUnlocked", label: "Keep Unlocked", default: false, desc: "re-unlocks every 5 s if the game reloads your inventory (it does on joins)" },
     { type: "bool", key: "bigTryOn", label: "Huge Try-On Room", default: false, desc: "blows the try-on area up so it covers the whole map and keeps you counted as inside it" },
     { type: "float", key: "tryOnScale", label: "Try-On Room Size", min: 10, max: 5000, default: 2000, decimals: 0 },
-    { type: "label", label: "FPS Spoofer" },
-    { type: "bool", key: "fpsSpoof", label: "FPS Spoofer", default: false, desc: "overwrites the FPS this copy sends about you: an fps field on your rig (name tag) and / or an fps key in your player properties. the Status block shows which one it found" },
-    { type: "int", key: "fpsFake", label: "Fake FPS", min: 1, max: 999, default: 120 },
-    { type: "bool", key: "fpsJitter", label: "Make It Look Real", default: true, desc: "wobbles the number a little (plus or minus 2) like a real frame counter" },
-    { type: "button", label: "FPS Finder (stand still 2 s)", onClick: function () { run(fpsFind); }, desc: "scans your rig's scripts for the number that tracks your real FPS and every text that says fps (the one above heads). the spoofer then writes what it found. results show in the Status block" },
-    { type: "text", key: "fpsKey", label: "Prop Key (blank = auto)", default: "", desc: "auto uses any of your properties with fps in the name. type a key to force it (it gets added if the game never set one)" },
 
     { type: "label", label: "Tag", section: true },
     { type: "button", label: "Tag All", onClick: function () { run(function () { tagAllStart(false); }); } },
@@ -161,18 +174,45 @@ var DEFS = [
     { type: "bool", key: "vibSpam", label: "Vibrate Spam (all)", default: false },
     { type: "button", label: "Slow All", onClick: function () { run(function () { everyone(slow); }); } },
     { type: "bool", key: "slowSpam", label: "Slow Spam (all)", default: false },
+    { type: "bool", key: "vibAura", label: "Vibrate Aura", default: false, desc: "vibrates anyone within Aura Range (Tag section), every Spam Interval" },
+    { type: "bool", key: "slowAura", label: "Slow Aura", default: false, desc: "slows anyone within Aura Range" },
+    { type: "bool", key: "matAura", label: "Mat Aura", default: false, desc: "puts the picked material on anyone within Aura Range" },
+    { type: "button", label: "Tag Nearest", onClick: function () { run(tagNearest); } },
     { type: "label", label: "Material" },
-    { type: "int", key: "matIdx", label: "Material", min: 0, max: 40, default: 1, desc: "index into the rig's material list (0 is your normal color). the Status block shows how many this copy has" },
-    { type: "button", label: "Set My Material", onClick: function () { run(function () { setMatSelf(p.matIdx); }); } },
+    { type: "int", key: "matIdx", label: "Material", min: 0, max: 40, default: 1, desc: "index into the rig's material list (0 puts it back to normal). you see the exact material; others only see it if the copy has the material RPC, or as tagged / normal colours when you're master in infection. the Status block shows how many this copy has" },
+    { type: "button", label: "Set My Material", onClick: function () { run(function () { setMat(null, p.matIdx); }); } },
     { type: "select", key: "matSpam", label: "Mat Spam (self)", options: ["Off", "Cycle", "Random", "Strobe"], default: "Off" },
-    { type: "button", label: "Mat All", onClick: function () { run(function () { everyone(function (pl) { setMatOther(pl, p.matIdx); }); }); } },
-    { type: "bool", key: "matAllSpam", label: "Mat Spam All", default: false, desc: "random material on everyone. needs master or a copy without the sender check" },
+    { type: "button", label: "Mat All", onClick: function () { run(function () { everyone(function (pl) { setMat(pl, p.matIdx); }); }); } },
+    { type: "bool", key: "matAllSpam", label: "Mat Spam All", default: false, desc: "random material on everyone. others only see it if the copy has the material RPC, or as tagged / normal flashing when you're master" },
     { type: "bool", key: "infMatSpam", label: "Infection Mat Spam (master)", default: false, desc: "flips everyone between tagged and not tagged, everyone flashes lava color" },
     { type: "label", label: "Sound" },
     { type: "bool", key: "tapSpam", label: "Hand Tap Spam", default: false, desc: "sends the game's hand tap sound to everyone" },
     { type: "int", key: "tapIdx", label: "Tap Sound", min: 0, max: 120, default: 1 },
     { type: "bool", key: "tapRandom", label: "Random Tap Sound", default: false },
     { type: "bool", key: "tagSndSpam", label: "Tag Sound Spam (master)", default: false },
+    { type: "label", label: "Watch HUD (only you see)" },
+    { type: "bool", key: "watchHud", label: "Watch HUD", default: false, desc: "keeps the hunt watch on your wrist in every mode and shows your own info on it instead of the hunt target" },
+    { type: "bool", key: "watchFps", label: "FPS", default: true },
+    { type: "bool", key: "watchPing", label: "Ping + Region", default: true },
+    { type: "bool", key: "watchRoom", label: "Room + Players", default: true },
+    { type: "bool", key: "watchMode", label: "Mode + Master", default: true },
+    { type: "bool", key: "watchClock", label: "Clock", default: false },
+    { type: "text", key: "watchText", label: "Custom Line", default: "", desc: "extra text on the last line" },
+    { type: "label", label: "Voice (everyone hears)" },
+    { type: "select", key: "voiceFx", label: "Voice Changer", options: ["Off", "Pitch", "Robot", "Echo", "Pitch + Echo"], default: "Off", desc: "changes your mic before Photon Voice encodes it, so everyone hears it" },
+    { type: "int", key: "voicePitch", label: "Pitch (semitones)", min: -12, max: 12, default: 6 },
+    { type: "int", key: "voiceRobotHz", label: "Robot Tone (Hz)", min: 20, max: 300, default: 70 },
+    { type: "int", key: "voiceEchoMs", label: "Echo Delay (ms)", min: 50, max: 600, default: 250 },
+    { type: "bool", key: "micBoost", label: "Mic Volume Boost", default: false, desc: "turns your mic gain up (soft clipped). how far you're heard still depends on everyone's own falloff, but louder carries further" },
+    { type: "float", key: "micGain", label: "Mic Gain", min: 1, max: 30, default: 8 },
+    { type: "label", label: "Rope Control" },
+    { type: "bool", key: "ropeCtl", label: "Rope Control", default: false, desc: "throws the swing ropes around through the game's rope velocity RPC, so everyone sees it. only copies with ropes (2023+ bases)" },
+    { type: "select", key: "ropeMode", label: "Rope Motion", options: ["Whip", "Spin", "Fling Up", "Toward Me"], default: "Whip" },
+    { type: "float", key: "ropePow", label: "Rope Strength", min: 1, max: 60, default: 15 },
+    { type: "int", key: "ropeMs", label: "Rope Interval (ms)", min: 100, max: 2000, default: 250, desc: "per rope. lower floods Photon on maps with many ropes" },
+    { type: "label", label: "Fit Cycler" },
+    { type: "bool", key: "fitCycle", label: "Fit Cycler", default: false, desc: "puts a random hat / badge / face on you every interval through the game's cosmetic RPC. others only see what your account owns on copies that check" },
+    { type: "int", key: "fitMs", label: "Fit Interval (ms)", min: 300, max: 5000, default: 800, desc: "300 ms floor so Photon doesn't drop you for flooding" },
 
     { type: "label", label: "Guns [G + T]", section: true },
     { type: "label", label: "Player Guns (hold trigger to lock on)" },
@@ -198,7 +238,7 @@ var DEFS = [
     { type: "select", key: "idPick", label: "Picked ID", options: IDG_OPTS, default: "None", desc: "every id the ID gun grabbed this session, newest selected" },
     { type: "button", label: "Show Picked ID", onClick: function () { run(function () { var e = idgSel(); console.log("[id] " + e.name + "  user " + e.uid); notify(e.name + ": " + e.uid, 8, "info", "Picked ID"); }); } },
     { type: "button", label: "Track Picked ID", onClick: function () { run(function () { var e = idgSel(); trkAdd(e.uid, e.name); }); }, desc: "adds it to the Player Tracker's User IDs" },
-    { type: "button", label: "Use Picked ID As Custom ID", onClick: function () { run(function () { var e = idgSel(); p.pfCustomId = e.uid; p.pfIdMode = "Custom"; notify("Custom ID set to " + e.name + "'s id (press Login With Custom ID Now to use it). this is a new account of your own, not theirs", 6, "info", "Picked ID"); }); } },
+    { type: "button", label: "Use Picked ID As Custom ID", onClick: function () { run(function () { var e = idgSel(); p.pfCustomId = e.uid; p.pfIdMode = "Custom"; notify("Custom ID set to " + e.name + "'s id (press Login With Custom ID Now to use it). your user id in rooms becomes theirs; the PlayFab account is still a new one of your own", 6, "info", "Picked ID"); }); } },
     { type: "button", label: "Clear Picked IDs", onClick: function () { IDG_OPTS.length = 1; IDG.map = {}; p.idPick = "None"; } },
     { type: "label", label: "Movement Guns" },
     { type: "bool", key: "teleGun", label: "Teleport Gun [G + T]", default: false },
@@ -213,52 +253,10 @@ var DEFS = [
     { type: "label", label: "World Guns" },
     { type: "bool", key: "grabGun", label: "Object Grab Gun [G + T]", default: false, desc: "aim at any networked object (balloons, holdables, game props), hold trigger: you take ownership of it and it follows your hand for everyone. let go of trigger to drop it. as master it can't be refused" },
     { type: "bool", key: "rigGun", label: "Rig Gun [G + T]", default: false, desc: "your body appears where you shoot for everyone, while you stay put. turn off to bring it back" },
+    { type: "bool", key: "lucyGun", label: "Lucy Target Gun", default: false, desc: "lock onto a player: Lucy chases them (master only)" },
     { type: "bool", key: "prefabGun", label: "Prefab Gun [G + T]", default: false, desc: "PhotonNetwork.Instantiate at the gun dot, everyone sees it. capped, the oldest is destroyed first" },
     { type: "label", label: "Fire Rate" },
     { type: "int", key: "spamMs", label: "Spam Interval (ms)", min: 100, max: 2000, default: 250, desc: "100 ms floor: faster than that and Photon kicks YOU for flooding" },
-
-    { type: "label", label: "Gun Look", section: true },
-    { type: "label", label: "Colour" },
-    { type: "select", key: "gunCol", label: "Aim Colour", options: GUN_COL_OPTS, default: "White", desc: "the line while it isn't on a target. Custom = the Aim R / G / B sliders" },
-    { type: "select", key: "gunLockCol", label: "Locked Colour", options: GUN_COL_OPTS, default: "Green", desc: "grip alone over a player shows it dimmed (a suggestion). hold trigger and it locks on at full colour: the line stays on that player wherever you aim until you let go of trigger" },
-    { type: "float", key: "gunR", label: "Aim R (Custom)", min: 0, max: 1, default: 1, decimals: 2 },
-    { type: "float", key: "gunG", label: "Aim G (Custom)", min: 0, max: 1, default: 1, decimals: 2 },
-    { type: "float", key: "gunB", label: "Aim B (Custom)", min: 0, max: 1, default: 1, decimals: 2 },
-    { type: "float", key: "gunLR", label: "Locked R (Custom)", min: 0, max: 1, default: 0.2, decimals: 2 },
-    { type: "float", key: "gunLG", label: "Locked G (Custom)", min: 0, max: 1, default: 1, decimals: 2 },
-    { type: "float", key: "gunLB", label: "Locked B (Custom)", min: 0, max: 1, default: 0.3, decimals: 2 },
-    { type: "float", key: "gunAlpha", label: "Opacity", min: 0.1, max: 1, default: 1, decimals: 2 },
-    { type: "label", label: "Line" },
-    { type: "float", key: "gunWidth", label: "Line Width", min: 0.002, max: 0.08, default: 0.012, decimals: 3 },
-    { type: "float", key: "gunTaper", label: "Taper (thin tip)", min: 0, max: 1, default: 0, decimals: 2 },
-    { type: "bool", key: "gunLockThick", label: "Thicker When Locked", default: false },
-    { type: "select", key: "gunPattern", label: "Line Pattern", options: ["Solid", "Dashed", "Dotted", "Dash Dot", "Beads", "Pulse", "Fade", "Gradient", "Strobe"], default: "Solid", desc: "Dashed / Dotted / Dash Dot / Beads tile along the line (Pattern Repeat, Pattern Flow). Pulse breathes the width, Fade goes see-through at your hand, Gradient runs aim colour -> locked colour. some copies only have a plain shader that draws every pattern solid" },
-    { type: "float", key: "gunPatScale", label: "Pattern Repeat (per m)", min: 0.5, max: 40, default: 6, decimals: 1 },
-    { type: "float", key: "gunFlow", label: "Pattern Flow Speed", min: -10, max: 10, default: 2, decimals: 1, desc: "dashes march toward the tip (negative: back to your hand). 0 = still" },
-    { type: "label", label: "Line Shape (math)" },
-    { type: "select", key: "gunCurve", label: "Line Shape (math)", options: ["Straight", "Bend", "Sine Wave", "Spiral", "Zigzag", "Lightning", "Pulse Wave", "Heartbeat"], default: "Straight", desc: "Bend = quadratic bezier: leaves your hand straight and curves into the target (pair with End Smoothing). Sine Wave = sin, Spiral = helix (cos + sin), Zigzag = triangle wave, Lightning = random jitter, Pulse Wave = a gaussian bump running to the tip, Heartbeat = an ECG blip. waves are pinned to 0 at both ends" },
-    { type: "int", key: "gunPoints", label: "Line Points", min: 3, max: 64, default: 24, desc: "how smooth curved shapes are. more = smoother, a little more work per frame" },
-    { type: "float", key: "gunAmp", label: "Wave Size (m)", min: 0, max: 0.5, default: 0.05, decimals: 3 },
-    { type: "float", key: "gunFreq", label: "Waves Per Metre", min: 0.1, max: 20, default: 2, decimals: 1 },
-    { type: "float", key: "gunWaveSpeed", label: "Wave Speed", min: 0, max: 30, default: 6, decimals: 1 },
-    { type: "float", key: "gunBend", label: "Bend Strength", min: 0, max: 1.5, default: 0.6, decimals: 2, desc: "Bend shape: how far along your aim the curve's control point sits (times the line length)" },
-    { type: "float", key: "gunSmooth", label: "End Smoothing", min: 0, max: 0.95, default: 0, decimals: 2, desc: "the tip trails behind where you aim instead of snapping. 0 = instant" },
-    { type: "label", label: "End Dot / Aim" },
-    { type: "select", key: "gunDotShape", label: "End Dot", options: ["Sphere", "Cube", "Capsule", "Cylinder", "None"], default: "Sphere" },
-    { type: "float", key: "gunDotSize", label: "End Dot Size", min: 0.01, max: 0.5, default: 0.1, decimals: 2 },
-    { type: "bool", key: "gunDotPulse", label: "Pulse Dot When Locked", default: true },
-    { type: "float", key: "gunLockDist", label: "Lock Radius (m)", min: 0.3, max: 4, default: 1.2, decimals: 1, desc: "how close the aim point has to land to a player for the line to snap onto them" },
-    { type: "float", key: "gunRange", label: "Max Range (m)", min: 5, max: 512, default: 512, decimals: 0 },
-    { type: "label", label: "Vibration / Sound" },
-    { type: "bool", key: "gunHaptic", label: "Vibrate On Lock / Fire", default: true, desc: "a light buzz when the line snaps onto a target, a stronger one when the gun fires (right controller)" },
-    { type: "float", key: "gunHapStr", label: "Vibration Strength", min: 0.05, max: 1, default: 0.4, decimals: 2 },
-    { type: "bool", key: "gunHapAim", label: "Buzz While Aiming", default: false, desc: "a soft constant rumble while the gun is out, stronger when locked" },
-    { type: "bool", key: "gunSound", label: "Gun Sounds (only you hear)", default: false, desc: "plays the game's hand-tap sounds on your own offline rig: nothing goes over the network" },
-    { type: "int", key: "gunSndLock", label: "Lock Sound (tap index)", min: 0, max: 100, default: 8, desc: "index into this copy's hand-tap sounds (surfaces: grass, wood, metal...). the count differs per copy" },
-    { type: "int", key: "gunSndFire", label: "Fire Sound (tap index)", min: 0, max: 100, default: 2 },
-    { type: "float", key: "gunSndVol", label: "Sound Volume", min: 0, max: 1, default: 0.5, decimals: 2 },
-    { type: "button", label: "Test Gun Feedback", onClick: function () { run(function () { gunBuzz(p.gunHapStr, 0.07); var w = p.gunSound; p.gunSound = true; gun.sndAt = 0; gunSnd(p.gunSndFire); p.gunSound = w; }); }, desc: "buzz + fire sound once (sound plays even with Gun Sounds off)" },
-    { type: "button", label: "Reset Gun Look", onClick: function () { DEFS.forEach(function (d) { if (d.key && d.key.indexOf("gun") === 0 && d.default !== undefined) p[d.key] = d.default; }); } },
 
     { type: "label", label: "Movement", section: true },
     { type: "label", label: "Flying" },
@@ -271,6 +269,9 @@ var DEFS = [
     { type: "float", key: "jetPow", label: "Jetpack Power", min: 5, max: 60, default: 20, decimals: 0 },
     { type: "bool", key: "ironMan", label: "Iron Man [G]", default: false, desc: "grips push you the way your palms face" },
     { type: "bool", key: "lowGrav", label: "Low Gravity", default: false },
+    { type: "bool", key: "zeroGrav", label: "Zero Gravity", default: false, desc: "no gravity at all: you keep drifting the way you pushed off" },
+    { type: "bool", key: "glide", label: "Glide [both G]", default: false, desc: "in the air, hold both grips with your arms out: you fall slowly and glide the way you look" },
+    { type: "float", key: "glidePow", label: "Glide Speed", min: 2, max: 25, default: 9, decimals: 0 },
     { type: "label", label: "Jumping" },
     { type: "bool", key: "speed", label: "Speed Boost", default: false },
     { type: "float", key: "maxJump", label: "Max Jump Speed", min: 6.5, max: 20, default: 9, decimals: 1 },
@@ -285,14 +286,22 @@ var DEFS = [
     { type: "float", key: "throwMult", label: "Throw Strength", min: 1, max: 6, default: 2.5, decimals: 1 },
     { type: "bool", key: "bounce", label: "Super Bounce", default: false, desc: "every surface your hand hits throws you away from it" },
     { type: "float", key: "bouncePow", label: "Bounce Power", min: 2, max: 25, default: 8, decimals: 0 },
+    { type: "bool", key: "pullMod", label: "Pull Mod", default: false, desc: "every time a hand lets go of a surface you get pushed further the way you were moving (faster running)" },
+    { type: "float", key: "pullPow", label: "Pull Strength", min: 0.5, max: 8, default: 2, decimals: 1 },
+    { type: "bool", key: "carMonke", label: "Car Monke (left stick)", default: false, desc: "left stick drives you along the ground the way you look, gravity stays on. off while Joystick Fly is on" },
+    { type: "float", key: "carSpeed", label: "Car Speed", min: 2, max: 30, default: 8, decimals: 0 },
     { type: "label", label: "Climbing / Body" },
     { type: "bool", key: "longArms", label: "Long Arms", default: false },
     { type: "float", key: "armSize", label: "Arm Size", min: 1, max: 3, default: 1.3, decimals: 2 },
+    { type: "bool", key: "sizeOn", label: "Size Changer [hold A = reset]", default: false, desc: "big or small monke. older copies get a size zone of their own that follows you, so the game scales you exactly like the maze / basement zones (others still see you normal size). Apex-era copies set the game's own synced NativeScale. hold A for a second to go back to normal" },
+    { type: "float", key: "size", label: "Size", min: 0.2, max: 5, default: 2, decimals: 2 },
     { type: "bool", key: "platforms", label: "Platforms [G]", default: false },
     { type: "bool", key: "wallWalk", label: "Wall Walk (Spider Monke)", default: false, desc: "gravity pulls you into whatever wall your hand is touching" },
     { type: "bool", key: "wallGrip", label: "Wall Walk Only While Gripping", default: true },
     { type: "float", key: "wallPull", label: "Wall Pull", min: 4, max: 30, default: 12, decimals: 0 },
     { type: "select", key: "slip", label: "Surfaces", options: ["Off", "No Slip", "Ice Everywhere"], default: "Off" },
+    { type: "bool", key: "surfBoostOn", label: "Surface Boost", default: false, desc: "multiplies the extra speed of the game's special surfaces (GorillaSurfaceOverride: bouncy / speed / slide pads). only those surfaces, only you. Speed Boost covers every surface" },
+    { type: "float", key: "surfBoost", label: "Surface Boost Amount", min: 1, max: 5, default: 2, decimals: 1 },
     { type: "bool", key: "noclip", label: "No Clip", default: false, desc: "hold the chosen button" },
     { type: "select", key: "clipBtn", label: "No Clip Button", options: BTNS, default: "Left Trigger" },
     { type: "bool", key: "airFreeze", label: "Air Freeze", default: false, desc: "hold the button to hang in the air" },
@@ -304,6 +313,10 @@ var DEFS = [
     { type: "button", label: "Save Waypoint", onClick: function () { run(function () { mx.wp[p.wpSlot] = pos3(G.head); notify("waypoint " + p.wpSlot + " saved", 2, "success", "Waypoints"); }); } },
     { type: "button", label: "Go To Waypoint", onClick: function () { run(function () { var w = mx.wp[p.wpSlot]; if (!w) throw new Error("waypoint " + p.wpSlot + " is empty"); teleportHeadTo(w); }); } },
     { type: "bool", key: "checkpoint", label: "Checkpoint (Y set, X go)", default: false },
+    { type: "button", label: "TP To Random Player", onClick: function () { run(function () { tpToPlayer(false); }); } },
+    { type: "button", label: "TP To Nearest Player", onClick: function () { run(function () { tpToPlayer(true); }); } },
+    { type: "bool", key: "voidSave", label: "Void Save", default: false, desc: "the quit boxes under the map stop closing the game; falling more than Void Drop below where you last stood puts you back there" },
+    { type: "int", key: "voidDrop", label: "Void Drop (m)", min: 10, max: 150, default: 40 },
 
     { type: "label", label: "My Rig", section: true },
     { type: "label", label: "Ghost / Invis" },
@@ -324,6 +337,15 @@ var DEFS = [
     { type: "float", key: "spazAmt", label: "Spaz Amount", min: 0.05, max: 1, default: 0.25, decimals: 2 },
     { type: "bool", key: "fakeLag", label: "Fake Lag", default: false, desc: "your rig freezes for everyone, then jumps to where you are. off while ghost / invis / ride / anti tag use your rig" },
     { type: "int", key: "lagMs", label: "Fake Lag Freeze (ms)", min: 150, max: 2000, default: 600 },
+    { type: "label", label: "Rig Toys (everyone sees)" },
+    { type: "bool", key: "grabRig", label: "Grab Rig [left G]", default: false, desc: "hold left grip: your body sits in your left hand for everyone. let go and it snaps back" },
+    { type: "bool", key: "selfOrbit", label: "Orbit Myself", default: false, desc: "your networked body circles around where you really are (Orbit Radius / Speed below)" },
+    { type: "bool", key: "rigBob", label: "Bobbing Rig", default: false, desc: "your networked body floats up and down" },
+    { type: "bool", key: "rigShake", label: "Earthquake Rig", default: false, desc: "your networked body shakes around where you are" },
+    { type: "bool", key: "rigHop", label: "Rig Hopper", default: false, desc: "your networked body jumps onto a random player every Hop Interval, you stay put" },
+    { type: "int", key: "rigHopMs", label: "Hop Interval (ms)", min: 300, max: 5000, default: 1200 },
+    { type: "select", key: "handMod", label: "Hand Mods (everyone sees)", options: ["Off", "T-Pose", "Hands Up", "Orbit Head", "Helicopter Arms", "Clap", "Punch", "Wave", "Zombie"], default: "Off", desc: "your networked hands do this instead of following your controllers. works together with the other rig toys" },
+    { type: "float", key: "handSpeed", label: "Hand Mod Speed", min: 0.2, max: 4, default: 1, decimals: 1 },
     { type: "label", label: "Anti Tag" },
     { type: "bool", key: "antiTag", label: "Anti Tag", default: false, desc: "when someone who is it gets close, your networked rig drops under the map so they can't touch it. you keep playing normally" },
     { type: "float", key: "antiTagDist", label: "Anti Tag Range (m)", min: 1.5, max: 8, default: 3.5, decimals: 1 },
@@ -334,16 +356,45 @@ var DEFS = [
     { type: "button", label: "Stop Stalking", onClick: function () { run(function () { stk.actor = -1; notify("stopped stalking", 2, "info", "Players"); }); } },
     { type: "label", label: "Silhouettes (only you see them)" },
     { type: "bool", key: "rigGhost", label: "Rig Silhouettes", default: true, desc: "see-through copies of your gorilla, posed like you. only you see them" },
-    { type: "bool", key: "ghostReal", label: "Where My Rig Really Is", default: true, desc: "when a rig mod moved or turned your networked rig (rig gun, orbit / ride / copy, follow gun, anti tag, body mods): a copy where everyone else sees you" },
-    { type: "bool", key: "ghostHome", label: "My Normal Spot When Rig Is Away", default: true, desc: "when your own rig is frozen somewhere else (ghost, invis, below players, tag gun parking): a copy where your rig would normally be" },
+    { type: "bool", key: "ghostReal", label: "On Me When Rig Mods Move My Rig", default: true, desc: "when a rig mod moved or turned your networked rig (rig gun, orbit / ride / copy, follow gun, anti tag, body mods): a copy on you, where your rig would normally be" },
+    { type: "bool", key: "ghostHome", label: "On Me When My Rig Is Frozen Away", default: true, desc: "when your own rig is frozen somewhere else (ghost, invis, below players, tag gun parking): a copy on you, where your rig would normally be" },
     { type: "bool", key: "ghostGun", label: "Rig Gun Preview", default: true, desc: "while aiming the rig gun: a copy where your body will land if you fire" },
     { type: "float", key: "ghostAlpha", label: "Silhouette Opacity", min: 0.05, max: 0.8, default: 0.25, decimals: 2 },
-    { type: "select", key: "ghostColReal", label: "Real Rig Colour", options: GUN_COL_OPTS, default: "Cyan", desc: "Custom = the gun's Aim R / G / B" },
-    { type: "select", key: "ghostColHome", label: "Normal Spot Colour", options: GUN_COL_OPTS, default: "White" },
+    { type: "select", key: "ghostColReal", label: "Rig Mod Colour", options: GUN_COL_OPTS, default: "Cyan", desc: "the copy's colour while a rig mod has your rig. Custom = the custom aim color in the menu's Settings > Gun" },
+    { type: "select", key: "ghostColHome", label: "Frozen Rig Colour", options: GUN_COL_OPTS, default: "White" },
     { type: "select", key: "ghostColGun", label: "Rig Gun Preview Colour", options: GUN_COL_OPTS, default: "Purple" },
     { type: "button", label: "Retry Silhouettes", onClick: function () { run(function () { ghostsClear(); gs.ok = true; }); }, desc: "if they turned themselves off after an error" },
 
+    { type: "label", label: "Computer / Scoreboard", section: true },
+    { type: "bool", key: "compOn", label: "Computer Mods", default: false, desc: "custom start screen plus MODS and STATS pages (they replace Credits and Support in the up/down list). MODS: 1-9 toggle mods, 0 cycles the colour" },
+    { type: "bool", key: "compBlack", label: "Black Screen", default: true },
+    { type: "select", key: "compColor", label: "Screen / Board Colour", options: COMP_COLOR_NAMES, default: "Purple" },
+    { type: "text", key: "compTitle", label: "Start Screen Title", default: "GORILLA TAG // MODDED" },
+    { type: "text", key: "compMsg", label: "Start Screen Message", default: "have fun out there" },
+    { type: "bool", key: "boardColor", label: "Board Colour", default: false, desc: "tints the scoreboard and the wall screen with the colour above (only you)" },
+    { type: "bool", key: "boardInfo", label: "Scoreboard Info", default: false, desc: "tags after each name on the scoreboard, only you see them. runs the Player Inspector for fps / flags" },
+    { type: "bool", key: "boardIt", label: "Show IT", default: true },
+    { type: "bool", key: "boardMaster", label: "Show Master", default: true },
+    { type: "bool", key: "boardFps", label: "Show FPS", default: true, desc: "only for players whose rig sends their fps" },
+    { type: "bool", key: "boardFlags", label: "Show Mod Flags", default: true, desc: "the Player Inspector's flags: speed, reach, mod props..." },
+    { type: "float", key: "boardTagSize", label: "Tag Size", min: 0.4, max: 1, default: 0.6, decimals: 2, desc: "size of the IT / M / fps / flag tags vs the name" },
+    { type: "select", key: "boardFont", label: "Name Font", options: ["Game", "Thin", "Condensed", "Mono"], default: "Game", desc: "headset system fonts, only on text boards (not TMP)" },
+    { type: "float", key: "boardBtnSize", label: "Button Size", min: 0.3, max: 1, default: 0.7, decimals: 2, desc: "shrinks the mute / report buttons and speaker icon on each line" },
+    { type: "bool", key: "boardFit", label: "Shrink To Fit", default: true, desc: "long lines shrink instead of cutting off" },
     { type: "label", label: "World", section: true },
+    { type: "label", label: "Lucy (master only)" },
+    { type: "button", label: "Lucy: Chase Me", onClick: function () { run(function () { lucyChase(localP()); }); }, desc: "the halloween ghost, where the map has her loaded. as master you own her, so everyone sees it" },
+    { type: "button", label: "Lucy: Chase Random", onClick: function () { run(lucyRandom); } },
+    { type: "button", label: "Lucy: Bring To Me", onClick: function () { run(lucyBring); } },
+    { type: "button", label: "Lucy: Send Away", onClick: function () { run(lucyAway); } },
+    { type: "label", label: "Bugs / Beach Ball / Balloons" },
+    { type: "select", key: "hkKind", label: "Object", options: ["Bugs", "Bat", "Beach Ball", "Balloons", "All"], default: "Bugs", desc: "bugs, bat and beach ball are on newer copies (Apex era) and only where their map is loaded. balloons: any copy" },
+    { type: "bool", key: "hkHand", label: "Bring To Hand [G]", default: false, desc: "hold right grip: the nearest one sits in your hand. asks for ownership so everyone sees it; if refused only you do" },
+    { type: "bool", key: "hkGun", label: "Object Gun [G + T]", default: false, desc: "aim, pull the trigger: every one of them goes to the dot" },
+    { type: "bool", key: "hkOrbit", label: "Orbit Me", default: false, desc: "they circle around your head" },
+    { type: "button", label: "Bring All To Me", onClick: function () { run(hkBringAll); } },
+    { type: "button", label: "Pop Balloons", onClick: function () { run(hkPop); }, desc: "pops every balloon. yours pop for everyone, other people's only on your screen" },
+    { type: "select", key: "bugSpeed", label: "Bug & Bat Speed", options: ["Game", "Slow", "Fast"], default: "Game" },
     { type: "label", label: "Doors / Music" },
     { type: "button", label: "Open All Doors", onClick: function () { run(function () { doorSet(true, false); }); } },
     { type: "button", label: "Close All Doors", onClick: function () { run(function () { doorSet(false, false); }); } },
@@ -361,6 +412,9 @@ var DEFS = [
     { type: "bool", key: "projFeedback", label: "Shot Feedback", default: true, desc: "buzzes your right controller on every shot (where the game has it) and shows a 'sent' count so you know it fired" },
     { type: "bool", key: "projRain", label: "Projectile Rain (all)", default: false, desc: "drops the chosen projectile on every player" },
     { type: "bool", key: "projRainbow", label: "Random Projectile", default: false, desc: "picks a random projectile from the pool every shot" },
+    { type: "select", key: "projPattern", label: "Spam Pattern", options: ["Single", "Burst", "Ring", "Spread", "Sphere"], default: "Single", desc: "shape of each [G] spam shot: Single = one, Burst = Count straight ahead, Ring = Count in a circle around your aim, Spread = Count fanned out, Sphere = Count in every direction. same Projectile Delay between shots" },
+    { type: "int", key: "projCount", label: "Pattern Count", min: 1, max: 30, default: 8, desc: "how many projectiles each spam shot fires (Burst / Ring / Spread / Sphere)" },
+    { type: "float", key: "projSpread", label: "Pattern Spread (deg)", min: 0, max: 90, default: 20, decimals: 0, desc: "cone / ring angle for Ring and Spread" },
     { type: "label", label: "Network Prefabs" },
     { type: "button", label: "Scan Photon Prefabs", onClick: function () { run(prefabScan); } },
     { type: "int", key: "prefabIdx", label: "Prefab", min: 0, max: 80, default: 0, desc: "from the scan (the Status block shows the name). a typed name below wins" },
@@ -448,24 +502,12 @@ var DEFS = [
 
     { type: "label", label: "Protection / Performance", section: true },
     { type: "label", label: "Protection" },
-    { type: "bool", key: "rpcGuard", label: "RPC Flood Guard", default: true, desc: "drops a player's RPCs / game events past the limit each second (sound spam, vibrate spam, lag RPCs)" },
+    { type: "bool", key: "rpcGuard", label: "RPC Flood Guard", default: false, desc: "drops a player's RPCs / game events past the limit each second (sound spam, vibrate spam, lag RPCs). off by default: hooking PhotonNetwork.OnEvent aborts copies whose own OnEvent raises a managed exception (newer PUN bases, e.g. og taggers)" },
     { type: "int", key: "rpcMax", label: "Max RPCs Per Second Per Player", min: 10, max: 400, default: 60 },
-    { type: "bool", key: "rigGuard", label: "Rig Flood Guard", default: true, desc: "drops a player's rig sync events past the limit (freeze / lag all spams these). normal players send about 10 to 30 a second" },
+    { type: "bool", key: "rigGuard", label: "Rig Flood Guard", default: false, desc: "drops a player's rig sync events past the limit (freeze / lag all spams these). normal players send about 10 to 30 a second. off by default (same OnEvent-hook crash risk as RPC Flood Guard)" },
     { type: "int", key: "rigMax", label: "Max Rig Updates Per Second Per Player", min: 30, max: 400, default: 90 },
-    { type: "bool", key: "spawnGuard", label: "Spawn Flood Guard", default: true, desc: "drops network spawns / destroys past 30 a second from one player (prefab spam lag). off for 15 s after joining a room so the join burst always goes through" },
-    { type: "bool", key: "autoBlock", label: "Auto Block Flooders", default: true, desc: "a player who floods 3 seconds in a row gets all their events ignored for 15 seconds (room joins / leaves still go through)" },
-    { type: "label", label: "Low Memory / Performance" },
-    { type: "bool", key: "perfOn", label: "Low Memory Mode", default: true, desc: "turns the game's own graphics down so it uses far less RAM and runs smoother. the first apply hitches once while textures reload" },
-    { type: "select", key: "texLimit", label: "Texture Quality", options: ["Full", "Half", "Quarter"], default: "Half", desc: "half = about a quarter of the texture memory" },
-    { type: "float", key: "renderScale", label: "Render Resolution", min: 0.5, max: 1.0, default: 0.8, decimals: 2 },
-    { type: "bool", key: "noShadows", label: "No Shadows", default: true },
-    { type: "bool", key: "noMsaa", label: "No Anti-Aliasing", default: true, desc: "MSAA eye buffers are big on Quest" },
-    { type: "float", key: "lodBias", label: "Detail Distance (LOD bias)", min: 0.2, max: 2.0, default: 0.6, decimals: 1 },
-    { type: "select", key: "refresh", label: "Refresh Rate", options: ["Game", "72", "80", "90"], default: "72" },
-    { type: "select", key: "ffr", label: "Foveated Rendering", options: ["Game", "Off", "Low", "Medium", "High", "High Top"], default: "High" },
-    { type: "select", key: "fps", label: "FPS Cap", options: ["Off", "90", "72", "60", "45"], default: "Off" },
-    { type: "bool", key: "freeOnRoom", label: "Free Memory On Room Change", default: true, desc: "unloads assets nothing uses anymore + runs the garbage collector a few seconds after every room change" },
-    { type: "button", label: "Free Memory Now", onClick: function () { run(function () { freeMemory(true); }); } },
+    { type: "bool", key: "spawnGuard", label: "Spawn Flood Guard", default: false, desc: "drops network spawns / destroys past 30 a second from one player (prefab spam lag). off for 15 s after joining a room so the join burst always goes through. off by default (same OnEvent-hook crash risk as RPC Flood Guard)" },
+    { type: "bool", key: "autoBlock", label: "Auto Block Flooders", default: false, desc: "a player who floods 3 seconds in a row gets all their events ignored for 15 seconds (room joins / leaves still go through)" },
     { type: "label", label: "Game Fixes" },
     { type: "bool", key: "sbFix", label: "Scoreboard Error Fix", default: true, desc: "PEPSI's scoreboard lines threw an error every frame for every player without a rig (bots, extra players): ~125 logged exceptions a second. pauses those lines until their player has a rig" },
     { type: "bool", key: "quietLogs", label: "Mute Game Logs", default: false, desc: "turns off Unity's logger: no more logcat spam from the game (makes logcat useless for debugging the game while on)" },
@@ -895,19 +937,45 @@ function vibrate(pl) { statusRpc(pl, ["SetTaggedTime", "SetJoinTaggedTime"]); }
 function slow(pl) { statusRpc(pl, ["SetSlowedTime"]); }
 
 function matCount() { return opt(function () { return G.offRig.field("materialsToChangeTo").value.length; }, 0); }
-function setMatSelf(i) {
-    var did = false;
-    if (hasM(G.offRig.class, "ChangeMaterialLocal")) { safe("matlocal", function () { call(G.offRig, "ChangeMaterialLocal", [i]); }); did = true; }
-    if (C.VRRig && hasM(C.VRRig, "ChangeMaterial") && myNetRig()) { rpc(myView(), "ChangeMaterial", RT.All, [{ i: i }]); did = true; }
-    if (!did) {
-        G.offRig.field("setMatIndex").value = i;
-        if (!G.matWarned) { G.matWarned = true; notify("this copy has no material RPC: your material only changes on your screen (as master, use Infection Mat Spam)", 6, "warning", "GT Copy"); }
-    }
+// most copies kept VRRig.ChangeMaterial but not as an RPC, so sending it does nothing: only trust Photon's own RPC list
+function matRpc() {
+    if (G.matRpc === undefined) G.matRpc = hasM(C.VRRig, "ChangeMaterial") && opt(function () {
+        var l = pn("get_PhotonServerSettings").field("RpcList").value, n = l.method("get_Count").invoke();
+        for (var i = 0; i < n; i++) if (str(l.method("get_Item").invoke(i)) === "ChangeMaterial") return true;
+        return false;
+    }, false);
+    return G.matRpc;
 }
-function setMatOther(pl, i) {
-    if (!C.VRRig || !hasM(C.VRRig, "ChangeMaterial")) throw new Error("this copy has no ChangeMaterial RPC (use Infection Mat Spam as master)");
-    var r = rigOf(pl); if (!r) throw new Error("no rig for " + pname(pl));
-    rpc(viewOf(r), "ChangeMaterial", RT.All, [{ i: i }]);
+var matOv = {}, matAt = 0; // "me" or actor number -> { i: material, until: ms }
+// pl null = you. always shows on your screen; others see it through the RPC, or as tagged / normal colours when you're master
+function setMat(pl, i, spam) {
+    var n = matCount(), k = pl ? actor(pl) : "me";
+    if (i >= n) throw new Error(n ? "this copy only has materials 0 to " + (n - 1) : "this copy has no material list");
+    if (i || spam) matOv[k] = { i: i, until: spam ? Date.now() + 2 * Math.max(100, p.spamMs) + 500 : Infinity };
+    else if (matOv[k]) matOv[k].until = 0;
+    if (!inRoom()) return;
+    if (matRpc()) rpc(pl ? viewOf(rigOf(pl)) : myView(), "ChangeMaterial", RT.All, [{ i: i }]);
+    else if (isMaster() && !isTagMode() && alive(infList())) {
+        var t = pl || localP();
+        if (spam ? isTagged(t) : !i) untag(t); else masterTag(t);
+    } else if (!G.matWarned) { G.matWarned = true; notify("only you see this material. as master in infection, others see tagged / normal colours", 6, "warning", "GT Copy"); }
+}
+// the game repaints rigs when their tag state changes, so keep the picked material on until it's cleared
+function matStep(now, off) {
+    if (!off && now - matAt < 100) return; matAt = now;
+    Object.keys(matOv).forEach(function (k) {
+        if (p.chams && k !== "me" && !off) return; // chams own the skin, carry on when they're off
+        var o = matOv[k], done = off || now > o.until;
+        (k === "me" ? modRigs() : [rigsNow().byActor[k]]).forEach(function (r) {
+            if (alive(r)) safe("mat paint", function () {
+                var skin = fieldOf(r, ["mainSkin"]), m = r.field("materialsToChangeTo").value.get(done ? r.field("setMatIndex").value : o.i);
+                if (!alive(skin) || !alive(m)) return;
+                var cur = skin.method("get_sharedMaterial").invoke();
+                if (!alive(cur) || !cur.handle.equals(m.handle)) skin.method("set_sharedMaterial").invoke(m);
+            });
+        });
+        if (done) delete matOv[k];
+    });
 }
 function tapSound(idx) {
     if (C.VRRig && hasM(C.VRRig, "PlayHandTap") && myNetRig()) {
@@ -956,10 +1024,36 @@ function projPick() {
     var l = projLoad(); if (!l.length) throw new Error("no projectile pool in this copy");
     return p.projRainbow ? l[Math.floor(Math.random() * l.length)] : l[Math.min(p.projIdx, l.length - 1)];
 }
-function launchProj(from, velv) {
+function launchProj(from, velv, quiet) {
     var a = projArgs(from, velv);
     rpc(mgrView(), "LaunchSlingshotProjectile", RT.All, a.args);
     proj.sent = (proj.sent || 0) + 1; proj.lastName = a.name; proj.lastAt = Date.now();
+    if (p.projFeedback && !quiet) shotFeedback();
+}
+function cross3(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
+// one spam shot (origin, aim dir, speed) -> a set of velocity vectors in the chosen pattern
+function projPatternVels(dir, speed) {
+    var pat = p.projPattern || "Single", n = Math.max(1, Math.min(30, p.projCount || 1));
+    var d = norm3(dir); if (len3(d) < 1e-4) d = [0, 0, 1];
+    if (pat === "Single" || (n <= 1 && pat !== "Ring" && pat !== "Sphere")) return [mul3(d, speed)];
+    var up = Math.abs(d[1]) > 0.95 ? [1, 0, 0] : [0, 1, 0];
+    var right = norm3(cross3(d, up)), upv = norm3(cross3(right, d));
+    var t = Math.tan((p.projSpread || 20) * Math.PI / 180), out = [], i, a;
+    if (pat === "Ring") {
+        for (i = 0; i < n; i++) { a = 2 * Math.PI * i / n; out.push(mul3(norm3(add3(d, add3(mul3(right, Math.cos(a) * t), mul3(upv, Math.sin(a) * t)))), speed)); }
+    } else if (pat === "Spread") {
+        for (i = 0; i < n; i++) { a = n === 1 ? 0 : (i / (n - 1) - 0.5) * 2 * t; out.push(mul3(norm3(add3(d, mul3(right, a))), speed)); }
+    } else if (pat === "Sphere") {
+        var ga = Math.PI * (3 - Math.sqrt(5));
+        for (i = 0; i < n; i++) { var y = 1 - (i + 0.5) / n * 2, rr = Math.sqrt(Math.max(0, 1 - y * y)), th = ga * i; out.push(mul3([Math.cos(th) * rr, y, Math.sin(th) * rr], speed)); }
+    } else { // Burst: Count straight ahead, tiny fan so they don't perfectly overlap
+        for (i = 0; i < n; i++) { var j = (i - (n - 1) / 2) * 0.03; out.push(mul3(norm3(add3(d, add3(mul3(right, j), mul3(upv, j * 0.5)))), speed)); }
+    }
+    return out;
+}
+function launchProjPattern(origin, dir, speed) {
+    var vels = projPatternVels(dir, speed);
+    for (var i = 0; i < vels.length; i++) launchProj(origin, vels[i], true);
     if (p.projFeedback) shotFeedback();
 }
 // LaunchSlingshotProjectile arguments for a shot (also sent by the bots, from their own clients)
@@ -996,7 +1090,7 @@ function projStep(now) {
     var ms = Math.max(50, p.projDelay);
     if (p.projSpam && input.grip(1) && !playerGunOn() && !p.grabGun && !p.grapple && now - proj.last > ms) {
         proj.last = now;
-        safe("projectile spam", function () { var d = fwd(G.rightHand); launchProj(add3(pos3(G.rightHand), mul3(d, 0.2)), mul3(d, p.projSpeed)); });
+        safe("projectile spam", function () { var d = fwd(G.rightHand); launchProjPattern(add3(pos3(G.rightHand), mul3(d, 0.2)), d, p.projSpeed); });
     }
     // rain: other players' games only accept a shot that starts near the shooter's rig, so park your rig above
     // each target for a few frames (long enough to be sent), fire straight down from there, then move on
@@ -1226,7 +1320,7 @@ var rg = { headWas: null, handsWas: null, strobe: 0, strobeOn: false, tr: {}, cp
 function headOffs() { return modRigs().map(function (r) { return r.field("head").value.field("trackingRotationOffset").value; }); }
 function setV(v, x, y, z) { v.field("x").value = x; v.field("y").value = y; v.field("z").value = z; }
 function rigModStep(now) {
-    var hs = opt(headOffs, []);
+    var hs = p.headMod !== "Off" || rg.headWas ? opt(headOffs, []) : [];
     if (hs.length) {
         if (p.headMod !== "Off") {
             if (!rg.headWas) rg.headWas = hs.map(function (h) { return X(h); });
@@ -1246,7 +1340,7 @@ function rigModStep(now) {
         } else if (rg.headWas) { hs.forEach(function (h, i) { var w = rg.headWas[i] || rg.headWas[0]; setV(h, w[0], w[1], w[2]); }); rg.headWas = null; }
     }
     var hands = ["leftHand", "rightHand"];
-    var hrs = modRigs();
+    var hrs = p.noHands || rg.handsWas ? modRigs() : [];
     if (p.noHands) {
         if (!rg.handsWas) rg.handsWas = hrs.map(function (r) { return hands.map(function (n) { return X(r.field(n).value.field("trackingPositionOffset").value); }); });
         hrs.forEach(function (r) { hands.forEach(function (n) { r.field(n).value.field("trackingPositionOffset").value.field("y").value = 999; }); });
@@ -1303,21 +1397,9 @@ function connectRegion() {
     safe("disc", function () { pn("Disconnect", []); });
     setTimeout(function () { mainThread(function () { safe("region", function () { pn("ConnectToRegion", [Il2Cpp.string(r)]); notify("connecting to " + r, 3, "info", "Room"); }); }); }, 1500);
 }
-// Starseed strips Application.set_targetFrameRate from metadata: fall back to the engine's internal call
-function setTargetFps(v) {
-    var A = core().class("UnityEngine.Application");
-    if (hasM(A, "set_targetFrameRate")) { A.method("set_targetFrameRate").invoke(v); return; }
-    var f = icall("UnityEngine.Application::set_targetFrameRate", "void", ["int"]);
-    if (!f) throw new Error("no set_targetFrameRate in this copy");
-    f(v);
-}
-function fpsStep() {
-    if (p.fps === rg.fps) return;
-    rg.fps = p.fps;
-    setTargetFps(p.fps === "Off" ? -1 : parseInt(p.fps, 10));
-}
 function moveExtraStep(dt) {
     if (p.lowGrav) G.rb.method("AddForce", 2).invoke([0, 6.5, 0], 5);
+    if (!p.dash && !p.ironMan && !p.checkpoint) { rg.prevA = rg.prevX = rg.prevY = true; return; }
     var a = !!input.primary(1), x = !!input.primary(0), y = !!input.secondary(0);
     if (p.dash && a && !rg.prevA && !p.ghost) G.rb.method("set_velocity").invoke(mul3(fwd(G.head), p.dashPow));
     if (p.ironMan) {
@@ -1417,114 +1499,6 @@ function tryOnStep(now) {
     }
 }
 
-// ------------------------------------------------------------------------------------------
-// low memory / performance. Unity's QualitySettings setters are stripped from some copies' metadata, so they are
-// called through the engine's internal calls (il2cpp_resolve_icall), and refresh rate / foveation go straight
-// to libOVRPlugin's exports (works even where the OVR C# classes are obfuscated)
-// ------------------------------------------------------------------------------------------
-var icalls = {};
-function icall(name, ret, args) {
-    var key = name + "|" + ret + "|" + args.join(",");
-    if (icalls[key] !== undefined) return icalls[key];
-    var fn = null;
-    try {
-        var ra = Il2Cpp.module.findExportByName("il2cpp_resolve_icall");
-        if (!ra) throw new Error("no il2cpp_resolve_icall");
-        var res = new NativeFunction(ra, "pointer", ["pointer"]);
-        var ptr = res(Memory.allocUtf8String(name));
-        if (!ptr.isNull()) fn = new NativeFunction(ptr, ret, args);
-    } catch (e) { log("icall " + name + ": " + e); }
-    return (icalls[key] = fn);
-}
-function ovrp(name, ret, args) {
-    var key = "ovrp|" + name;
-    if (icalls[key] !== undefined) return icalls[key];
-    var fn = null;
-    try {
-        var mod = Process.findModuleByName("libOVRPlugin.so");
-        var a = mod ? mod.findExportByName(name) : null;
-        if (a) fn = new NativeFunction(a, ret, args);
-    } catch (e) { log("ovrp " + name + ": " + e); }
-    return (icalls[key] = fn);
-}
-function qset(prop, type, v) { var f = icall("UnityEngine.QualitySettings::set_" + prop, "void", [type]); if (!f) throw new Error("no QualitySettings." + prop); f(v); }
-function qget(prop, type) { var f = icall("UnityEngine.QualitySettings::get_" + prop, type, []); return f ? f() : null; }
-var perf2 = { applied: "", orig: null, at: 0, freeAt: 0, freed: 0, last: "" };
-function perfWant() {
-    if (!p.perfOn) return "off";
-    return [p.texLimit, p.renderScale, p.noShadows, p.noMsaa, p.lodBias, p.refresh, p.ffr].join("|");
-}
-function perfSaveOrig() {
-    if (perf2.orig) return;
-    perf2.orig = {
-        tex: opt(function () { return qget("masterTextureLimit", "int"); }, 0),
-        shadows: opt(function () { return qget("shadows", "int"); }, null),
-        shadowDist: opt(function () { return qget("shadowDistance", "float"); }, null),
-        aa: opt(function () { return qget("antiAliasing", "int"); }, null),
-        lod: opt(function () { return qget("lodBias", "float"); }, null),
-        lights: opt(function () { return qget("pixelLightCount", "int"); }, null),
-        scale: opt(function () { return Number(tryClass(["UnityEngine.XR.XRSettings"], [img("UnityEngine.VRModule"), img("UnityEngine.XRModule")]).method("get_eyeTextureResolutionScale").invoke()); }, 1),
-        ffr: opt(function () { var b = Memory.alloc(4); ovrp("ovrp_GetTiledMultiResLevel", "int", ["pointer"])(b); return b.readS32(); }, null),
-    };
-}
-function setRenderScale(v) {
-    var XS = tryClass(["UnityEngine.XR.XRSettings"], [img("UnityEngine.VRModule"), img("UnityEngine.XRModule")]);
-    if (XS && hasM(XS, "set_eyeTextureResolutionScale")) { XS.method("set_eyeTextureResolutionScale").invoke(v); return; }
-    var f = icall("UnityEngine.XR.XRSettings::set_eyeTextureResolutionScale", "void", ["float"]); if (f) f(v);
-}
-function perfApply() {
-    var want = perfWant();
-    if (want === perf2.applied) return;
-    perfSaveOrig();
-    var o = perf2.orig, done = [];
-    if (want === "off") {
-        safe("perf restore", function () {
-            if (o.tex !== null) qset("masterTextureLimit", "int", o.tex);
-            if (o.shadows !== null) qset("shadows", "int", o.shadows);
-            if (o.shadowDist !== null) qset("shadowDistance", "float", o.shadowDist);
-            if (o.aa !== null) qset("antiAliasing", "int", o.aa);
-            if (o.lod !== null) qset("lodBias", "float", o.lod);
-            if (o.lights !== null) qset("pixelLightCount", "int", o.lights);
-            setRenderScale(o.scale || 1);
-            if (o.ffr !== null) { var f = ovrp("ovrp_SetTiledMultiResLevel", "int", ["int"]); if (f) f(o.ffr); }
-        });
-        perf2.applied = want; perf2.last = "restored the game's settings"; return;
-    }
-    safe("perf textures", function () { qset("masterTextureLimit", "int", p.texLimit === "Quarter" ? 2 : p.texLimit === "Half" ? 1 : 0); done.push("textures " + p.texLimit); });
-    safe("perf scale", function () { setRenderScale(p.renderScale); done.push("scale " + p.renderScale); });
-    safe("perf shadows", function () {
-        if (p.noShadows) { qset("shadows", "int", 0); qset("shadowDistance", "float", 0); qset("pixelLightCount", "int", 0); done.push("no shadows"); }
-        else if (o.shadows !== null) { qset("shadows", "int", o.shadows); if (o.shadowDist !== null) qset("shadowDistance", "float", o.shadowDist); if (o.lights !== null) qset("pixelLightCount", "int", o.lights); }
-    });
-    safe("perf msaa", function () { if (p.noMsaa) { qset("antiAliasing", "int", 0); done.push("no MSAA"); } else if (o.aa !== null) qset("antiAliasing", "int", o.aa); });
-    safe("perf lod", function () { qset("lodBias", "float", p.lodBias); done.push("lod " + p.lodBias); });
-    safe("perf refresh", function () {
-        if (p.refresh === "Game") return;
-        var f = ovrp("ovrp_SetSystemDisplayFrequency", "int", ["float"]); if (!f) throw new Error("no ovrp_SetSystemDisplayFrequency");
-        f(parseFloat(p.refresh)); done.push(p.refresh + " Hz");
-    });
-    safe("perf ffr", function () {
-        if (p.ffr === "Game") return;
-        var lv = { "Off": 0, "Low": 1, "Medium": 2, "High": 3, "High Top": 4 }[p.ffr];
-        var f = ovrp("ovrp_SetTiledMultiResLevel", "int", ["int"]); if (!f) throw new Error("no ovrp_SetTiledMultiResLevel");
-        f(lv); done.push("FFR " + p.ffr);
-    });
-    perf2.applied = want; perf2.last = done.join(", ");
-    log("low memory mode: " + perf2.last);
-}
-function freeMemory(manual) {
-    var t0 = Date.now();
-    var R = core().class("UnityEngine.Resources");
-    if (hasM(R, "UnloadUnusedAssets")) R.method("UnloadUnusedAssets").invoke();
-    else { var f = icall("UnityEngine.Resources::UnloadUnusedAssets", "pointer", []); if (f) f(); }
-    safe("gc", function () { Il2Cpp.corlib.class("System.GC").method("Collect", 0).invoke(); });
-    perf2.freed++;
-    if (manual) notify("freed unused memory (" + (Date.now() - t0) + " ms)", 3, "success", "Low Memory");
-}
-function perfStep(now) {
-    if (now - perf2.at > 1000) { perf2.at = now; perfApply(); }
-    if (perf2.freeAt && now >= perf2.freeAt) { perf2.freeAt = 0; safe("free memory", function () { freeMemory(false); }); }
-}
 
 // ------------------------------------------------------------------------------------------
 // protection: hook PhotonNetwork.OnEvent and drop floods per sender before PUN runs them
@@ -1646,6 +1620,11 @@ function nameStep(now) {
         var t = String(p.scrollText || " ").toUpperCase().replace(/[^A-Z0-9 ]/g, "");
         if (!t.trim()) t = "MONKE ";
         var w = t + t; n = w.substr(nc.i % t.length, 12).replace(/ /g, "");
+    } else if (p.nameMode === "Clock") {
+        var d = new Date(), h = d.getHours() % 12 || 12, pad = function (v) { return (v < 10 ? "0" : "") + v; };
+        n = h + pad(d.getMinutes()) + pad(d.getSeconds()) + (d.getHours() < 12 ? "AM" : "PM");
+    } else if (p.nameMode === "Player Count") {
+        n = "PLAYERS" + (others().length + 1);
     } else if (p.nameMode === "Random Letters") {
         var A = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"; for (var k = 0; k < 8; k++) n += A[Math.floor(Math.random() * A.length)];
     } else {
@@ -1686,6 +1665,40 @@ function setMaxPlayers() {
     findM(r.class, "set_MaxPlayers", 1).bind(r).invoke(p.maxPlayers);
     notify("max players " + p.maxPlayers, 3, "info", "Room");
 }
+// leave (if needed), wait until back on the master server, then CreateRoom with our own RoomOptions
+function createRoom() {
+    var code = cleanName(p.crCode);
+    if (!code) { var A = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"; for (var i = 0; i < 6; i++) code += A[Math.floor(Math.random() * 26)]; }
+    var mode = String(p.crMode || "").trim() || opt(function () { return getRoomProp("gameMode"); }, "") || "forestDEFAULTINFECTION";
+    if (!/INFECTION|HUNT|BATTLE|CASUAL/.test(mode)) notify("game mode string has no INFECTION / CASUAL / HUNT / BATTLE: GorillaNot may call it an invalid game mode and players leave", 5, "warning", "Room");
+    var RO = tryClass(["Photon.Realtime.RoomOptions"], [img("PhotonRealtime"), C.punImg]);
+    if (!RO || !findM(C.PN, "CreateRoom")) throw new Error("this copy has no PhotonNetwork.CreateRoom");
+    markIntent(); rj.pending = false; hop.on = false;
+    if (inRoom()) leaveRoom();
+    notify("creating " + code + " ...", 3, "info", "Room");
+    var tries = 0;
+    (function wait() {
+        setTimeout(function () { mainThread(function () {
+            var ready = !inRoom() && opt(function () { return !!pn("get_IsConnectedAndReady"); }, false);
+            if (!ready) { if (++tries < 40) { markIntent(); wait(); } else notify("timed out waiting for the master server", 4, "error", "Room"); return; }
+            safe("create room", function () {
+                var o = RO.new();
+                o.field("MaxPlayers").value = Math.min(255, p.crMax);
+                var vis = !p.crHidden;
+                if (!opt(function () { o.method("set_IsVisible").invoke(vis); return true; }, false)) o.field("isVisible").value = vis;
+                if (!opt(function () { o.method("set_IsOpen").invoke(true); return true; }, false)) o.field("isOpen").value = true;
+                var HK = tryClass(["ExitGames.Client.Photon.Hashtable"], [phImg()]);
+                var h = HK.new(); findM(HK, "set_Item", 2).bind(h).invoke(Il2Cpp.string("gameMode"), Il2Cpp.string(mode));
+                o.field("CustomRoomProperties").value = h;
+                o.field("CustomRoomPropertiesForLobby").value = Il2Cpp.array(Il2Cpp.corlib.class("System.String"), [Il2Cpp.string("gameMode")]);
+                var m = findM(C.PN, "CreateRoom"), args = [Il2Cpp.string(code), o];
+                for (var k = 2; k < m.parameterCount; k++) args.push(NULL);
+                var ok = m.invoke.apply(m, args);
+                notify(ok ? "room " + code + " (" + p.crMax + " max, " + (vis ? "public" : "hidden") + ", " + mode + ")" : "Photon refused CreateRoom", 4, ok ? "success" : "error", "Room");
+            });
+        }); }, 500);
+    })();
+}
 var info = { at: 0, lines: [], players: [] };
 function infoStep(now) {
     if (now - info.at < 1000) return;
@@ -1710,12 +1723,11 @@ function infoStep(now) {
 }
 
 // ------------------------------------------------------------------------------------------
-// guns (aim line from the right hand). every gun (tag / vibrate / slow / mat / teleport / prefab / rig / ID / grab /
-// grapple) draws through gunDraw: one line + end dot, the aim colour while aiming, the lock colour once it snaps
-// onto a target. the Gun Look settings shape it (colours, width, pattern, curve maths, end dot, buzz + sounds)
+// guns (aim line from the right hand). the menu draws the line + does the lock (plugin.gun, looks in Settings > Gun)
 // ------------------------------------------------------------------------------------------
-var gun = { line: null, dot: null, last: 0, lineMat: null, dotMat: null, dotRend: null, dotShape: "", tex: null, texKey: "",
-    shown: false, drew: false, wasLocked: false, end: null, at: 0, n: 0, wKey: "", cKey: "", vKey: "", dKey: "", jit: null, jitAt: 0, buzzAt: 0, sndAt: 0 };
+var GUN = plugin.gun || { range: 512, color: function () { return [1, 1, 1]; }, draw: function () {}, fired: function () {},
+    step: function (t) { if (t && !gun.told) { gun.told = true; notify("guns need menu v1.12 or newer, update the menu", 6, "warning", "Guns"); } return null; } };
+var gun = { last: 0, told: false };
 var matCache = {};
 function gunMat(c) {
     var key = c.join(",");
@@ -1737,216 +1749,31 @@ function gunMatNew(c) {
     m.method("set_color").invoke(c);
     return m;
 }
-var GUN_PRIM = { Sphere: 0, Capsule: 1, Cylinder: 2, Cube: 3 };
-function gunDotNew() {
-    var dot = C.GameObject.method("CreatePrimitive").invoke(GUN_PRIM[p.gunDotShape] !== undefined ? GUN_PRIM[p.gunDotShape] : 0);
-    safe("dotcol", function () { C.UObject.method("Destroy", 1).invoke(dot.method("GetComponent", 1).invoke(physics().class("UnityEngine.Collider").type.object)); });
-    if (!alive(gun.dotMat)) gun.dotMat = gunMatNew([1, 1, 1, 1]);
-    gun.dotRend = dot.method("GetComponent", 1).invoke(core().class("UnityEngine.Renderer").type.object);
-    gun.dotRend.method("set_material").invoke(gun.dotMat);
-    safe("dot shadows", function () { gun.dotRend.method("set_shadowCastingMode").invoke(0); gun.dotRend.method("set_receiveShadows").invoke(false); });
-    safe("dontdestroy", function () { C.UObject.method("DontDestroyOnLoad").invoke(dot); });
-    gun.dotShape = p.gunDotShape; gun.dKey = ""; gun.cKey = "";
-    return dot;
-}
-function gunObjs() {
-    // scene change destroyed them
-    if (gun.line && (!alive(gun.line.go) || !alive(gun.dot) || !alive(gun.line.lr) || !alive(gun.lineMat) || !alive(gun.dotMat))) gunClear();
-    if (gun.line && gun.dotShape !== p.gunDotShape) {
-        safe("dot reshape", function () { C.UObject.method("Destroy", 1).invoke(gun.dot); });
-        gun.dot = gunDotNew(); gun.dot.method("SetActive").invoke(gun.shown && p.gunDotShape !== "None");
-    }
-    if (gun.line) return;
-    var go = C.GameObject.alloc(); go.method(".ctor", 1).invoke(Il2Cpp.string("gtc_gun_line"));
-    var LR = tryClass(["UnityEngine.LineRenderer"], [core()]);
-    var lr = go.method("AddComponent", 1).invoke(LR.type.object);
-    safe("gun line setup", function () { lr.method("set_useWorldSpace").invoke(true); lr.method("set_numCapVertices").invoke(4); lr.method("set_numCornerVertices").invoke(2); });
-    safe("gun line shadows", function () { lr.method("set_shadowCastingMode").invoke(0); lr.method("set_receiveShadows").invoke(false); });
-    safe("gun line tile", function () { lr.method("set_textureMode").invoke(1); }); // Tile: the pattern repeats per metre
-    gun.lineMat = gunMatNew([1, 1, 1, 1]);
-    lr.method("set_material").invoke(gun.lineMat);
-    safe("dontdestroy", function () { C.UObject.method("DontDestroyOnLoad").invoke(go); });
-    gun.line = { go: go, lr: lr }; gun.n = 0; gun.wKey = gun.cKey = gun.vKey = gun.texKey = "";
-    gun.dot = gunDotNew();
-    gun.shown = true; gunShow(false);
-}
-function gunShow(on) {
-    if (!gun.line) { gun.shown = false; return; }
-    if (on === gun.shown) return;
-    gun.shown = on;
-    safe("gun show", function () { gun.line.go.method("SetActive").invoke(on); gun.dot.method("SetActive").invoke(on && p.gunDotShape !== "None"); });
-}
-function gunClear() {
-    try { if (gun.line) { C.UObject.method("Destroy", 1).invoke(gun.line.go); C.UObject.method("Destroy", 1).invoke(gun.dot); } } catch (e) {}
-    [gun.lineMat, gun.dotMat, gun.tex].forEach(function (o) { try { if (alive(o)) C.UObject.method("Destroy", 1).invoke(o); } catch (e) {} });
-    gun.line = gun.dot = gun.lineMat = gun.dotMat = gun.tex = gun.dotRend = null; gun.shown = false; gun.end = null;
-}
-// end of frame: hide the line when no gun drew it this frame
-function gunEnd() { if (!gun.drew && gun.shown) { gunShow(false); gun.wasLocked = gun.wasSugg = false; } gun.drew = false; }
-
-// pattern: a 16 px alpha mask tiled along the line (GUI/Text + Sprites shaders read it; Unlit/Color draws solid)
-var GUN_MASK = {
-    Dashed: function (i) { return i < 10; },
-    Dotted: function (i) { return i % 8 < 3; },
-    "Dash Dot": function (i) { return i < 8 || (i >= 11 && i < 13); },
-    Beads: function (i) { var x = (i % 8) - 3.5; return Math.max(0, 1 - Math.abs(x) / 4); }
-};
-function gunTex() {
-    var pat = GUN_MASK[p.gunPattern] ? p.gunPattern : "Solid";
-    if (gun.texKey === pat && (pat === "Solid" || alive(gun.tex))) return;
-    gun.texKey = pat;
-    if (pat === "Solid") { safe("gun tex off", function () { gun.lineMat.method("set_mainTexture").invoke(NULL); }); return; }
-    if (!alive(gun.tex)) {
-        var T = core().class("UnityEngine.Texture2D"), t = T.alloc();
-        t.method(".ctor", 2).invoke(16, 1);
-        safe("gun tex wrap", function () { t.method("set_wrapMode").invoke(0); t.method("set_filterMode").invoke(0); });
-        gun.tex = t;
-    }
-    var f = GUN_MASK[pat];
-    for (var i = 0; i < 16; i++) { var a = f(i); gun.tex.method("SetPixel", 3).invoke(i, 0, [1, 1, 1, a === true ? 1 : a === false ? 0 : a]); }
-    gun.tex.method("Apply", 0).invoke();
-    gun.lineMat.method("set_mainTexture").invoke(gun.tex);
-}
-var GUN_COLS = { White: [1, 1, 1], Red: [1, 0.2, 0.2], Orange: [1, 0.55, 0.1], Yellow: [1, 0.95, 0.2], Green: [0.2, 1, 0.3],
-    Cyan: [0.2, 0.95, 1], Blue: [0.25, 0.45, 1], Purple: [0.65, 0.3, 1], Pink: [1, 0.4, 0.8], Black: [0.05, 0.05, 0.05] };
-function gunCol(name, rgb, t) {
-    if (name === "Rainbow") return hsv((t * 0.5) % 1);
-    if (name === "Custom") return rgb;
-    return GUN_COLS[name] || [1, 1, 1];
-}
-function cross3(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
-function unit3(v) { var l = len3(v); return l > 1e-5 ? mul3(v, 1 / l) : [0, 0, 1]; }
-function tri(x) { x = x - Math.floor(x); return 4 * Math.abs(x - 0.5) - 1; } // triangle wave, period 1, -1..1
-
-// the line's points: the shape maths. f runs 0 (hand) to 1 (tip); env pins both ends so waves start + end on the line
-function gunPoints(from, to, aimDir, t, now) {
-    var d = sub3(to, from), L = len3(d), dir = unit3(d), shape = p.gunCurve;
-    var n = shape === "Straight" ? 2 : Math.max(3, p.gunPoints);
-    var up = Math.abs(dir[1]) > 0.95 ? [1, 0, 0] : [0, 1, 0];
-    var r = unit3(cross3(dir, up)), u = cross3(r, dir);
-    var A = p.gunAmp, cyc = p.gunFreq * L, ph = t * p.gunWaveSpeed;
-    var ctrl = add3(from, mul3(aimDir, L * p.gunBend)); // bend: leaves the hand straight, curves into the target
-    if (shape === "Lightning" && (!gun.jit || gun.jit.length !== n * 2 || now - gun.jitAt > 70)) {
-        gun.jitAt = now; gun.jit = [];
-        for (var k = 0; k < n * 2; k++) gun.jit.push(Math.random() * 2 - 1);
-    }
-    var pts = [];
-    for (var i = 0; i < n; i++) {
-        var f = i / (n - 1), env = Math.sin(Math.PI * f), base, off = 0, off2 = 0;
-        if (shape === "Bend") { var g = 1 - f; base = add3(add3(mul3(from, g * g), mul3(ctrl, 2 * g * f)), mul3(to, f * f)); }
-        else base = add3(from, mul3(d, f));
-        switch (shape) {
-            case "Sine Wave": off = Math.sin(2 * Math.PI * cyc * f - ph) * env; break;
-            case "Spiral": var th = 2 * Math.PI * cyc * f - ph; off = Math.cos(th) * env; off2 = Math.sin(th) * env; break;
-            case "Zigzag": off = tri(cyc * f - ph / (2 * Math.PI)) * env; break;
-            case "Lightning": off = gun.jit[i * 2] * env; off2 = gun.jit[i * 2 + 1] * env; break;
-            case "Pulse Wave": var c0 = (ph / (2 * Math.PI)) % 1, x = (f - c0) * 8; off = Math.exp(-x * x) * env * 1.5; break;
-            case "Heartbeat": var hb = (t * p.gunWaveSpeed * 0.25) % 1, y = (f - hb) * 14; off = (Math.exp(-y * y) - 0.5 * Math.exp(-(y - 1.2) * (y - 1.2))) * env * 1.5; break;
-        }
-        pts.push(add3(base, add3(mul3(u, off * A), mul3(r, off2 * A))));
-    }
-    return pts;
-}
-
-// draw the gun line from the hand to `to`. state: 0 / false = aiming, 1 = suggestion (over a target, trigger not held:
-// locked colour but dimmed, no pulse), 2 / true = locked (full locked colour, dot pulse, lock buzz + sound)
-function gunDraw(from, to, state, now) {
-    var locked = state === true || state === 2, sugg = state === 1;
-    gunObjs();
-    gun.drew = true;
-    if (!gun.shown) gun.end = null; // reappearing: the smoothed tip starts at the aim point, not where it was
-    var t = now / 1000, dt = gun.at ? Math.min(0.1, (now - gun.at) / 1000) : 0.016; gun.at = now;
-    // end smoothing: the tip trails the aim point (frame-rate independent)
-    if (!gun.end || p.gunSmooth <= 0) gun.end = to;
-    else { var k = 1 - Math.pow(p.gunSmooth, dt * 60); gun.end = add3(gun.end, mul3(sub3(to, gun.end), k)); }
-    var end = gun.end, lr = gun.line.lr;
-    var pts = gunPoints(from, end, fwd(G.rightHand), t, now);
-    if (gun.n !== pts.length) { lr.method("set_positionCount").invoke(pts.length); gun.n = pts.length; }
-    for (var i = 0; i < pts.length; i++) lr.method("SetPosition").invoke(i, pts[i]);
-
-    // width (pulse breathes it), taper thins the tip
-    var w = p.gunWidth * (p.gunPattern === "Pulse" ? 0.75 + 0.5 * (0.5 + 0.5 * Math.sin(t * 8)) : 1) * (locked && p.gunLockThick ? 1.6 : 1);
-    var wk = w.toFixed(4) + "/" + p.gunTaper;
-    if (gun.wKey !== wk) { gun.wKey = wk; lr.method("set_startWidth").invoke(w); lr.method("set_endWidth").invoke(w * (1 - p.gunTaper * 0.95)); }
-
-    // colour
-    var cAim = gunCol(p.gunCol, [p.gunR, p.gunG, p.gunB], t), cLock = gunCol(p.gunLockCol, [p.gunLR, p.gunLG, p.gunLB], t);
-    var c = locked || sugg ? cLock : cAim, grad = p.gunPattern === "Gradient";
-    var a = p.gunAlpha * (sugg ? 0.45 : 1);
-    if (p.gunPattern === "Strobe") a *= Math.floor(t * 14) % 2 ? 1 : 0.15;
-    var col = grad ? [1, 1, 1, a] : [c[0], c[1], c[2], a], ck = col.map(function (x) { return x.toFixed(2); }).join(",") + "|" + c.map(function (x) { return x.toFixed(2); }).join(",");
-    if (gun.cKey !== ck) { gun.cKey = ck; gun.lineMat.method("set_color").invoke(col); gun.dotMat.method("set_color").invoke([c[0], c[1], c[2], Math.max(a, 0.6)]); }
-    // vertex colours (times the material colour): Fade goes see-through at the hand, Gradient runs aim colour at the
-    // hand -> lock colour at the tip (locked: lock colour all the way)
-    var vs = [1, 1, 1, 1], ve = [1, 1, 1, 1];
-    if (p.gunPattern === "Fade") vs = [1, 1, 1, 0.05];
-    if (grad) { var g0 = locked ? cLock : cAim; vs = [g0[0], g0[1], g0[2], 1]; ve = [cLock[0], cLock[1], cLock[2], 1]; }
-    var vk = vs.concat(ve).map(function (x) { return x.toFixed(2); }).join(",");
-    if (gun.vKey !== vk) { gun.vKey = vk; safe("gun vcol", function () { lr.method("set_startColor").invoke(vs); lr.method("set_endColor").invoke(ve); }); }
-
-    // pattern texture + flow
-    gunTex();
-    if (gun.texKey !== "Solid") safe("gun flow", function () {
-        gun.lineMat.method("set_mainTextureScale").invoke([p.gunPatScale, 1]);
-        gun.lineMat.method("set_mainTextureOffset").invoke([-((t * p.gunFlow) % 1), 0]);
-    });
-
-    // end dot
-    if (p.gunDotShape !== "None") {
-        var s = p.gunDotSize * (locked && p.gunDotPulse ? 1 + 0.3 * Math.sin(t * 12) : 1);
-        tr(gun.dot).method("set_position").invoke(end);
-        var dk = s.toFixed(3);
-        if (gun.dKey !== dk) { gun.dKey = dk; tr(gun.dot).method("set_localScale").invoke([s, s, s]); }
-    }
-    gunShow(true);
-
-    // feedback
-    if (locked && !gun.wasLocked) { gunBuzz(p.gunHapStr * 0.6, 0.04); gunSnd(p.gunSndLock); }
-    if (sugg && !gun.wasSugg) gunBuzz(p.gunHapStr * 0.2, 0.02);
-    if (p.gunHapAim && now - gun.buzzAt > 120) { gun.buzzAt = now; gunBuzz(p.gunHapStr * (locked ? 0.3 : 0.12), 0.02); }
-    gun.wasLocked = locked; gun.wasSugg = sugg;
-}
-// a gun did something (shot, tag, grab, hook): stronger buzz + the fire sound
-function gunFired() { gunBuzz(p.gunHapStr, 0.07); gunSnd(p.gunSndFire); }
-function gunBuzz(amp, dur) {
-    if (!p.gunHaptic || amp <= 0 || !hasM(G.tagger.class, "StartVibration")) return;
-    safe("gun buzz", function () { call(G.tagger, "StartVibration", [false, Math.min(1, amp), dur]); });
-}
-// the game's hand-tap sounds played on your own (offline) rig: only you hear them, nothing goes over the network
-function gunSnd(idx) {
-    var now = Date.now();
-    if (!p.gunSound || now - gun.sndAt < 60 || !alive(G.offRig) || !hasM(G.offRig.class, "PlayHandTapLocal")) return;
-    gun.sndAt = now;
-    safe("gun sound", function () { call(G.offRig, "PlayHandTapLocal", [idx, false, p.gunSndVol]); });
-}
+function gunDraw(from, to, state) { GUN.draw(from, to, state, fwd(G.rightHand)); }
 
 function aimRay() {
     var start = pos3(G.rightHand), dir = fwd(G.rightHand);
-    var hits = physics().class("UnityEngine.Physics").method("RaycastAll", 4).invoke(add3(start, mul3(dir, 0.25)), dir, p.gunRange, -129);
+    var hits = physics().class("UnityEngine.Physics").method("RaycastAll", 4).invoke(add3(start, mul3(dir, 0.25)), dir, GUN.range, -129);
     var best = null, bd = Infinity;
     for (var i = 0; hits && i < hits.length; i++) { var pt = X(hits.get(i).method("get_point").invoke()), d = len3(sub3(pt, start)); if (d > 0.01 && d < bd) { bd = d; best = pt; } }
-    return { from: start, to: best || add3(start, mul3(dir, Math.min(30, p.gunRange))) };
+    return { from: start, to: best || add3(start, mul3(dir, Math.min(30, GUN.range))), dir: dir };
 }
-function nearestRig(p3, maxD) {
-    var best = null, bd = maxD;
-    rigsNow().list.forEach(function (e) { var d = len3(sub3(rigBody(e.rig), p3)); if (d < bd) { bd = d; best = e.rig; } });
-    return best;
-}
+function gunTargets() { return rigsNow().list.map(function (e) { return { id: e.rig.handle.toString(), pos: rigBody(e.rig), rig: e.rig }; }); }
 // the guns that aim at players (grab + grapple draw their own line when none of these are on)
 function playerGunOn() {
     return p.tagGun || p.vibGun || p.slowGun || p.matGun || p.teleGun || p.prefabGun || p.rigGun || p.idGun ||
         p.followGun || p.copyGun || p.masterGun || p.untagGun || p.huntGun || p.muteGun || p.hideGun || p.inspectGun ||
-        p.trackGun || p.botWearGun || p.projGun || p.launchGun || p.platGun;
+        p.trackGun || p.botWearGun || p.projGun || p.launchGun || p.platGun || p.lucyGun;
 }
 // one gun action: errors (needs master, not in this copy...) show as a notification instead of vanishing into the log
 function gunDo(name, fn) { try { fn(); return true; } catch (e) { notify(String(e && e.message || e).slice(0, 120), 3, "warning", name); return false; } }
 // v3.12 guns
-var gx = { plats: [], prevT: false, rideBy: false, projAt: 0, rigPrev: null };
+var gx = { plats: [], rideBy: false, projAt: 0, rigPrev: null };
 function gunPlat(at) {
     var go = C.GameObject.method("CreatePrimitive").invoke(3);
     tr(go).method("set_localScale").invoke([p.platGunSize, 0.04, p.platGunSize]);
     setPos(go, at);
-    safe("plat col", function () { var c = gunCol(p.gunLockCol, [p.gunLR, p.gunLG, p.gunLB], Date.now() / 1000); go.method("GetComponent", 1).invoke(core().class("UnityEngine.Renderer").type.object).method("set_material").invoke(gunMat([c[0], c[1], c[2], 1])); });
+    safe("plat col", function () { var c = GUN.color("Locked"); go.method("GetComponent", 1).invoke(core().class("UnityEngine.Renderer").type.object).method("set_material").invoke(gunMat([c[0], c[1], c[2], 1])); });
     gx.plats.push(go);
     while (gx.plats.length > p.platGunMax) { var o = gx.plats.shift(); safe("plat old", function () { C.UObject.method("Destroy", 1).invoke(o); }); }
 }
@@ -1967,6 +1794,7 @@ function gunOnLock(pl) {
     if (p.hideGun) { if (mh.hidden[a0]) delete mh.hidden[a0]; else mh.hidden[a0] = 1; mh.at = 0; notify((mh.hidden[a0] ? "hid " : "unhid ") + name, 2, "info", "Hide Gun"); did = true; }
     if (p.inspectGun) did = gunDo("Inspect Gun", function () { notify(modReport({ pl: pl, a: a0, name: name }).join("\n"), 8, "info", "Inspect Gun"); }) || did;
     if (p.trackGun) did = gunDo("Track Gun", function () { var uid = opt(function () { return str(pl.method("get_UserId").invoke()); }, ""); if (!uid) throw new Error(name + " has no user id in this room"); trkAdd(uid, name); }) || did;
+    if (p.lucyGun) did = gunDo("Lucy Target Gun", function () { lucyChase(pl); }) || did;
     if (p.botWearGun) did = gunDo("Bots Wear Gun", function () { if (!BOT.list.length) throw new Error("no bots spawned"); botsWear(fitOfRig(rigOf(pl)), name + "'s fit"); }) || did;
     return did;
 }
@@ -1976,30 +1804,15 @@ function gunRideEnd() {
     if (p.followMode === "Stalk" || stk.actor >= 0) stk.actor = -1;
     if (rd.mode) rideStop();
 }
-// sticky lock: grip alone only suggests the player under the aim (locked colour, dimmed). holding trigger locks onto
-// them and the line stays on that player wherever you point until trigger is let go (or they leave)
-function gunLockValid(r) {
-    if (!alive(r)) return false;
-    var k = r.handle.toString();
-    return rigsNow().list.some(function (e) { return e.rig.handle.toString() === k; });
-}
 function gunStep(now) {
-    if (!playerGunOn() || !input.grip(1)) { IDG.prevT = false; gx.prevT = false; gx.rigPrev = null; gun.lockRig = null; gunRideEnd(); return; }
-    var a = aimRay();
-    var trig = input.trigger(1) >= 0.6;
-    if (!trig || (gun.lockRig && !gunLockValid(gun.lockRig))) gun.lockRig = null;
-    var hit = gun.lockRig || nearestRig(a.to, p.gunLockDist);
-    var newLock = false;
-    if (trig && hit && !gun.lockRig) { gun.lockRig = hit; newLock = true; }
-    var locked = !!gun.lockRig;
-    var to = hit ? rigBody(hit) : a.to;
-    gunDraw(a.from, to, locked ? 2 : hit ? 1 : 0, now);
-    gx.rigPrev = p.rigGun ? add3(locked ? to : a.to, [0, 0.45, 0]) : null;
+    var g = GUN.step(playerGunOn() && input.grip(1) ? gunTargets() : null, aimRay);
+    if (!g) { gx.rigPrev = null; gunRideEnd(); return; }
+    var hit = g.hit && g.hit.rig, locked = g.locked, newLock = g.newLock, trig = g.trigger, aim = g.aim, to = g.to;
+    gx.rigPrev = p.rigGun ? add3(locked ? to : aim, [0, 0.45, 0]) : null;
     // the ID gun grabs once per lock (or tells you it missed on a trigger pull at nothing)
-    if (p.idGun && (newLock || (trig && !IDG.prevT && !hit))) { safe("id gun", function () { idgGrab(hit); }); if (hit) gunFired(); }
-    IDG.prevT = trig;
-    var lpl = locked ? playerOfRig(gun.lockRig) : null;
-    if (newLock && lpl && gunOnLock(lpl)) gunFired();
+    if (p.idGun && (newLock || (g.pulled && !hit))) { safe("id gun", function () { idgGrab(hit); }); if (hit) GUN.fired(); }
+    var lpl = locked ? playerOfRig(hit) : null;
+    if (newLock && lpl && gunOnLock(lpl)) GUN.fired();
     // follow gun: orbit / ride / copy / stalk the locked player for as long as the lock holds
     if (p.followGun && lpl) {
         var la = actor(lpl);
@@ -2007,17 +1820,16 @@ function gunStep(now) {
         else if (rd.mode !== p.followMode || rd.actor !== la) rideStart(lpl, p.followMode);
         gx.rideBy = true;
     } else gunRideEnd();
-    var edge = trig && !gx.prevT; gx.prevT = trig;
-    if (edge && p.platGun) { gunPlat(add3(a.to, [0, 0.02, 0])); gunFired(); }
-    if (edge && p.launchGun) { setVel(mul3(norm3(sub3(locked ? to : a.to, pos3(G.body))), p.launchPow)); gunFired(); }
+    if (g.pulled && p.platGun) { gunPlat(add3(aim, [0, 0.02, 0])); GUN.fired(); }
+    if (g.pulled && p.launchGun) { setVel(mul3(norm3(sub3(locked ? to : aim, pos3(G.body))), p.launchPow)); GUN.fired(); }
     if (trig && p.projGun && now - gx.projAt >= Math.max(p.spamMs, p.projDelay)) {
         gx.projAt = now;
-        var from = add3(pos3(G.rightHand), mul3(fwd(G.rightHand), 0.2)), aimAt = locked ? add3(to, [0, 0.2, 0]) : a.to;
-        if (gunDo("Projectile Gun", function () { launchProj(from, mul3(norm3(sub3(aimAt, from)), p.projSpeed)); })) gunFired();
+        var from = add3(pos3(G.rightHand), mul3(fwd(G.rightHand), 0.2)), aimAt = locked ? add3(to, [0, 0.2, 0]) : aim;
+        if (gunDo("Projectile Gun", function () { launchProj(from, mul3(norm3(sub3(aimAt, from)), p.projSpeed)); })) GUN.fired();
     }
     if (!trig || now - gun.last < p.spamMs) return;
     gun.last = now;
-    var fired = false, at = locked ? to : a.to;
+    var fired = false, at = locked ? to : aim;
     if (p.teleGun) { teleportHeadTo(add3(at, [0, 1.6, 0])); fired = true; }
     if (p.rigGun) { rgun.at = add3(at, [0, 0.45, 0]); fired = true; }
     if (p.prefabGun) { safe("prefab gun", function () { prefabSpawn(add3(at, [0, 0.3, 0])); }); fired = true; }
@@ -2026,9 +1838,9 @@ function gunStep(now) {
         if (p.tagGun && !isTagged(pl) && !tq.list.length) { if (isMaster()) safe("tag gun", function () { masterTag(pl); }); else tagStart([pl]); fired = true; }
         if (p.vibGun) { safe("vib gun", function () { vibrate(pl); }); fired = true; }
         if (p.slowGun) { safe("slow gun", function () { slow(pl); }); fired = true; }
-        if (p.matGun) { safe("mat gun", function () { setMatOther(pl, Math.floor(Math.random() * Math.max(1, matCount()))); }); fired = true; }
+        if (p.matGun) { safe("mat gun", function () { setMat(pl, 1 + Math.floor(Math.random() * Math.max(1, matCount() - 1))); }); fired = true; }
     }
-    if (fired) gunFired();
+    if (fired) GUN.fired();
 }
 // ID gun: one grab per trigger pull. the user id comes from Photon (rooms that don't publish user ids give "")
 function idgGrab(hit) {
@@ -2077,7 +1889,8 @@ function movementStep(dt) {
     if (p.speed) { G.player.field("maxJumpSpeed").value = p.maxJump; G.player.field("jumpMultiplier").value = p.jumpMult; mv.speed = true; }
     else if (mv.speed) { G.player.field("maxJumpSpeed").value = G.base.maxJump; G.player.field("jumpMultiplier").value = G.base.jump; mv.speed = false; }
     // long arms (old builds scale the player transform)
-    if (p.longArms) { tr(G.player).method("set_localScale").invoke(mul3(G.base.scale, p.armSize)); mv.arms = true; }
+    if (sizeOwnsScale()) mv.arms = true;   // the size changer sets the scale (arm size included)
+    else if (p.longArms) { tr(G.player).method("set_localScale").invoke(mul3(G.base.scale, p.armSize)); mv.arms = true; }
     else if (mv.arms) { tr(G.player).method("set_localScale").invoke(G.base.scale); mv.arms = false; }
     // platforms
     if (p.platforms) {
@@ -2127,6 +1940,15 @@ function spamStep(now) {
         var near = others().filter(function (pl) { var r = rigOf(pl); return r && !isTagged(pl) && len3(sub3(rigBody(r), me)) < p.auraRange; });
         if (near.length) { if (isMaster()) near.forEach(function (pl) { safe("aura", function () { masterTag(pl); }); }); else tagStart(near); }
     }
+    if ((p.vibAura || p.slowAura || p.matAura) && due("vaura", now, ms)) safe("auras", function () {
+        var me = pos3(G.body);
+        others().forEach(function (pl) {
+            var r = rigOf(pl); if (!r || len3(sub3(rigBody(r), me)) >= p.auraRange) return;
+            if (p.vibAura) vibrate(pl);
+            if (p.slowAura) slow(pl);
+            if (p.matAura) setMat(pl, p.matIdx, true);
+        });
+    });
     if (p.vibSpam && due("vib", now, ms)) safe("vib spam", function () { everyone(vibrate); });
     if (p.slowSpam && due("slow", now, ms)) safe("slow spam", function () { everyone(slow); });
     if (p.matSpam !== "Off" && due("mat", now, ms)) safe("mat spam", function () {
@@ -2134,9 +1956,9 @@ function spamStep(now) {
         if (p.matSpam === "Cycle") sp.matI = (sp.matI + 1) % n;
         else if (p.matSpam === "Random") sp.matI = Math.floor(Math.random() * n);
         else sp.matI = sp.matI ? 0 : Math.max(1, p.matIdx);
-        setMatSelf(sp.matI);
+        setMat(null, sp.matI, true);
     });
-    if (p.matAllSpam && due("matAll", now, ms)) safe("mat all spam", function () { var n = Math.max(2, matCount()); everyone(function (pl) { setMatOther(pl, Math.floor(Math.random() * n)); }); });
+    if (p.matAllSpam && due("matAll", now, ms)) safe("mat all spam", function () { var n = Math.max(2, matCount()); everyone(function (pl) { setMat(pl, Math.floor(Math.random() * n), true); }); });
     if (p.infMatSpam && isMaster() && due("inf", now, ms)) safe("infection mat spam", function () {
         sp.infOn = !sp.infOn;
         if (sp.infOn) others().forEach(function (pl) { masterTag(pl); }); else untagAll();
@@ -2160,12 +1982,12 @@ function roomKey() {
 }
 function onRoomChange(now) {
     trans.changes++; trans.quietUntil = now + 4000; pg.graceUntil = now + 15000;
-    if (p.freeOnRoom) perf2.freeAt = now + 6000;
     safe("transition", function () {
         try { unpark(); } catch (e) {}
         tq.list = []; tq.i = 0;
         siCache = {}; mgrCache.t = 0; mgrCache.m = null;
         rigMap.at = 0; rigMap.list = []; rigMap.byActor = {};
+        Object.keys(matOv).forEach(function (k) { if (k !== "me") delete matOv[k]; });
         info.players = []; info.at = 0;
         proj.list = null; proj.at = 0; proj.rq = [];
         cl.list = []; cl.npcs = []; cl.prefab = null; cl.mine = null; pf.alive = [];
@@ -2176,7 +1998,6 @@ function onRoomChange(now) {
         try { var sv = b2.spazSaved; for (var spk in sv) if (sv[spk].r.handle.equals(G.offRig.handle)) setV(sv[spk].r.field(sv[spk].n).value.field("trackingPositionOffset").value, sv[spk].v[0], sv[spk].v[1], sv[spk].v[2]); } catch (e) {}
         b2.spazSaved = {}; b2.spazOn = false;
         try { p.tracers && Object.keys(rg.tr).forEach(function (k) { try { C.UObject.method("Destroy", 1).invoke(rg.tr[k].go); } catch (e) {} delete rg.tr[k]; }); } catch (e) {}
-        gunShow(false);
         pg.cnt = {}; pg.floodSec = {}; pg.blockUntil = {};
         // the offline rig survives the room change: put it back before forgetting the saved values
         try { if (rg.headWas) { var w = rg.headWas[0]; setV(G.offRig.field("head").value.field("trackingRotationOffset").value, w[0], w[1], w[2]); } } catch (e) {}
@@ -2211,12 +2032,12 @@ function rigTake(who) {
 function rigFree(who) { if (own.by === who) { safe("rig free", function () { if (own.rig) own.rig.method("set_enabled").invoke(true); }); own.by = ""; own.rig = null; } }
 
 // ---- rig silhouettes (v3.13.1): see-through copies of your own gorilla, all local (nobody else sees them).
-//   real = where your networked rig actually is when a rig mod moved / turned it (rig gun, orbit / ride, anti tag, body)
-//   home = where your rig would normally be (your head) while your own rig is frozen away (ghost, invis, below, tag park)
+//   home = on you, where your rig would normally be, whenever it isn't: a rig mod moved / turned your networked rig
+//          (rig gun, orbit / ride, anti tag, body) or your own rig is frozen away (ghost, invis, below, tag park)
 //   gun  = rig gun preview: where your body lands if you fire now
 // each copy is a second SkinnedMeshRenderer on your rig's own mesh, skinned to a mirror of its bones that copies
 // their pose every frame (old copies strip SkinnedMeshRenderer.BakeMesh, so no baking). a pivot transform moves it
-var gs = { src: null, srcFor: "", g: {}, awaySince: 0, ok: true, poseAt: 0, pose: null };
+var gs = { src: null, srcFor: "", g: {}, awaySince: 0, ok: true, poseAt: 0, pose: null, cal: null };
 function Q4(v) { return [v.field("x").value, v.field("y").value, v.field("z").value, v.field("w").value]; }
 function qMul(a, b) {
     return [a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
@@ -2224,15 +2045,17 @@ function qMul(a, b) {
 }
 function qConj(a) { return [-a[0], -a[1], -a[2], a[3]]; }
 function qYaw(deg) { var h = deg * Math.PI / 360; return [0, Math.sin(h), 0, Math.cos(h)]; }
+function rotY(deg, v) { var a = deg * Math.PI / 180, c = Math.cos(a), s0 = Math.sin(a); return [v[0] * c + v[2] * s0, v[1], -v[0] * s0 + v[2] * c]; }
 function yawOf(f) { return Math.atan2(f[0], f[2]) * 180 / Math.PI; }
 // your rig's skin: mesh, bones, each bone's parent (index in the bone list, -1 = a root bone)
-function ghostSrc() {
-    var k = G.offRig.handle.toString();
+function ghostSrc(rig) {
+    var k = rig.handle.toString();
     if (gs.src && gs.srcFor === k && alive(gs.src.smr) && alive(gs.src.mesh)) return gs.src;
     gs.src = null; gs.srcFor = k;
     var S = core().class("UnityEngine.SkinnedMeshRenderer");
-    var smr = fieldOf(G.offRig, ["mainSkin"]);
-    if (!alive(smr)) smr = opt(function () { return G.offRig.method("GetComponentInChildren", 1).invoke(S.type.object); }, null);
+    var smr = fieldOf(rig, ["mainSkin"]);
+    if (!alive(smr)) smr = opt(function () { return rig.method("GetComponentInChildren", 2).invoke(S.type.object, true); }, null);
+    if (!alive(smr)) smr = opt(function () { return rig.method("GetComponentInChildren", 1).invoke(S.type.object); }, null);
     if (!alive(smr)) throw new Error("your rig has no skinned mesh to copy");
     var mesh = smr.method("get_sharedMesh").invoke(), arr = smr.method("get_bones").invoke();
     if (!alive(mesh) || !arr || !arr.length) throw new Error("your rig's skin has no mesh / bones");
@@ -2302,7 +2125,7 @@ function ghostsHide() { for (var k in gs.g) ghostShow(gs.g[k], false); }
 // pose the copy like your rig with world point `src` at `dst`, turned by quaternion q around it
 function ghostPlace(kind, sk, srcPt, dst, q, colName, now) {
     var g = ghostObj(kind, sk), pose = ghostPose(sk, now);
-    var c = gunCol(colName, [p.gunR, p.gunG, p.gunB], now / 1000), col = [c[0], c[1], c[2], p.ghostAlpha];
+    var c = GUN.color(colName), col = [c[0], c[1], c[2], p.ghostAlpha];
     var ck = col.map(function (x) { return x.toFixed(2); }).join(",");
     if (g.ck !== ck) { g.ck = ck; g.mat.method("set_color").invoke(col); }
     g.ptr.method("set_position").invoke(srcPt); g.ptr.method("set_rotation").invoke([0, 0, 0, 1]);
@@ -2317,27 +2140,38 @@ function ghostPlace(kind, sk, srcPt, dst, q, colName, now) {
 function ghostStep(now) {
     if (!p.rigGhost || !gs.ok) { ghostsHide(); return; }
     var want = {};
-    // real: your networked rig is somewhere / turned some way your own rig isn't
-    var net = netRigOnly();
-    if (p.ghostReal && net && !net.method("get_enabled").invoke()) {
-        var np = pos3(net), op = pos3(G.offRig), nq = Q4(tr(net).method("get_rotation").invoke()), oq = Q4(tr(G.offRig).method("get_rotation").invoke());
-        var dq = qMul(nq, qConj(oq)), ang = 2 * Math.acos(Math.min(1, Math.abs(dq[3]))) * 180 / Math.PI;
-        if (len3(sub3(np, op)) > 0.4 || ang > 20) want.real = { src: op, dst: np, q: dq, col: p.ghostColReal };
+    // the rig that is "you": in a room your networked rig (the one that follows you), offline the offline rig
+    var rig = netRigOnly() || G.offRig, me = pos3(G.head), camYaw = yawOf(fwd(G.head));
+    var root = pos3(rig), rq = Q4(tr(rig).method("get_rotation").invoke());
+    var rh = opt(function () { return X(rig.field("head").value.field("rigTarget").value.method("get_position").invoke()); }, root);
+    // away = a mod switched that rig's script off and it isn't where / turned how it normally sits on you
+    var away = false;
+    if (!rig.method("get_enabled").invoke()) {
+        var expect = qYaw(camYaw + (gs.cal ? gs.cal.yaw : 0)), dq = qMul(rq, qConj(expect));
+        var ang = 2 * Math.acos(Math.min(1, Math.abs(dq[3]))) * 180 / Math.PI;
+        away = len3(sub3(rh, me)) > 0.6 || ang > 25;
     }
-    // home: your own rig is frozen away from your head
-    if (p.ghostHome) {
-        var ht = G.offRig.field("head").value.field("rigTarget").value, hp = X(ht.method("get_position").invoke()), me = pos3(G.head);
-        var away = len3(sub3(hp, me)) > 0.6;
-        if (!away) gs.awaySince = 0; else if (!gs.awaySince) gs.awaySince = now;
-        if (away && now - gs.awaySince > 250) want.home = { src: hp, dst: me, q: qYaw(yawOf(fwd(G.head)) - yawOf(X(ht.method("get_forward").invoke()))), col: p.ghostColHome };
-    } else gs.awaySince = 0;
+    // frozen (ghost / invis / below / tag parking) vs a rig mod holding it (rig gun, orbit / ride, follow, anti tag, body)
+    var why = !away ? "" : rigBusy() ? (p.ghostHome ? "home" : "") : (p.ghostReal ? "real" : "");
+    // calibration: while the rig IS on you, remember where its root sits relative to your head (in your head's yaw
+    // frame) and how it's turned. the copy goes back to exactly that spot when the rig is away
+    if (!away) {
+        gs.awaySince = 0;
+        gs.cal = { rel: rotY(-camYaw, sub3(root, me)), yaw: yawOf(fwd(rig)) - camYaw, rig: rig.handle.toString() };
+        gs.told = 0;
+    } else if (!gs.awaySince) gs.awaySince = now;
+    if (why && now - gs.awaySince > 250) {
+        var cal = gs.cal || { rel: [0, -0.55, -0.05], yaw: 0 };
+        if (!gs.told) { gs.told = 1; log("silhouettes: " + (rig === G.offRig ? "offline" : "networked") + " rig, " + why + ", calibrated " + (gs.cal ? cal.rel.map(function (v) { return v.toFixed(2); }).join(",") : "NO (default)")); }
+        want.home = { src: root, dst: add3(me, rotY(camYaw, cal.rel)), q: qMul(qYaw(camYaw + cal.yaw), qConj(rq)), col: why === "real" ? p.ghostColReal : p.ghostColHome };
+    }
     // gun: rig gun preview while aiming it
-    if (p.ghostGun && p.rigGun && gx.rigPrev) want.gun = { src: pos3(G.offRig), dst: gx.rigPrev, q: [0, 0, 0, 1], col: p.ghostColGun };
+    if (p.ghostGun && p.rigGun && gx.rigPrev) want.gun = { src: root, dst: gx.rigPrev, q: [0, 0, 0, 1], col: p.ghostColGun };
     var kinds = Object.keys(want);
     for (var k in gs.g) if (!want[k]) ghostShow(gs.g[k], false);
     if (!kinds.length) return;
     try {
-        var sk = ghostSrc();
+        var sk = ghostSrc(rig);
         kinds.forEach(function (k2) { var w = want[k2]; ghostPlace(k2, sk, w.src, w.dst, w.q, w.col, now); });
     } catch (e) {
         gs.ok = false; ghostsHide();
@@ -2513,18 +2347,76 @@ function setRoomProp(key, val) {
     var m = findM(r.class, "SetCustomProperties"); var args = [h]; for (var i = 1; i < m.parameterCount; i++) args.push(NULL);
     m.bind(r).invoke.apply(m.bind(r), args);
 }
-function switchMode() {
-    if (!isMaster()) throw new Error("needs master");
-    var pre = { Infection: "Gorilla Tag Manager", Hunt: "Gorilla Hunt Manager", Battle: "Gorilla Battle Manager" }[p.modeSel];
-    var m = mgr();
-    if (m) safe("old manager", function () { pnDestroyGO().invoke(m.method("get_gameObject").invoke()); });
-    mgrCache.t = 0;
-    pnSpawn("GorillaPrefabs/" + pre, [0, 0, 0], null, true);
-    safe("mode prop", function () {
-        var cur = getRoomProp("gameMode"), tok = { Infection: "INFECTION", Hunt: "HUNT", Battle: "BATTLE" }[p.modeSel];
-        if (cur) setRoomProp("gameMode", /INFECTION|HUNT|BATTLE|CASUAL|DEFAULT/.test(cur) ? cur.replace(/INFECTION|HUNT|BATTLE|CASUAL|DEFAULT/, tok) : cur + tok);
+// the old manager has to be gone everywhere before the new one exists: a manager created while another is alive is
+// destroyed by its own Awake ("existing game manager! ... destroying newly created manager", GorillaGameManager.instance
+// then ends up null and tagging stops) and GorillaNot reports "trying to create multiple game managers". so:
+// gameMode property first (GorillaNot wants a valid one), Destroy, wait until no manager is left plus a gap so other
+// clients handle the destroy in an earlier frame than the instantiate, then InstantiateRoomObject as master
+// Hunt hands every player a slingshot when its manager starts; switch there and straight back to the current mode
+function curModeSel() {
+    var m = mgr(), n = m ? m.class.name : "";
+    if (/Hunt/i.test(n)) return "Hunt";
+    if (/Battle|Paint/i.test(n)) return "Battle";
+    return /CASUAL/.test(opt(function () { return getRoomProp("gameMode"); }, "")) ? "Casual" : "Infection";
+}
+function giveSlingshot() {
+    var back = curModeSel();
+    if (back === "Hunt") throw new Error("already in Hunt");
+    switchMode("Hunt", function () {
+        setTimeout(function () { mainThread(function () { safe("sling back", function () { switchMode(back); }); }); }, Math.max(200, p.slingHoldMs));
     });
-    notify("game mode: " + p.modeSel, 3, "success", "Room");
+}
+var MODE_TOK = /INFECTION|HUNT|BATTLE|CASUAL|DEFAULT_MODE/;
+var modeSw = { busy: false };
+function switchMode(selArg, done) {
+    if (!inRoom()) throw new Error("not in a room");
+    if (!isMaster()) throw new Error("needs master (Room > Become Master first)");
+    if (modeSw.busy) throw new Error("already switching");
+    var sel = selArg || p.modeSel, tok = sel.toUpperCase();
+    done = done || function () {};
+    safe("mode prop", function () {
+        var cur = getRoomProp("gameMode") || "forestDEFAULTINFECTION";
+        setRoomProp("gameMode", MODE_TOK.test(cur) ? cur.replace(MODE_TOK, tok) : cur + tok);
+    });
+    // newer bases: one GameMode system with every manager in the scene, picked by the room property
+    if (C.GameMode && findM(C.GameMode, "LoadGameMode")) {
+        var nm = { Infection: "Infection", Casual: "Casual", Hunt: "HuntDown", Battle: "Paintbrawl" }[sel];
+        var lm = null; C.GameMode.methods.forEach(function (m) { if (m.name === "LoadGameMode" && m.parameters[0].type.name === "System.String") lm = m; });
+        var ok = lm ? lm.invoke(Il2Cpp.string(nm)) : false;
+        mgrCache.t = 0;
+        notify(ok ? "game mode: " + sel : "this copy refused " + nm, 3, ok ? "success" : "warning", "Room");
+        done();
+        return;
+    }
+    var pre = "GorillaPrefabs/" + { Infection: "Gorilla Tag Manager", Casual: "Gorilla Tag Manager", Hunt: "Gorilla Hunt Manager", Battle: "Gorilla Battle Manager" }[sel];
+    var live = function () { var a = findAll(C.GGM), out = []; if (a) for (var i = 0; i < a.length; i++) { var g = a.get(i); if (alive(g)) out.push(g); } return out; };
+    var old = live();
+    old.forEach(function (m) { safe("old manager", function () { pnDestroyGO().invoke(m.method("get_gameObject").invoke()); }); });
+    modeSw.busy = true; mgrCache.t = 0;
+    var t0 = Date.now(), goneAt = old.length ? 0 : t0;
+    (function wait() {
+        setTimeout(function () { mainThread(function () {
+            try {
+                var now = Date.now();
+                if (!goneAt) {
+                    if (live().length) {
+                        if (now - t0 > 2500) { modeSw.busy = false; notify("the old manager wouldn't go away (not owned by the master?)", 4, "error", "Room"); return; }
+                        return wait();
+                    }
+                    goneAt = now;
+                }
+                if (now - goneAt < 400) return wait();
+                pnSpawn(pre, [0, 0, 0], null, true);
+                mgrCache.t = 0; siCache = {};
+                modeSw.busy = false;
+                setTimeout(function () { mainThread(function () {
+                    var n = live(), m = mgr();
+                    done();
+                    notify(n.length === 1 && m ? "game mode: " + sel + " (" + m.class.name + ")" : n.length > 1 ? "two managers alive, switch again" : "the new manager didn't stick", 3, n.length === 1 && m ? "success" : "warning", "Room");
+                }); }, 600);
+            } catch (e) { modeSw.busy = false; notify(String(e).slice(0, 120), 4, "error", "Room"); }
+        }); }, 100);
+    })();
 }
 
 // ---- movement extras
@@ -2570,6 +2462,7 @@ function slipStep() {
     mx.slip = p.slip;
 }
 function superJumpStep() {
+    if (!p.superJump) { mx.prevJump = true; return; }   // true: a button already held when it's switched on isn't a new press
     var c = !!input.stickClick(1);
     if (p.superJump && c && !mx.prevJump) { var v = X(G.rb.method("get_velocity").invoke()); G.rb.method("set_velocity").invoke([v[0], p.superJumpPow, v[2]]); }
     mx.prevJump = c;
@@ -2579,6 +2472,7 @@ function superJumpStep() {
 var SKY = { Black: [0, 0, 0, 1], White: [1, 1, 1, 1], Red: [0.7, 0.05, 0.05, 1], Pink: [1, 0.45, 0.75, 1], Blue: [0.1, 0.35, 1, 1], Green: [0.1, 0.7, 0.25, 1], Purple: [0.45, 0.15, 0.85, 1] };
 var vis = { bright: false, saved: null, sky: "Off", skySaved: null };
 function visualStep() {
+    if (p.fullBright === vis.bright && p.sky === vis.sky) return;
     var RS = core().class("UnityEngine.RenderSettings");
     if (p.fullBright !== vis.bright) {
         if (p.fullBright) {
@@ -2645,7 +2539,7 @@ function grappleStep(dt) {
     if (input.trigger(1) > 0.6) { if (!b2.hook) b2.hook = aimRay().to; }
     else b2.hook = null;
     var to = b2.hook || aimRay().to, from = pos3(G.rightHand);
-    if (b2.hook && !b2.hooked) gunFired();
+    if (b2.hook && !b2.hooked) GUN.fired();
     b2.hooked = !!b2.hook;
     if (!playerGunOn()) gunDraw(from, to, !!b2.hook, Date.now());
     if (!b2.hook) return;
@@ -2660,6 +2554,7 @@ function jetpackStep(dt) {
     setVel(add3(vel(), mul3(add3([0, 1.2, 0], mul3(f, 0.8)), p.jetPow * dt)));
 }
 function airJumpStep() {
+    if (p.airJump === "Off") { b2.jump = true; b2.airUsed = 0; return; }
     var c = !!input.stickClick(0), grounded = touching(0) || touching(1);
     if (grounded) b2.airUsed = 0;
     if (p.airJump !== "Off" && c && !b2.jump && !grounded && (p.airJump === "Infinite" || b2.airUsed < 1)) {
@@ -2668,6 +2563,7 @@ function airJumpStep() {
     b2.jump = c;
 }
 function throwStep(now) {
+    if (!p.throwSelf) { b2.hist = [[], []]; b2.prevGrip = [false, false]; return; }
     var body = pos3(G.body);
     [G.leftHand, G.rightHand].forEach(function (h, i) {
         var g = input.grip(i), hs = b2.hist[i];
@@ -2687,6 +2583,7 @@ function airFreezeStep() {
     else if (b2.froze) { G.rb.method("set_useGravity").invoke(true); b2.froze = false; }
 }
 function bounceStep() {
+    if (!p.bounce) { b2.prevTouch = [true, true]; return; }
     [0, 1].forEach(function (i) {
         var t = touching(i);
         if (p.bounce && t && !b2.prevTouch[i]) {
@@ -2698,6 +2595,125 @@ function bounceStep() {
         }
         b2.prevTouch[i] = t;
     });
+}
+
+// ---- v3.15: zero gravity, glide, pull mod, car monke, tp to player (local physics on GorillaLocomotion: every copy)
+var v315 = { zg: false, touch: [true, true], orbT: 0, bobT: 0 };
+function zeroGravStep() {
+    if (b2.froze) { v315.zg = false; return; }   // air freeze owns gravity while held; re-apply after it lets go
+    if (p.zeroGrav !== v315.zg) { G.rb.method("set_useGravity").invoke(!p.zeroGrav); v315.zg = p.zeroGrav; }
+}
+function glideStep(dt) {
+    if (!p.glide || !input.grip(0) || !input.grip(1) || touching(0) || touching(1)) return;
+    // arms out = hands at least 0.9 m apart
+    if (len3(sub3(pos3(G.leftHand), pos3(G.rightHand))) < 0.9) return;
+    var v = vel(), f = fwd(G.head), h = norm3([f[0], 0, f[2]]);
+    var fwdV = add3(mul3([v[0], 0, v[2]], 0.9), mul3(h, p.glidePow * 0.1 + p.glidePow * dt));
+    setVel([fwdV[0], Math.max(v[1], -1.5), fwdV[2]]);
+}
+function pullStep() {
+    if (!p.pullMod) { v315.touch = [true, true]; return; }
+    [0, 1].forEach(function (i) {
+        var t = touching(i);
+        if (v315.touch[i] && !t && !touching(1 - i)) {
+            var v = vel(), h = [v[0], 0, v[2]];
+            if (len3(h) > 1) setVel(add3(v, mul3(norm3(h), p.pullPow)));
+        }
+        v315.touch[i] = t;
+    });
+}
+function carStep() {
+    if (!p.carMonke || p.stickFly) return;
+    var l = input.stick(0), lx = Math.abs(l[0]) < 0.15 ? 0 : l[0], ly = Math.abs(l[1]) < 0.15 ? 0 : l[1];
+    if (!lx && !ly) return;
+    var f = fwd(G.head), h = norm3([f[0], 0, f[2]]), right = [h[2], 0, -h[0]];
+    var d = mul3(add3(mul3(h, ly), mul3(right, lx)), p.carSpeed), v = vel();
+    setVel([d[0], v[1], d[2]]);
+}
+function tpToPlayer(nearest) {
+    var me = pos3(G.body), list = info.players.map(function (e) { var r = rigOf(e.pl); return r ? { e: e, at: rigBody(r) } : null; }).filter(Boolean);
+    if (!list.length) throw new Error("no other players with a rig");
+    var pick = nearest ? list.sort(function (a, b) { return len3(sub3(a.at, me)) - len3(sub3(b.at, me)); })[0] : list[Math.floor(Math.random() * list.length)];
+    teleportHeadTo(add3(pick.at, [0, 0.5, 0]));
+    notify("teleported to " + pick.e.name, 2, "info", "Teleport");
+}
+// ---- rig toys: grab rig / orbit myself / bobbing. lowest priority after the other rig mods
+function rigToyStep(dt) {
+    var who = p.grabRig && input.grip(0) ? "grabrig" : p.rigHop ? "hopper" : p.selfOrbit ? "selforbit" : p.rigBob ? "bob" : p.rigShake ? "shake" : p.handMod !== "Off" ? "pose" : "";
+    TOYS.forEach(function (w) { if (w !== who) rigFree(w); });
+    if (!who || rigBusy() || at.on || rd.mode || rgun.at || p.bodyMod !== "Off" || (own.by && own.by !== who)) { rigFree(who); return; }
+    var n = rigTake(who); if (!n) return;
+    var home = pos3(G.offRig), pos;
+    if (who === "grabrig") pos = sub3(pos3(G.leftHand), [0, 0.35, 0]);
+    else if (who === "selforbit") { v315.orbT += dt * p.orbitSpeed; pos = [home[0] + Math.cos(v315.orbT) * p.orbitRadius, home[1], home[2] + Math.sin(v315.orbT) * p.orbitRadius]; }
+    else if (who === "bob") { v315.bobT += dt * 3; pos = add3(home, [0, 0.4 + Math.sin(v315.bobT) * 0.4, 0]); }
+    else if (who === "shake") { var j = function () { return (Math.random() * 2 - 1) * 0.25; }; pos = add3(home, [j(), j() * 0.5, j()]); }
+    else if (who === "hopper") {
+        var now = Date.now();
+        if (!v315.hopAt || now - v315.hopAt >= p.rigHopMs || !v315.hopTo) {
+            v315.hopAt = now;
+            var rs = others().map(rigOf).filter(Boolean);
+            v315.hopTo = rs.length ? rs[Math.floor(Math.random() * rs.length)] : null;
+        }
+        pos = v315.hopTo && alive(v315.hopTo) ? add3(rigBody(v315.hopTo), [0, 0.9, 0]) : home;
+    }
+    else pos = home;
+    setPos(n, pos);
+    tr(n).method("set_rotation").invoke(tr(G.offRig).method("get_rotation").invoke());
+    copyPose(n);
+    handPose(n, dt);
+}
+var TOYS = ["grabrig", "hopper", "selforbit", "bob", "shake", "pose"];
+// hand mods: move the networked rig's hand IK targets (what other clients receive) to a shape around its head
+function handPose(n, dt) {
+    if (p.handMod === "Off") return;
+    v315.handT = (v315.handT || 0) + dt * p.handSpeed;
+    var t = v315.handT, hd = n.field("head").value.field("rigTarget").value, h = X(hd.method("get_position").invoke());
+    var f = fwd(hd), fw = norm3([f[0], 0, f[2]]), rt = [fw[2], 0, -fw[0]], up = [0, 1, 0];
+    var at = function (o) { return add3(h, add3(add3(mul3(rt, o[0]), mul3(up, o[1])), mul3(fw, o[2]))); };
+    var L, R, s = Math.sin(t * 8), c = Math.cos(t * 8);
+    switch (p.handMod) {
+        case "T-Pose": L = [-0.8, -0.3, 0]; R = [0.8, -0.3, 0]; break;
+        case "Hands Up": L = [-0.25, 0.45, 0.05]; R = [0.25, 0.45, 0.05]; break;
+        case "Orbit Head": L = [Math.cos(t * 6) * 0.5, 0, Math.sin(t * 6) * 0.5]; R = [-L[0], 0, -L[2]]; break;
+        case "Helicopter Arms": L = [Math.cos(t * 14) * 0.75, 0.25, Math.sin(t * 14) * 0.75]; R = [-L[0], 0.25, -L[2]]; break;
+        case "Clap": var g = 0.05 + Math.abs(s) * 0.3; L = [-g, -0.3, 0.45]; R = [g, -0.3, 0.45]; break;
+        case "Punch": L = [-0.2, -0.2, 0.15 + Math.max(0, s) * 0.55]; R = [0.2, -0.2, 0.15 + Math.max(0, -s) * 0.55]; break;
+        case "Wave": L = null; R = [0.45 + c * 0.15, 0.35, 0.1]; break;
+        default: L = [-0.2, -0.25, 0.65]; R = [0.2, -0.25, 0.65];   // Zombie
+    }
+    if (L) n.field("leftHand").value.field("rigTarget").value.method("set_position").invoke(at(L));
+    n.field("rightHand").value.field("rigTarget").value.method("set_position").invoke(at(R));
+}
+function tagNearest() {
+    var me = pos3(G.body), best = null, bd = 1e9;
+    others().forEach(function (pl) { if (isTagged(pl)) return; var r = rigOf(pl); if (!r) return; var d = len3(sub3(rigBody(r), me)); if (d < bd) { bd = d; best = pl; } });
+    if (!best) throw new Error("nobody untagged with a rig");
+    if (isMaster()) masterTag(best); else tagStart([best]);
+    notify("tagging " + pname(best), 2, "info", "Tag");
+}
+
+// ---- v3.15 fit cycler: random hat / badge / face (slots 0-2) over your current fit, sent with UpdateCosmetics
+var fc = { at: 0, pool: null };
+function fitPool() {
+    if (fc.pool) return fc.pool;
+    var all = cosCtrl().field("allCosmetics").value, n = all.method("get_Count").invoke(), pool = { 1: [], 2: [], 3: [] };
+    for (var j = 0; j < n; j++) {
+        var it = all.method("get_Item").invoke(j), name = str(it.field("itemName").value);
+        if (!name || name === "null") continue;
+        var cat = opt(function () { return enumInt(it.field("itemCategory").value); }, -1);
+        if (pool[cat]) pool[cat].push(name);
+    }
+    return (fc.pool = pool);
+}
+function fitCycleStep(now) {
+    if (!p.fitCycle || now - fc.at < Math.max(300, p.fitMs)) return;
+    fc.at = now;
+    if (!C.VRRig || !hasM(C.VRRig, "UpdateCosmetics")) { p.fitCycle = false; throw new Error("no UpdateCosmetics RPC in this copy"); }
+    var names = fitOfRig(myNetRig()), pool = fitPool();
+    [1, 2, 3].forEach(function (cat, slot) { var l = pool[cat]; if (l.length && slot < names.length) names[slot] = l[Math.floor(Math.random() * l.length)]; });
+    var arr = Il2Cpp.array(Il2Cpp.corlib.class("System.String"), names.map(function (n) { return Il2Cpp.string(n); }));
+    rpc(myView(), "UpdateCosmetics", RT.All, [arr]);
 }
 
 // ---- tagger alarm
@@ -3018,7 +3034,7 @@ function grabAimed(now, force) {
     netObjects(now).forEach(function (e) {
         var pt = opt(function () { return pos3(e.go); }, null); if (!pt) return;
         var r = rayDist(pt, from, dir);
-        if (r.off < Math.max(0.5, r.t * 0.06) && r.t < Math.min(60, p.gunRange) && r.t < bt) { bt = r.t; grab.aim = e; }
+        if (r.off < Math.max(0.5, r.t * 0.06) && r.t < Math.min(60, GUN.range) && r.t < bt) { bt = r.t; grab.aim = e; }
     });
     return grab.aim;
 }
@@ -3034,7 +3050,7 @@ function grabStep(now) {
     if (trig && !grab.prevT) {
         var best = grabAimed(now, true);
         if (best) {
-            gunFired();
+            GUN.fired();
             grab.obj = tr(best.go); grab.view = best.view; grab.go = best.go; grab.at = now; grab.checked = false;
             grab.name = opt(function () { return str(best.go.method("get_name").invoke()); }, "object");
             takeOwnership(best.view, best.go);
@@ -3139,7 +3155,7 @@ function propKeys(pl) {
 }
 var MOD_KEY = /mod|menu|cheat|hack|client|inject|frida|cosmet|steal|ii'?s|exploit/i;
 function inspectStep(now) {
-    if (!p.inspect) return;
+    if (!p.inspect && !(p.boardInfo && (p.boardFps || p.boardFlags))) return;
     if (trans.key !== ins.room) { ins.room = trans.key; ins.by = {}; ins.master = -1; ins.alerted = {}; }
     if (now - ins.at < 100) return;
     ins.at = now;
@@ -3207,247 +3223,6 @@ function inspectStep(now) {
         if (p.modAlert && s.score >= 2 && !ins.alerted[e.a]) { ins.alerted[e.a] = 1; notify(e.name + " looks modded: " + F.filter(function (f) { return f[1] >= 1; }).map(function (f) { return f[0]; }).join("; "), 6, "warning", "Mod Check"); }
     });
 }
-// ---- FPS spoofer: rig field (what name tags read on other screens) every frame, player property when the game
-// changes it (or every 3 s at most, so it never floods)
-var fsp = { at: 0, propAt: 0, key: "", found: "", type: "" };
-function fpsNow() { var v = p.fpsFake; if (p.fpsJitter) v += Math.round((Math.random() * 4) - 2); return Math.max(1, v); }
-function boxLike(old, v) {
-    var cn = alive(old) ? old.class.name : "Int32";
-    if (cn === "String") return Il2Cpp.string(String(v));
-    if (cn === "Single") return boxPrim("System.Single", v);
-    if (cn === "Double") return boxPrim("System.Double", v);
-    if (cn === "Byte") return boxPrim("System.Byte", Math.min(255, v));
-    if (cn === "Int16") return boxPrim("System.Int16", v);
-    return boxPrim("System.Int32", v);
-}
-function setPlayerProp(key, val) {
-    var HK = tryClass(["ExitGames.Client.Photon.Hashtable"], [img("Photon3Unity3D")]);
-    if (!HK) throw new Error("no Photon Hashtable");
-    var h = HK.alloc(); findM(HK, ".ctor", 0).bind(h).invoke();
-    findM(HK, "set_Item", 2).bind(h).invoke(Il2Cpp.string(key), val);
-    var me = localP(), m = findM(me.class, "SetCustomProperties"); var args = [h]; for (var i = 1; i < m.parameterCount; i++) args.push(NULL);
-    m.bind(me).invoke.apply(m.bind(me), args);
-}
-function myPropRaw(key) {
-    var h = localP().method("get_CustomProperties").invoke(); if (!alive(h)) return null;
-    var m = findM(h.class, "ContainsKey", 1);
-    if (m && !m.bind(h).invoke(Il2Cpp.string(key))) return null;
-    return opt(function () { return findM(h.class, "get_Item", 1).bind(h).invoke(Il2Cpp.string(key)); }, null);
-}
-// ---- FPS finder: numeric fields on your rig's own scripts (Assembly-CSharp only) sampled twice, kept if they sit
-// near your real FPS. plus every text in the scene that mentions fps, with the object it's on
-var NUMT = /^System\.(Int32|Single|Double|Int16|UInt16|Byte)$/;
-function realFps() { return opt(function () { var d = Number(core().class("UnityEngine.Time").method("get_unscaledDeltaTime").invoke()); return d > 0 ? 1 / d : 0; }, 0); }
-function rigScripts() {
-    var out = [], MB = core().class("UnityEngine.MonoBehaviour");
-    modRigs().forEach(function (r) {
-        var arr = opt(function () { return r.method("GetComponentsInChildren", 2).invoke(MB.type.object, true); }, null)
-            || opt(function () { return r.method("GetComponentsInChildren", 1).invoke(MB.type.object); }, null);
-        for (var i = 0; arr && i < arr.length && out.length < 300; i++) { var c = arr.get(i); if (alive(c) && /Assembly-CSharp/.test(opt(function () { return c.class.image.name; }, ""))) out.push(c); }
-    });
-    return out;
-}
-function numFields(c) {
-    var out = [];
-    for (var k = c.class; k && k.name !== "MonoBehaviour"; k = k.parent) k.fields.forEach(function (f) { if (!f.isStatic && !f.isLiteral && NUMT.test(f.type.name)) out.push(f.name); });
-    return out;
-}
-function sampleFields(list) { return list.map(function (e) { return opt(function () { return Number(e.c.field(e.f).value); }, NaN); }); }
-function fpsTexts() {
-    var out = [];
-    [["UnityEngine.UI.Text", "UnityEngine.UI"], ["TMPro.TMP_Text", "Unity.TextMeshPro"], ["UnityEngine.TextMesh", "UnityEngine.TextRenderingModule"]].forEach(function (t) {
-        var K = tryClass([t[0]], [img(t[1])]); if (!K) return;
-        var arr = opt(function () { return C.UObject.method("FindObjectsOfType", 1).invoke(K.type.object); }, null);
-        for (var i = 0; arr && i < arr.length; i++) {
-            var o = arr.get(i), txt = opt(function () { return str(o.method("get_text").invoke()); }, "");
-            if (/fps/i.test(txt)) out.push({ o: o, text: txt.replace(/\s+/g, " ").slice(0, 50), go: opt(function () { return str(o.method("get_gameObject").invoke().method("get_name").invoke()); }, "?") });
-        }
-    });
-    return out;
-}
-// every Assembly-CSharp class whose name, fields or methods mention fps / framerate (works with the bridge even on
-// copies that hide the assembly list from dumpers)
-function fpsCodeSearch() {
-    var RX = /fps|framerate|frame_rate|framecount/i, out = [], n = 0;
-    var im = cs(); if (!im) return ["code search: no Assembly-CSharp"];
-    im.classes.forEach(function (k) {
-        if (n >= 14) return;
-        var hitF = [], hitM = [];
-        try { k.fields.forEach(function (f) { if (RX.test(f.name)) hitF.push(f.name + ":" + f.type.name.replace(/^System\./, "") + (f.isStatic ? "(s)" : "")); }); } catch (e) {}
-        try { k.methods.forEach(function (m) { if (RX.test(m.name)) hitM.push(m.name + "/" + m.parameterCount); }); } catch (e) {}
-        if (RX.test(k.name) || hitF.length || hitM.length) {
-            n++;
-            out.push("code " + k.name + (k.parent ? " : " + k.parent.name : "") + (hitF.length ? "  fields " + hitF.slice(0, 4).join(", ") : "") + (hitM.length ? "  methods " + hitM.slice(0, 4).join(", ") : ""));
-            if (RX.test(k.name)) {
-                var rpcs = [];
-                try { k.methods.forEach(function (m) { if (!/^(get_|set_|\.c)/.test(m.name)) rpcs.push(m.name + "/" + m.parameterCount); }); } catch (e) {}
-                out.push("   its methods: " + rpcs.slice(0, 10).join(", "));
-                var flds = [];
-                try { k.fields.forEach(function (f) { if (!f.isStatic) flds.push(f.name + ":" + f.type.name.replace(/^(System|UnityEngine|TMPro)\./, "")); }); } catch (e) {}
-                out.push("   its fields: " + flds.slice(0, 10).join(", "));
-            }
-        }
-    });
-    if (!out.length) out.push("code search: no class mentions fps (the label is probably built from frame timing on each player's own screen)");
-    return out;
-}
-function fpsFind() {
-    if (!inRoom()) throw new Error("join a room first (your networked rig only exists in a room)");
-    var comps = rigScripts(), list = [];
-    comps.forEach(function (c) { numFields(c).forEach(function (f) { list.push({ c: c, f: f, cls: c.class.name }); }); });
-    var a = sampleFields(list), fa = realFps(), mid = null, fm = 0;
-    setTimeout(function () { mainThread(function () { try { mid = sampleFields(list); fm = realFps(); } catch (e) {} }); }, 1000);
-    fsp.diag = ["scanning " + list.length + " numbers on " + comps.length + " rig scripts..."];
-    notify("FPS finder: stand still, sampling...", 2, "info", "FPS");
-    setTimeout(function () {
-        mainThread(function () {
-            try {
-                var b = sampleFields(list), fb = realFps(), fr = (fa + fb) / 2, hits = [];
-                var BAD = /index|idx|count|num|id$|^id|state|slot|layer|mask|seed|hash|type|mode|max|min|cost|level|size|length/i;
-                list.forEach(function (e, i) {
-                    var va = a[i], vb = b[i], vm = mid ? mid[i] : va;
-                    if (!(va >= 5 && va <= 1000 && vb >= 5 && vb <= 1000)) return;
-                    var named = /fps|frame|deltatime/i.test(e.f);
-                    if (!named && BAD.test(e.f)) return;
-                    var near = Math.abs((va + vm + vb) / 3 - fr) / Math.max(1, fr);
-                    var moves = va !== vb || va !== vm;
-                    // unnamed: has to move between samples like a real counter, and stay close to your fps
-                    if (named ? near < 3 : (moves && near < 0.25)) hits.push({ e: e, va: va, vb: vb, score: near - (named ? 1 : 0) });
-                });
-                hits.sort(function (x, y) { return x.score - y.score; });
-                var texts = fpsTexts();
-                fpsRestore();
-                fsp.cands = hits.slice(0, 6).map(function (h) { return h.e; });
-                fsp.diag = ["real fps now ~" + Math.round(fr)];
-                hits.slice(0, 6).forEach(function (h, i) { fsp.diag.push((i ? "  " : "* ") + h.e.cls + "." + h.e.f + " = " + h.va.toFixed(1) + " -> " + h.vb.toFixed(1)); });
-                if (!hits.length) fsp.diag.push("no rig number follows your fps: it isn't stored on your rig (prop / RPC / computed by others)");
-                safe("fps code search", function () { fpsCodeSearch().forEach(function (l) { fsp.diag.push(l); }); });
-                texts.slice(0, 6).forEach(function (t) { fsp.diag.push("text on " + t.go + ": \"" + t.text + "\""); });
-                if (!texts.length) fsp.diag.push("no text in the scene says fps right now");
-                var props = opt(function () { return propList(localP()); }, []);
-                fsp.diag.push("your props: " + (props.map(function (kv) { return kv[0] + "=" + kv[1]; }).join(", ") || "none"));
-                fsp.diag.forEach(function (l) { log("[fps finder] " + l); });
-                notify(hits.length ? "found " + hits.length + " fps candidate(s), spoofer will use " + hits[0].e.cls + "." + hits[0].e.f : "no fps number on your rig, see Status", 5, hits.length ? "success" : "warning", "FPS");
-            } catch (err) { fsp.diag = ["finder failed: " + err]; log("fps finder: " + err); }
-        });
-    }, 2000);
-}
-
-// UnityTag: FPSBoard (vs) and the name tags (bjc / NameTagManagers) both read the player property "fps" that every
-// client sets for itself. own that key: the hook swaps the value whenever the game sends your real fps
-function fpsKeyName() {
-    var key = String(p.fpsKey || "").trim();
-    if (key) return key;
-    var hit = opt(function () { return propList(localP()).filter(function (kv) { return /fps|frame/i.test(kv[0]); })[0]; }, null);
-    return hit ? hit[0] : "fps";
-}
-function fpsHook() {
-    if (fsp.hooked || fsp.hookFailed) return;
-    try {
-        var m = findM(localP().class, "SetCustomProperties");
-        if (!m) throw new Error("no Player.SetCustomProperties");
-        Interceptor.attach(m.virtualAddress, {
-            onEnter: function (args) {
-                if (!p.fpsSpoof) return;
-                try {
-                    var self = new Il2Cpp.Object(args[0]);
-                    if (actor(self) !== fsp.me) return;
-                    var h = new Il2Cpp.Object(args[1]); if (!alive(h)) return;
-                    var key = Il2Cpp.string(fsp.key || "fps");
-                    if (!findM(h.class, "ContainsKey", 1).bind(h).invoke(key)) return;
-                    var old = findM(h.class, "get_Item", 1).bind(h).invoke(key);
-                    findM(h.class, "set_Item", 2).bind(h).invoke(key, boxLike(old, fsp.v || fpsNow()));
-                    fsp.swapped = (fsp.swapped || 0) + 1;
-                } catch (e) {}
-            }
-        });
-        fsp.hooked = true; log("fps spoof: hooked Player.SetCustomProperties");
-    } catch (e) { fsp.hookFailed = true; log("fps spoof hook failed: " + e); }
-}
-// UnityTag's FPS board measures your fps in Update and hands it as an int to one method (bmtu in this build) that
-// stores it for your own row and publishes the "fps" prop. hook every 1-int method on the board class, and once one
-// is seen getting your real fps (twice), swap its argument for the fake value from then on
-function boardClass() {
-    var K = tryClass(["vs"]);
-    if (K && opt(function () { return !!K.field("boardText"); }, false)) return K;
-    var hit = null, im = cs();
-    if (im) im.classes.forEach(function (k) { if (!hit && opt(function () { return !!k.field("boardText") && !!k.field("greenAtOrAbove"); }, false)) hit = k; });
-    return hit;
-}
-function boardHook() {
-    if (fsp.boardHooked || fsp.boardFailed) return;
-    try {
-        var K = boardClass(); if (!K) { fsp.boardFailed = true; return; }
-        var n = 0;
-        K.methods.forEach(function (m) {
-            if (m.isStatic || m.parameterCount !== 1 || m.parameters[0].type.name !== "System.Int32") return;
-            var st = { seen: 0, carrier: false, name: m.name };
-            Interceptor.attach(m.virtualAddress, {
-                onEnter: function (args) {
-                    try {
-                        var v = args[1].toInt32();
-                        if (!st.carrier) {
-                            var rf = fsp.real || 0;
-                            if (rf > 5 && Math.abs(v - rf) / rf < 0.3) { if (++st.seen >= 2) { st.carrier = true; fsp.carrier = K.name + "." + st.name; log("fps spoof: board fps method is " + fsp.carrier); } }
-                            return;
-                        }
-                        fsp.realBoard = v;
-                        if (p.fpsSpoof) { args[1] = ptr(Math.round(fsp.v || fpsNow())); fsp.boardSwaps = (fsp.boardSwaps || 0) + 1; }
-                    } catch (e) {}
-                }
-            });
-            n++;
-        });
-        fsp.boardHooked = true; log("fps spoof: watching " + n + " int method(s) on " + K.name);
-    } catch (e) { fsp.boardFailed = true; log("fps spoof board hook failed: " + e); }
-}
-function fpsRestore() {
-    (fsp.cands || []).forEach(function (ce) { if (ce.orig !== undefined) safe("fps restore", function () { if (alive(ce.c)) ce.c.field(ce.f).value = ce.orig; }); ce.orig = undefined; });
-}
-function fpsSpoofStep(now) {
-    if (now - (fsp.realAt || 0) >= 250) { fsp.realAt = now; var rf = realFps(); if (rf > 0) fsp.real = fsp.real ? fsp.real * 0.7 + rf * 0.3 : rf; }
-    if (!fsp.boardHooked && !fsp.boardFailed && inRoom()) boardHook();
-    if (!p.fpsSpoof) { fsp.found = ""; fpsRestore(); return; }
-    var v = null, found = [];
-    if (fsp.cands && fsp.cands.length) {
-        if (now - fsp.at >= 250 || fsp.v === undefined) { fsp.at = now; fsp.v = fpsNow(); }
-        var ce = fsp.cands[0];
-        safe("fps cand", function () {
-            if (!alive(ce.c)) { fsp.cands = null; return; }
-            if (ce.orig === undefined) ce.orig = Number(ce.c.field(ce.f).value);
-            var ft = ce.c.class.field(ce.f).type.name; ce.c.field(ce.f).value = /Int|Byte/.test(ft) ? Math.round(fsp.v) : fsp.v;
-        });
-        found.push("found " + ce.cls + "." + ce.f);
-    }
-    var ff = fpsFieldName();
-    if (ff) {
-        var ft = opt(function () { return C.VRRig.field(ff).type.name; }, "System.Int32");
-        if (now - fsp.at >= 250 || fsp.v === undefined) { fsp.at = now; fsp.v = fpsNow(); }
-        v = fsp.v;
-        modRigs().forEach(function (r) { safe("fps field", function () { r.field(ff).value = ft.indexOf("Int") >= 0 ? Math.round(v) : v; }); });
-        found.push("rig field " + ff);
-    }
-    if (inRoom() && now - fsp.propAt >= 500) {
-        fsp.propAt = now;
-        fsp.me = opt(function () { return actor(localP()); }, -1); fsp.key = fpsKeyName();
-        boardHook();
-        if (fsp.v === undefined || now - fsp.at >= 250) { fsp.at = now; fsp.v = fpsNow(); }
-        safe("fps prop", function () {
-            var key = fpsKeyName();
-            fpsHook();
-            found.push("prop " + key + (fsp.hooked ? " (hooked: the game's own fps sends get the fake value)" : ""));
-            var old = myPropRaw(key), cur = alive(old) ? Number(str(old.method("ToString").invoke())) : NaN;
-            var want = fsp.v || fpsNow();
-            // only send when the game overwrote ours (or every 3 s to keep the jitter moving)
-            if (cur !== want && (Math.abs(cur - p.fpsFake) > 3 || isNaN(cur) || now - (fsp.sentAt || 0) > 3000) && now - (fsp.sentAt || 0) > 1000) {
-                setPlayerProp(key, boxLike(old, want)); fsp.sentAt = now; fsp.v = want;
-            }
-        });
-        fsp.found = found.length ? found.join(" + ") : "nothing: this copy doesn't send an FPS I can find (type a prop key to add one)";
-        if (fsp.found !== fsp.toldFound) { fsp.toldFound = fsp.found; log("fps spoof: " + fsp.found); }
-    }
-}
-
 // ---- v3.3.1: finger readout (what the network actually carries: grip / trigger / thumb curl per hand, decoded
 // into each finger map's calcT on remote rigs. which face button or stick direction never leaves their headset)
 function fingerVal(rig, map, alt) {
@@ -3588,6 +3363,10 @@ function huntSetTarget(pl) {
 // ---- wiring
 function extrasAnyStep(now, dt) {
     safe("grapple", function () { grappleStep(dt); });
+    safe("zero grav", zeroGravStep);
+    safe("glide", function () { glideStep(dt); });
+    safe("pull mod", pullStep);
+    safe("car monke", carStep);
     safe("jetpack", function () { jetpackStep(dt); });
     safe("air jump", airJumpStep);
     safe("throw", function () { throwStep(now); });
@@ -3602,11 +3381,69 @@ function extrasAnyStep(now, dt) {
     safe("auto rejoin", function () { rejoinStep(now); });
     safe("lobby hop", function () { hopStep(now); });
 }
+// ------------------------------------------------------------------------------------------
+// watch HUD: the local rig's hunt watch (VRRig.huntComputer) kept on, its GorillaHuntComputer turned off so its
+// Update stops overwriting the text / hiding it, and our own lines written to its Text. local only
+// ------------------------------------------------------------------------------------------
+var wh = { on: false, go: null, hc: null, imgs: [], at: 0, frames: 0, fAt: 0, fps: 0, last: "" };
+var WATCH_IMGS = ["material", "hat", "face", "badge", "leftHand", "rightHand"];
+function watchFind() {
+    wh.go = opt(function () { return G.offRig.field("huntComputer").value; }, null);
+    if (!alive(wh.go)) { wh.go = null; return false; }
+    var K = tryClass(["GorillaHuntComputer"]);
+    wh.hc = K ? opt(function () { return wh.go.method("GetComponentInChildren", 2).invoke(K.type.object, true); }, null) : null;
+    if (!alive(wh.hc)) { wh.hc = null; return false; }
+    wh.imgs = WATCH_IMGS.map(function (n) { return opt(function () { return wh.hc.field(n).value.method("get_gameObject").invoke(); }, null); }).filter(alive);
+    return true;
+}
+function watchOff() {
+    if (wh.hc && alive(wh.hc)) {
+        safe("watch restore", function () { wh.hc.method("set_enabled").invoke(true); });
+        wh.imgs.forEach(function (g) { safe("watch img", function () { if (alive(g)) g.method("SetActive").invoke(true); }); });
+        // the game's own Update decides again whether the watch shows (hunt only)
+    }
+    wh.on = false; wh.go = wh.hc = null; wh.imgs = []; wh.last = "";
+}
+function watchStep(now) {
+    wh.frames++;
+    if (now - wh.fAt >= 500) { wh.fps = Math.round(wh.frames * 1000 / Math.max(1, now - wh.fAt)); wh.frames = 0; wh.fAt = now; }
+    if (!p.watchHud) { if (wh.on) watchOff(); return; }
+    if (now - wh.at < 250) return;
+    wh.at = now;
+    if (!wh.hc || !alive(wh.hc) || !alive(wh.go)) { wh.on = false; if (!watchFind()) return; }
+    if (!wh.on) {
+        wh.hc.method("set_enabled").invoke(false);
+        wh.imgs.forEach(function (g) { safe("watch img", function () { g.method("SetActive").invoke(false); }); });
+        wh.on = true; wh.last = "";
+    }
+    if (!opt(function () { return wh.go.method("get_activeSelf").invoke(); }, true)) wh.go.method("SetActive").invoke(true);
+    var L = [];
+    if (p.watchFps) L.push(wh.fps + " FPS");
+    if (p.watchPing) L.push(opt(function () { return pn("GetPing"); }, "?") + " ms " + opt(function () { return str(pn("get_CloudRegion")).toUpperCase(); }, ""));
+    var r = inRoom() ? room() : null;
+    if (p.watchRoom) L.push(r ? opt(function () { return str(r.method("get_Name").invoke()); }, "?") + " " + r.method("get_PlayerCount").invoke() + "/" + opt(function () { return r.method("get_MaxPlayers").invoke(); }, "?") : "NO ROOM");
+    if (p.watchMode && r) {
+        var m = mgr();
+        L.push((m ? m.class.name.replace(/^Gorilla|Manager$/g, "").toUpperCase() : "NO MODE") + (isMaster() ? " (M)" : ""));
+        if (m && /Hunt/.test(m.class.name) && info.huntT) L.push("TARGET " + info.huntT);
+    }
+    if (p.watchClock) { var d = new Date(); L.push(("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2)); }
+    if (p.watchText) L.push(String(p.watchText));
+    var s = L.join("\n");
+    if (s === wh.last) return;
+    var t = wh.hc.field("text").value;
+    if (alive(t)) { t.method("set_text").invoke(Il2Cpp.string(s)); wh.last = s; }
+}
+
 function extrasRoomStep(now, dt) {
     safe("anti tag", function () { antiTagStep(now); });
     safe("ride", function () { rideStep(dt); });
     safe("rig gun", rigGunStep);
     safe("body", function () { bodyStep(dt); });
+    safe("rig toys", function () { rigToyStep(dt); });
+    safe("fit cycler", function () { fitCycleStep(now); });
+    safe("rope control", function () { ropeStep(now); });
+    if ((p.voiceFx !== "Off" || p.micBoost) && !vx.hooked) safe("voice hook", voiceHook);
     safe("chams", function () { chamsStep(now); });
     safe("name tags", function () { nameTagStep(now); });
     safe("tag alarm", function () { tagAlarmStep(now); });
@@ -3622,15 +3459,102 @@ function extrasRoomStep(now, dt) {
     safe("doors", function () { doorStep(now); });
     safe("music spam", function () { musicStep(now); });
     safe("inspector", function () { inspectStep(now); });
-    safe("fps spoof", function () { fpsSpoofStep(now); });
+}
+// every voice frame goes through POpusCodec.OpusEncoder.Encode(float[] | short[]) on the voice thread before it's sent,
+// so the samples are edited in place there. raw memory only on that thread (no bridge calls)
+var vx = { hooked: false, B: new Float32Array(16384), w: 0, d: 0, ph: 0 };
+function voiceHook() {
+    vx.hooked = true;
+    var K = tryClass(["POpusCodec.OpusEncoder"], [img("PhotonVoice.API"), img("PhotonVoice")]);
+    if (!K) { notify("no Photon Voice encoder in this copy", 4, "warning", "Voice"); return; }
+    var hs = Il2Cpp.Object.headerSize, ps = Process.pointerSize, n = 0;
+    K.methods.forEach(function (m) {
+        if (m.isStatic || m.parameterCount !== 1) return;
+        var t = m.parameters[0].type.name, f = t === "System.Single[]", sh = t === "System.Int16[]";
+        if (!f && !sh) return;
+        n++;
+        Interceptor.attach(m.virtualAddress, { onEnter: function (args) {
+            try {
+                if (p.voiceFx === "Off" && !p.micBoost) return;
+                var a = args[1]; if (a.isNull()) return;
+                var len = a.add(hs + ps).readU32(); if (!len || len > 16384) return;
+                var sr = args[0].add(0x1C).readS32(); if (sr < 8000 || sr > 48000) sr = 48000;
+                var data = a.add(hs + 2 * ps), x;
+                if (f) x = new Float32Array(data.readByteArray(len * 4));
+                else { var s16 = new Int16Array(data.readByteArray(len * 2)); x = new Float32Array(len); for (var i = 0; i < len; i++) x[i] = s16[i] / 32768; }
+                voiceFx(x, sr);
+                if (f) data.writeByteArray(x.buffer);
+                else { var o = new Int16Array(len); for (var j = 0; j < len; j++) o[j] = Math.max(-32768, Math.min(32767, Math.round(x[j] * 32767))); data.writeByteArray(o.buffer); }
+            } catch (e) {}
+        } });
+    });
+    notify(n ? "voice hooked (" + n + ")" : "Photon Voice encoder has no Encode to hook", 3, n ? "success" : "warning", "Voice");
+}
+function voiceFx(x, sr) {
+    var B = vx.B, M = B.length - 1, mode = p.voiceFx;
+    var pitch = mode === "Pitch" || mode === "Pitch + Echo", echo = mode === "Echo" || mode === "Pitch + Echo";
+    var r = Math.pow(2, p.voicePitch / 12), W = Math.floor(sr * 0.04), ed = Math.min(M - W, Math.floor(sr * p.voiceEchoMs / 1000));
+    var g = p.micBoost ? p.micGain : 1, rw = 2 * Math.PI * p.voiceRobotHz / sr;
+    function tap(dl) { var pos = vx.w - dl, i0 = Math.floor(pos), fr = pos - i0; return B[i0 & M] * (1 - fr) + B[(i0 + 1) & M] * fr; }
+    for (var i = 0; i < x.length; i++) {
+        var s = x[i];
+        if (pitch) {
+            // two taps sweeping a 40 ms delay window half a window apart, crossfaded (sin^2 + cos^2 = 1)
+            B[vx.w & M] = s;
+            vx.d += 1 - r; if (vx.d < 0) vx.d += W; else if (vx.d >= W) vx.d -= W;
+            var d2 = vx.d + W / 2; if (d2 >= W) d2 -= W;
+            var c = Math.sin(Math.PI * vx.d / W); c *= c;
+            s = tap(vx.d) * c + tap(d2) * (1 - c);
+        }
+        if (mode === "Robot") { s *= Math.sin(vx.ph) * 1.6; vx.ph += rw; if (vx.ph > 6.2832) vx.ph -= 6.2832; }
+        if (echo) { var e = B[(vx.w - ed) & M]; s += e * 0.5; if (!pitch) B[vx.w & M] = s; else B[vx.w & M] = x[i] + e * 0.45; }
+        else if (!pitch) B[vx.w & M] = s;
+        vx.w = (vx.w + 1) & 0x3fffffff;
+        s *= g;
+        x[i] = g > 1 ? Math.tanh(s) : Math.max(-1, Math.min(1, s));
+    }
+}
+// RopeSwingManager.SetVelocity(ropeId, boneIndex, velocity, wholeRope) is a PunRPC on the manager's view; RpcTarget.All
+// makes every client (us too) apply it to the whole rope
+var rope = { list: null, at: 0, scanAt: 0, i: 0, told: false };
+function ropeStep(now) {
+    if (!p.ropeCtl || !inRoom()) { rope.told = false; return; }
+    if (!rope.list || now - rope.scanAt > 5000) {
+        rope.scanAt = now; rope.list = null;
+        var RK = tryClass(["GorillaLocomotion.Gameplay.RopeSwingManager", "RopeSwingManager"], [img("Assembly-CSharp")]);
+        var GK = tryClass(["GorillaLocomotion.Gameplay.GorillaRopeSwing", "GorillaRopeSwing"], [img("Assembly-CSharp")]);
+        var mg = RK && (staticInstance(RK) || opt(function () { return findAll(RK).get(0); }, null));
+        var view = mg && viewOf(mg), arr = GK && findAll(GK);
+        if (!view || !arr || !arr.length) {
+            if (!rope.told) { rope.told = true; notify("no swing ropes in this copy / map", 4, "warning", "Rope Control"); }
+            return;
+        }
+        var ids = [];
+        for (var i = 0; i < arr.length; i++) { var r = arr.get(i); if (alive(r)) ids.push({ id: r.field("ropeId").value, r: r }); }
+        rope.list = { view: view, ropes: ids };
+    }
+    if (!rope.list.ropes.length) return;
+    // one rope per tick, round robin, so each rope gets hit every ropeMs
+    var gap = Math.max(100, p.ropeMs) / rope.list.ropes.length;
+    if (now - rope.at < Math.max(40, gap)) return;
+    rope.at = now;
+    var e = rope.list.ropes[rope.i++ % rope.list.ropes.length], s = p.ropePow, v;
+    if (p.ropeMode === "Spin") { var a = now / 300 + e.id; v = [Math.cos(a) * s, 0, Math.sin(a) * s]; }
+    else if (p.ropeMode === "Fling Up") v = [0, s, 0];
+    else if (p.ropeMode === "Toward Me") {
+        var d = opt(function () { return sub3(pos3(G.head), pos3(e.r)); }, [0, 0, 0]);
+        v = mul3(norm3(d), s);
+    } else v = [(Math.random() * 2 - 1) * s, (Math.random() * 2 - 1) * s * 0.5, (Math.random() * 2 - 1) * s];
+    rpc(rope.list.view, "SetVelocity", RT.All, [{ i: e.id }, { i: 0 }, { v3: v }, { b: true }]);
 }
 function extrasOff() {
     rigFree(own.by); at.on = false; rd.mode = ""; rgun.at = null; hop.on = false; rj.pending = false;
-    safe("chams off", chamsOff); safe("tags off", nameTagsOff);
+    safe("chams off", chamsOff); safe("mat off", function () { matStep(Date.now(), true); }); safe("tags off", nameTagsOff);
     stk.actor = -1; b2.hook = null; b2.lag.frozen = false;
     colJob = null; p.skeleton = false; safe("skeleton off", skeletonStep); safe("lobby", roomScanStop);
     safe("spaz off", spazOff); safe("mute off", muteHideOff);
     if (b2.froze) safe("gravity", function () { G.rb.method("set_useGravity").invoke(true); }); b2.froze = false;
+    if (v315.zg) safe("zero grav off", function () { G.rb.method("set_useGravity").invoke(true); }); v315.zg = false; p.zeroGrav = false;
     p.slip = "Off"; safe("surfaces off", slipStep);
     p.fullBright = false; p.sky = "Off"; safe("visuals off", visualStep);
 }
@@ -3667,7 +3591,7 @@ function teleportHeadTo(target) {
 //    before reaching PlayFab, e.g. Oculus entitlement / Steam ticket on Quest), log in ourselves and pass the
 //    LoginResult to the authenticator's own LoginResult handler (RequestPhotonToken on most copies).
 // Hooks never let anything throw back into the game (an il2cpp exception can't unwind through Frida frames).
-var pfs = { hooked: false, hookErr: "", redirected: 0, startAt: Date.now(), nextAt: 0, tried: false, busy: false, msg: "", id: "", pid: "" };
+var pfs = { hooked: false, hookErr: "", redirected: 0, startAt: Date.now(), nextAt: 0, tried: false, busy: false, msg: "", id: "", pid: "", uid: "" };
 function pfImg() { return img("PlayFab") || cs(); }
 function pfApi() { return tryClass(["PlayFab.PlayFabClientAPI"], [pfImg()]); }
 function pfAuthClass() { return tryClass(["GorillaNetworking.PlayFabAuthenticator", "PlayFabAuthenticator"]); }
@@ -3742,6 +3666,33 @@ function pfInstallHooks() {
         } catch (e) { pfs.hookErr = name + ": " + e; }
     });
     log("playfab: hooked " + (done.join(", ") || "nothing") + (pfs.hookErr ? "  (failed: " + pfs.hookErr + ")" : ""));
+    pfUidHook();
+}
+// PlayFab always makes its own PlayFabId for a custom id, and Photon's UserId (what id guns / trackers show) defaults
+// to that. Put the custom id we log in with (typed text, or the device id) into the main client's AuthValues.UserId right before it connects, so
+// the room sees the set id. Bots / the scout have their own clients and keep their ids. A copy whose Photon custom
+// auth returns its own user id overrides this server side (the status line shows the id Photon actually gave).
+function pfUidHook() {
+    var LBC = tryClass(["Photon.Realtime.LoadBalancingClient"], [rtImg()]);
+    if (!LBC) return;
+    var AV = tryClass(["Photon.Realtime.AuthenticationValues"], [rtImg()]);
+    LBC.methods.forEach(function (m) {
+        if (m.isStatic || !/^(ConnectToNameServer|ConnectToMasterServer|ConnectToRegionMaster)$/.test(m.name)) return;
+        try {
+            Interceptor.attach(m.virtualAddress, { onEnter: function (args) {
+                try {
+                    if (!p.pfLogin) return;
+                    var id = pfs.id || pfCustomId();
+                    var cli = new Il2Cpp.Object(args[0]);
+                    if (!cli.handle.equals(mainCli().handle)) return;
+                    var av = cli.method("get_AuthValues").invoke();
+                    if (!alive(av)) { av = AV.new(); cli.method("set_AuthValues").invoke(av); }
+                    av.method("set_UserId").invoke(Il2Cpp.string(id));
+                    pfs.uid = id;
+                } catch (e) { pfs.msg = "user id swap failed: " + e; }
+            } });
+        } catch (e) { pfs.hookErr = m.name + ": " + e; }
+    });
 }
 // the authenticator's own method that takes the LoginResult (RequestPhotonToken on StarSeed-era copies)
 function pfGameHandler(auth) {
@@ -4735,6 +4686,588 @@ function replayStop(why) {
     notify("replay " + why + ": bots back in formation", 3, "info", "Replay");
 }
 
+// ------------------------------------------------------------------------------------------
+// size changer, void save, surface boost, Lucy, computer screen + scoreboard
+// ------------------------------------------------------------------------------------------
+function findAll(k) { return k ? opt(function () { return C.UObject.method("FindObjectsOfType", 1).invoke(k.type.object); }, null) : null; }
+function eqObj(a, b) { return alive(a) && alive(b) && a.handle.equals(b.handle); }
+function freeRefs(list, fn) { list.forEach(function (h) { try { var o = h.target; if (alive(o)) fn(o); h.free(); } catch (e) {} }); }
+
+// ---- bugs / bat / beach ball / balloons: ThrowableBug (bat = the one named "...Bat..."), TransferrableBall or a
+// "BeachBall" object, BalloonHoldable. moving one asks for its PhotonView's ownership first (takeOwnership, every 2 s
+// while it isn't yours) so everyone sees it; ones that refuse only move on your screen
+var HK = { at: 0, list: [], kind: "", own: {}, prevT: false, told: 0, speed: "Game", orig: {} };
+function hkList(now) {
+    if (HK.kind === p.hkKind && now - HK.at < 3000) return HK.list;
+    HK.at = now; HK.kind = p.hkKind; HK.list = [];
+    var want = function (k) { return p.hkKind === "All" || p.hkKind === k; }, seen = {};
+    var add = function (comp, kind) {
+        safe("holdable", function () {
+            comp = new Il2Cpp.Object(comp.handle);
+            var go = comp.class.name === "GameObject" ? comp : comp.method("get_gameObject").invoke(), key = go.handle.toString();
+            if (seen[key]) return; seen[key] = 1;
+            var v = C.PView ? opt(function () { return go.method("GetComponentInParent", 1).invoke(C.PView.type.object); }, null) : null;
+            HK.list.push({ go: go, comp: comp, kind: kind, view: alive(v) ? v : null });
+        });
+    };
+    var bugs = findAll(tryClass(["ThrowableBug"]));
+    for (var i = 0; bugs && i < bugs.length; i++) {
+        var b = new Il2Cpp.Object(bugs.get(i).handle), bat = /bat/i.test(opt(function () { return str(b.method("get_gameObject").invoke().method("get_name").invoke()); }, ""));
+        if (want(bat ? "Bat" : "Bugs")) add(b, bat ? "Bat" : "Bugs");
+    }
+    if (want("Beach Ball")) {
+        var balls = findAll(tryClass(["TransferrableBall"]));
+        for (var j = 0; balls && j < balls.length; j++) add(balls.get(j), "Beach Ball");
+        ["BeachBall", "Beach Ball"].forEach(function (n) { var go = opt(function () { return C.GameObject.method("Find", 1).invoke(Il2Cpp.string(n)); }, null); if (alive(go)) add(go, "Beach Ball"); });
+    }
+    if (want("Balloons")) {
+        var bl = findAll(tryClass(["BalloonHoldable"]));
+        for (var k = 0; bl && k < bl.length; k++) add(bl.get(k), "Balloons");
+    }
+    return HK.list;
+}
+function hkMove(e, at, now) {
+    if (e.view && now - (HK.own[e.go.handle.toString()] || 0) > 2000 && !opt(function () { return !!e.view.method("get_IsMine").invoke(); }, true)) {
+        HK.own[e.go.handle.toString()] = now;
+        takeOwnership(e.view, e.go);
+    }
+    setPos(e.go, at);
+    safe("holdable rb", function () { var rb = e.go.method("GetComponent", 1).invoke(physics().class("UnityEngine.Rigidbody").type.object); if (alive(rb)) rb.method("set_velocity").invoke([0, 0, 0]); });
+}
+function hkNone() { notify("no " + p.hkKind.toLowerCase() + " loaded here" + (p.hkKind === "Balloons" ? "" : " (bugs, bat, beach ball: newer copies, near where they live)"), 3, "warning", "Objects"); }
+function hkBringAll() {
+    var l = hkList(Date.now()).filter(function (e) { return alive(e.go); }), now = Date.now(), h = pos3(G.head);
+    if (!l.length) return hkNone();
+    l.forEach(function (e, i) { hkMove(e, add3(h, [Math.cos(i) * 0.8, -0.2, Math.sin(i) * 0.8]), now); });
+    notify(l.length + " moved to you", 2, "info", "Objects");
+}
+function hkPop() {
+    var l = findAll(tryClass(["BalloonHoldable"])), n = 0;
+    for (var i = 0; l && i < l.length; i++) safe("pop", function () {
+        var b = new Il2Cpp.Object(l.get(i).handle), m = findM(b.class, "OwnerPopBalloon") || findM(b.class, "PopBalloon");
+        if (m) { m.bind(b).invoke(); n++; }
+    });
+    notify(n ? n + " balloons popped (yours for everyone, others only on your screen)" : "no balloons here", 3, n ? "info" : "warning", "Balloons");
+}
+function hkStep(now) {
+    if (p.bugSpeed !== HK.speed) safe("bug speed", function () {
+        var bugs = findAll(tryClass(["ThrowableBug"])), v = p.bugSpeed === "Fast" ? 9 : 2;
+        for (var i = 0; bugs && i < bugs.length; i++) {
+            var b = new Il2Cpp.Object(bugs.get(i).handle), key = b.handle.toString();
+            if (!HK.orig[key]) HK.orig[key] = [b.field("bobingSpeed").value, b.field("maxNaturalSpeed").value, b.field("startingSpeed").value];
+            var o = p.bugSpeed === "Game" ? HK.orig[key] : [v, v, v];
+            b.field("bobingSpeed").value = o[0]; b.field("maxNaturalSpeed").value = o[1]; b.field("startingSpeed").value = o[2];
+        }
+        HK.speed = p.bugSpeed;
+    });
+    if (!p.hkHand && !p.hkGun && !p.hkOrbit) { HK.prevT = false; return; }
+    var grip = input.grip(1), free = !playerGunOn() && !p.grabGun, l = hkList(now).filter(function (e) { return alive(e.go); });
+    if (p.hkOrbit) {
+        var h = pos3(G.head);
+        l.forEach(function (e, i) { var a = now / 600 + i * 2 * Math.PI / l.length; hkMove(e, add3(h, [Math.cos(a) * 1.3, -0.1, Math.sin(a) * 1.3]), now); });
+    }
+    if (p.hkGun && grip && free) {
+        var to = aimRay().to, trig = input.trigger(1) > 0.6;
+        gunDraw(pos3(G.rightHand), to, trig ? 2 : l.length ? 1 : 0);
+        if (trig) { if (!HK.prevT) { GUN.fired(); if (!l.length) hkNone(); } l.forEach(function (e, i) { hkMove(e, add3(to, [0, 0.25 + i * 0.05, 0]), now); }); }
+        HK.prevT = trig;
+    } else HK.prevT = false;
+    if (p.hkHand && grip && free && !p.hkGun) {
+        var hand = pos3(G.rightHand), best = null, bd = Infinity;
+        l.forEach(function (e) { var d = len3(sub3(opt(function () { return pos3(e.go); }, [1e9, 0, 0]), hand)); if (d < bd) { bd = d; best = e; } });
+        if (best) hkMove(best, add3(hand, mul3(fwd(G.rightHand), 0.25)), now);
+        else if (now - HK.told > 4000) { HK.told = now; hkNone(); }
+    }
+}
+
+// ---- size changer. Apex-era copies: GTPlayer.set_NativeScale (the game syncs it). older copies: a size zone of our
+// own (a SizeChanger on a trigger that follows you, Static type, min = max = Size) fed into your SizeManagers, so the
+// game scales you exactly like the maze / basement zones and eases back when it's removed. if the zone doesn't take
+// within 4 s it falls back to writing Player.scale + the rig directly. hold A to reset
+var SZ = { on: false, nat: undefined, k: undefined, at: 0, off: [], base: 1, rigBase: 1, rigScale: [1, 1, 1], natBase: 1,
+    zone: null, leaveAt: 0, zoneFail: false, startAt: 0, mgrAt: 0, mgrs: [], manual: false, aAt: 0 };
+function sizeNative() { if (SZ.nat === undefined) SZ.nat = hasM(G.player.class, "set_NativeScale"); return SZ.nat; }
+function sizeOwnsScale() { return p.sizeOn && SZ.manual; }
+function rawI(o, name) { return o.handle.add(o.class.field(name).offset).readS32(); }
+function sizeZoneMake() {
+    var ck = tryClass(["SizeChanger"]);
+    if (!ck) throw new Error("no SizeChanger in this copy");
+    var go = C.GameObject.alloc(); go.method(".ctor", 1).invoke(Il2Cpp.string("gtc_sizezone"));
+    // Default layer + queriesHitTriggers = hand casts bump the sphere. use a real zone's layer (locomotion ignores it), else Ignore Raycast
+    var lay = opt(function () { var a = findAll(ck); return a && a.length ? Number(new Il2Cpp.Object(a.get(0).handle).method("get_gameObject").invoke().method("get_layer").invoke()) : 2; }, 2);
+    go.method("set_layer").invoke(lay);
+    var col = go.method("AddComponent", 1).invoke(physics().class("UnityEngine.SphereCollider").type.object);
+    col.method("set_isTrigger").invoke(true);
+    var ch = new Il2Cpp.Object(go.method("AddComponent", 1).invoke(ck.type.object).handle);
+    ch.field("myCollider").value = col;
+    ch.handle.add(ch.class.field("myType").offset).writeS32(0);   // Static: scale = minScale
+    try { ch.field("priority").value = 9999; } catch (e) {}
+    // keep the layer mask you already have so this zone never changes which real zones / colliders apply to you
+    var mask = opt(function () { return Number(G.offRig.method("get_SizeLayerMask").invoke()); }, 0) || opt(function () { return G.player.field("sizeLayerMask").value; }, 0) || 15;
+    ["affectLayerA", "affectLayerB", "affectLayerC", "affectLayerD"].forEach(function (n, i) { try { ch.field(n).value = !!(mask & (1 << i)); } catch (e) {} });
+    return { go: go.ref(false), ch: ch.ref(false), col: col.ref(false) };
+}
+// mine (LocalOffline 0 / LocalOnline 1) get the zone; anyone else whose rig wandered into the trigger loses it
+function sizeZoneMgrs(now, keep) {
+    var ch = SZ.zone.ch.target;
+    if (!keep || now - SZ.mgrAt > 1000) {
+        SZ.mgrAt = now; freeRefs(SZ.mgrs, function () {}); SZ.mgrs = [];
+        if (SZ.k === undefined) SZ.k = tryClass(["SizeManager"]);
+        var arr = findAll(SZ.k);
+        for (var i = 0; arr && i < arr.length; i++) { var o = new Il2Cpp.Object(arr.get(i).handle); SZ.mgrs.push(o.ref(false)); }
+    }
+    SZ.mgrs.forEach(function (h) {
+        safe("size zone mgr", function () {
+            var o = h.target; if (!alive(o)) return;
+            var l = fieldOf(o, ["touchingChangers"]); if (!alive(l)) return;
+            var mine = keep && rawI(o, "myType") < 2, has = !!l.method("Contains", 1).invoke(ch);
+            if (mine && !has) l.method("Add", 1).invoke(ch);
+            else if (!mine && has) l.method("Remove", 1).invoke(ch);
+        });
+    });
+}
+// SizeManager keeps the last zone in lastSizeChanger: a destroyed one there leaves you stuck at its size
+function sizeZoneFinish() {
+    SZ.leaveAt = 0;
+    if (!SZ.zone) return;
+    var ch = SZ.zone.ch.target;
+    SZ.mgrs.forEach(function (h) { safe("size last", function () { var o = h.target; if (alive(o) && eqObj(fieldOf(o, ["lastSizeChanger"]), ch)) o.field("lastSizeChanger").value = null; }); });
+    sizeZoneKill();
+    try { if (Math.abs(G.player.field("scale").value - 1) > 0.01) G.player.field("scale").value = 1; } catch (e) {}
+    try { if (Math.abs(G.offRig.field("scaleFactor").value - 1) > 0.01) G.offRig.field("scaleFactor").value = 1; } catch (e) {}
+}
+function sizeZoneKill() {
+    if (!SZ.zone) return;
+    try { if (alive(SZ.zone.ch.target)) sizeZoneMgrs(0, false); } catch (e) {}
+    try { var go = SZ.zone.go.target; if (alive(go)) C.UObject.method("Destroy", 1).invoke(go); } catch (e) {}
+    try { SZ.zone.go.free(); SZ.zone.ch.free(); SZ.zone.col.free(); } catch (e) {}
+    freeRefs(SZ.mgrs, function () {}); SZ.mgrs = [];
+    SZ.zone = null;
+}
+function sizeStep(now) {
+    if (p.sizeOn && input.primary(1)) {
+        if (!SZ.aAt) SZ.aAt = now;
+        else if (now - SZ.aAt > 800) { p.sizeOn = false; SZ.aAt = 0; notify("size reset", 2, "info", "Size Changer"); }
+    } else SZ.aAt = 0;
+    if (!p.sizeOn) {
+        if (SZ.on) sizeOff(now);
+        else if (SZ.zone && SZ.leaveAt) safe("size leave", function () {
+            setPos(SZ.zone.go.target, pos3(G.player)); sizeZoneMgrs(now, true);
+            if (now - SZ.leaveAt > 1500) sizeZoneFinish();
+        });
+        return;
+    }
+    SZ.leaveAt = 0;
+    var s = p.size;
+    if (sizeNative()) {
+        if (!SZ.on) { SZ.natBase = opt(function () { return Number(G.player.method("get_NativeScale").invoke()); }, 1); SZ.on = true; }
+        if (Math.abs(Number(G.player.method("get_NativeScale").invoke()) - s) > 0.001) G.player.method("set_NativeScale").invoke(s);
+        return;
+    }
+    if (!SZ.on) { SZ.on = true; SZ.startAt = now; SZ.manual = SZ.zoneFail; SZ.at = 0; }
+    if (!SZ.manual) {
+        try {
+            if (!SZ.zone) SZ.zone = sizeZoneMake();
+            var ch = SZ.zone.ch.target, go = SZ.zone.go.target;
+            ch.field("minScale").value = s; ch.field("maxScale").value = s;
+            SZ.zone.col.target.method("set_radius").invoke(1 + s);
+            setPos(go, pos3(G.player));
+            sizeZoneMgrs(now, true);
+            if (Math.abs(s - 1) > 0.05 && now - SZ.startAt > 4000 && Math.abs(opt(function () { return G.player.field("scale").value; }, s) - 1) < 0.02) throw new Error("zone didn't take");
+        } catch (e) {
+            log("size zone: " + e.message + ", using direct scale");
+            notify("zone method failed here (" + e.message + "), scaling directly", 4, "info", "Size Changer");
+            sizeZoneFinish(); SZ.zoneFail = true; SZ.manual = true;
+        }
+        if (!SZ.manual) return;
+    }
+    sizeManual(now, s);
+}
+function sizeManual(now, s) {
+    if (!SZ.baseSet) {
+        SZ.base = 1; SZ.rigBase = 1; SZ.rigScale = [1, 1, 1];   // the SizeManagers re-enabled on off put real zones back
+        SZ.baseSet = true;
+    }
+    if (now - SZ.at > 2000) {
+        SZ.at = now;
+        if (SZ.k === undefined) SZ.k = tryClass(["SizeManager"]);
+        var arr = findAll(SZ.k);
+        for (var i = 0; arr && i < arr.length; i++) safe("size mgr", function () {
+            var o = new Il2Cpp.Object(arr.get(i).handle);
+            if (!eqObj(fieldOf(o, ["targetPlayer"]), G.player) && !eqObj(fieldOf(o, ["targetRig"]), G.offRig)) return;
+            if (o.method("get_enabled").invoke()) { o.method("set_enabled").invoke(false); SZ.off.push(o.ref(false)); }
+        });
+    }
+    try { G.player.field("scale").value = s; } catch (e) {}
+    try { G.offRig.field("scaleFactor").value = s; } catch (e) {}
+    tr(G.player).method("set_localScale").invoke(mul3(G.base.scale, s * (p.longArms ? p.armSize : 1)));
+    tr(G.offRig).method("set_localScale").invoke(mul3(SZ.rigScale, s));
+}
+// zone off: min = max = 1 so the game eases you back like walking out of a zone, then sizeZoneFinish detaches it.
+// without "now" (plugin unload) it finishes at once
+function sizeOff(now) {
+    SZ.on = false;
+    if (sizeNative()) { try { G.player.method("set_NativeScale").invoke(SZ.natBase); } catch (e) {} return; }
+    if (SZ.zone && now) {
+        try { var ch = SZ.zone.ch.target; ch.field("minScale").value = 1; ch.field("maxScale").value = 1; SZ.leaveAt = now; } catch (e) { sizeZoneFinish(); }
+    } else sizeZoneFinish();
+    if (!SZ.manual) return;
+    SZ.manual = false; SZ.baseSet = false;
+    try { G.player.field("scale").value = SZ.base; } catch (e) {}
+    try { G.offRig.field("scaleFactor").value = SZ.rigBase; } catch (e) {}
+    try { tr(G.offRig).method("set_localScale").invoke(SZ.rigScale); } catch (e) {}
+    try { tr(G.player).method("set_localScale").invoke(p.longArms ? mul3(G.base.scale, p.armSize) : G.base.scale); } catch (e) {}
+    freeRefs(SZ.off, function (o) { o.method("set_enabled").invoke(true); }); SZ.off = [];
+}
+
+// ---- void save: the GorillaQuitBox colliders under the map get switched off (no hook: PEPSI renames the trigger
+// method and its quit box overrides nothing), and a fall of more than Void Drop below the last spot you stood on
+// puts you back there
+var VS = { k: undefined, at: 0, scanAt: 0, spot: null, off: [] };
+function voidStep(now) {
+    if (!p.voidSave) { if (VS.off.length) voidOff(); VS.spot = null; return; }
+    if (VS.k === undefined) VS.k = tryClass(["GorillaQuitBox"]);
+    if (now - VS.scanAt > 3000) {
+        VS.scanAt = now;
+        var arr = findAll(VS.k), Col = physics().class("UnityEngine.Collider");
+        for (var i = 0; arr && i < arr.length; i++) safe("void box", function () {
+            var cols = new Il2Cpp.Object(arr.get(i).handle).method("GetComponents", 1).invoke(Col.type.object);
+            for (var j = 0; j < cols.length; j++) {
+                var c = new Il2Cpp.Object(cols.get(j).handle);
+                if (c.method("get_enabled").invoke()) { c.method("set_enabled").invoke(false); VS.off.push(c.ref(false)); }
+            }
+        });
+    }
+    if (now - VS.at < 250) return;
+    VS.at = now;
+    var h = pos3(G.head), vy = X(G.rb.method("get_velocity").invoke())[1];
+    // a hand on something (Apex-era: wasColliding) and barely moving up / down = standing or climbing
+    var touch = opt(function () { return !!(fieldOf(G.player, ["wasLeftHandTouching"]) || fieldOf(G.player, ["wasRightHandTouching"]) || fieldOf(G.player, ["wasColliding"])); }, false);
+    if (touch && Math.abs(vy) < 1.5) VS.spot = h;
+    if (VS.spot && vy < -3 && h[1] < VS.spot[1] - p.voidDrop) {
+        teleportHeadTo(add3(VS.spot, [0, 0.3, 0]));
+        notify("void save: back where you last stood", 2, "info", "Void Save");
+    }
+}
+function voidOff() { freeRefs(VS.off, function (o) { o.method("set_enabled").invoke(true); }); VS.off = []; }
+
+// ---- surface boost: GorillaSurfaceOverride.extraVelMultiplier / extraVelMaxMultiplier on every special surface
+var SB = { k: undefined, at: 0, applied: 1, saved: {} };
+function surfStep(now) {
+    var want = p.surfBoostOn ? p.surfBoost : 1;
+    if (want === SB.applied && (want === 1 || now - SB.at < 2000)) return;
+    SB.at = now; SB.applied = want;
+    if (want === 1) { surfOff(); return; }
+    if (SB.k === undefined) SB.k = tryClass(["GorillaSurfaceOverride"]);
+    var arr = findAll(SB.k);
+    for (var i = 0; arr && i < arr.length; i++) safe("surface", function () {
+        var o = new Il2Cpp.Object(arr.get(i).handle), key = o.handle.toString(), sv = SB.saved[key];
+        if (!sv) sv = SB.saved[key] = { ref: o.ref(false), a: o.field("extraVelMultiplier").value, b: o.field("extraVelMaxMultiplier").value };
+        o.field("extraVelMultiplier").value = Math.max(1, sv.a) * want;
+        o.field("extraVelMaxMultiplier").value = Math.max(1, sv.b) * want;
+    });
+}
+function surfOff() {
+    for (var k in SB.saved) { var sv = SB.saved[k]; freeRefs([sv.ref], function (o) { o.field("extraVelMultiplier").value = sv.a; o.field("extraVelMaxMultiplier").value = sv.b; }); }
+    SB.saved = {}; SB.applied = 1;
+}
+
+// ---- Lucy (HalloweenGhostChaser). ChaseState: Dormant 1, InitialRise 2, Gong 4, Chasing 8, Grabbing 16. the owner
+// (master) streams its state to everyone, so writes only stick as master. Apex-era copies sync it through Fusion
+var LUCY_ST = { Dormant: 1, Chasing: 8 };
+var LU = { k: undefined };
+function lucyGet() {
+    if (LU.k === undefined) LU.k = tryClass(["HalloweenGhostChaser"]);
+    if (!LU.k) throw new Error("no Lucy (HalloweenGhostChaser) in this copy");
+    if (!isMaster()) throw new Error("Lucy control needs master");
+    var o = opt(function () { return C.UObject.method("FindObjectOfType", 1).invoke(LU.k.type.object); }, null);
+    if (!alive(o)) throw new Error("Lucy isn't loaded in this map");
+    o = new Il2Cpp.Object(o.handle);
+    var v = C.PView ? opt(function () { return o.method("GetComponent", 1).invoke(C.PView.type.object); }, null) : null;
+    if (alive(v) && !opt(function () { return !!v.method("get_IsMine").invoke(); }, true)) opt(function () { v.method("RequestOwnership").invoke(); return 1; }, 0);
+    return o;
+}
+function lucyState(o, name) {
+    var m = findM(o.class, "ChangeState", 1);
+    if (m) { try { m.bind(o).invoke(LUCY_ST[name]); return; } catch (e) {} }
+    o.field("currentState").value = LUCY_ST[name];
+}
+function lucyTarget(o, pl) {
+    var f = o.field("targetPlayer"), v = pl;
+    if (pl && f.type.name !== pl.class.type.name) {   // NetPlayer-era copies
+        v = opt(function () { return staticInstance(C.NetSys).method("GetPlayer", 1).invoke(actor(pl)); }, null);
+        if (!alive(v)) throw new Error("couldn't turn " + pname(pl) + " into this copy's player type");
+    }
+    f.value = v || NULL;
+}
+function lucyChase(pl) {
+    var o = lucyGet();
+    lucyTarget(o, pl);
+    try { o.field("isSummoned").value = true; } catch (e) {}
+    lucyState(o, "Chasing");
+    notify("Lucy is chasing " + pname(pl), 2, "success", "Lucy");
+}
+function lucyRandom() { var l = others(); if (!l.length) throw new Error("nobody else here"); lucyChase(l[Math.floor(Math.random() * l.length)]); }
+function lucyBring() { var o = lucyGet(); setPos(o, add3(pos3(G.head), mul3(fwd(G.head), 3))); }
+function lucyAway() {
+    var o = lucyGet();
+    lucyState(o, "Dormant");
+    try { o.field("isSummoned").value = false; } catch (e) {}
+    try { lucyTarget(o, null); } catch (e) {}
+    notify("Lucy sent away", 2, "info", "Lucy");
+}
+
+// ---- computer screen: custom start screen + MODS (Credits slot) and STATS (Support slot) pages, like gorilla_tag.js.
+// the state enum is found by its "Credits" value (PEPSI renames the enum, keeps value names; Apex adds AutoMute so
+// the numbers shift). keys are read by polling each key's pressTime (no hook: PEPSI renames PressButton and the
+// per-state handlers all take the key too)
+var COMP_TOGGLES = [["fly", "Fly"], ["noclip", "No Clip"], ["platforms", "Platforms"], ["longArms", "Long Arms"], ["speed", "Speed Boost"],
+    ["wallWalk", "Wall Walk"], ["tracers", "Tracers"], ["nameTags", "Name Tags"], ["sizeOn", "Size Changer"]];
+var CP = { ready: false, failed: false, err: "", getter: null, ST: {}, apex: false, keyK: null, oPress: 0, oChar: 0, keyList: null, keyAt: 0, kseen: {},
+    cur: -1, cache: null, cacheKey: "", cacheAt: 0, matAt: 0, mats: {}, fps: 60, tickM: null, tick: null, on: false, inst: null };
+function hexRgb(h) { return [parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255, 1]; }
+function enumNum(v) {
+    if (typeof v === "number") return v;
+    try { var f = v.field("value__").value; if (typeof f === "number") return f; } catch (e) {}
+    var t = String(v), n = parseInt(t, 10);
+    if (!isNaN(n)) return n;
+    var nm = t.replace(/^.*\./, "").trim();
+    return nm in CP.ST ? CP.ST[nm] : -1;
+}
+function compSetup() {
+    if (CP.ready || CP.failed) return CP.ready;
+    try {
+        var k = C.Computer; if (!k) throw new Error("no GorillaComputer in this copy");
+        var best = null;
+        k.methods.forEach(function (m) {
+            if (m.isStatic || m.parameterCount !== 0) return;
+            var c = opt(function () { return m.returnType.class; }, null);
+            if (!c || !c.isEnum || !opt(function () { return !!c.field("Credits"); }, false)) return;
+            var rank = m.name === "get_currentState" ? 3 : /^get_/.test(m.name) ? 2 : 1;
+            if (!best || rank > best.rank) best = { m: m, c: c, rank: rank };
+        });
+        if (!best) throw new Error("no computer state getter");
+        CP.getter = best.m;
+        var i = 0;
+        best.c.fields.forEach(function (f) { if (!f.isStatic) return; var v = opt(function () { return enumNum(f.value); }, -1); CP.ST[f.name] = v >= 0 ? v : i; i++; });
+        var kk = tryClass(["GorillaNetworking.GorillaKeyboardButton", "GorillaKeyboardButton"]);
+        if (!kk) k.methods.forEach(function (m) {
+            if (kk || m.parameterCount !== 1) return;
+            var c = opt(function () { return m.parameters[0].type.class; }, null);
+            if (c && !c.isEnum && sbfField(c, "characterString") && sbfField(c, "pressTime")) kk = c;
+        });
+        var fP = kk && sbfField(kk, "pressTime"), fC = kk && sbfField(kk, "characterString");
+        if (fP && fC) { CP.keyK = kk; CP.oPress = fP.offset; CP.oChar = fC.offset; } else CP.err = "no keyboard key class: MODS page keys won't work";
+        var gtk = tryClass(["GorillaNetworking.GorillaText", "GorillaText"]);
+        CP.apex = !!(gtk && findM(gtk, "Set", 1) && sbfField(gtk, "currentText"));
+        // newer text system: the manager pushes texts in PostTick, so the custom page is written again right before
+        var tm = tryClass(["GorillaNetworking.GorillaTextManager", "GorillaTextManager"]);
+        CP.tickM = tm ? findM(tm, "PostTick", 0) : null;
+        CP.ready = true;
+        log("computer: Credits " + CP.ST.Credits + ", Support " + CP.ST.Support + ", getter " + best.m.name + (CP.keyK ? "" : ", " + CP.err));
+        return true;
+    } catch (e) { CP.failed = true; CP.err = String(e); log("computer mods unavailable: " + e); return false; }
+}
+function gtGet(gt) {
+    if (!alive(gt)) return "";
+    if (CP.apex) return str(gt.field("currentText").value);
+    var t = gt.field("text").value;
+    return alive(t) ? str(t.method("get_text").invoke()) : "";
+}
+function gtSet(gt, s) {
+    if (!alive(gt) || gtGet(gt) === s) return;
+    if (CP.apex) { gt.method("Set", 1).invoke(Il2Cpp.string(s)); opt(function () { gt.method("InvokeIfUpdated").invoke(); return 1; }, 0); return; }
+    gt.field("text").value.method("set_text").invoke(Il2Cpp.string(s));
+}
+function compApply() {
+    var inst = CP.inst;
+    if (!inst || !p.compOn) return;
+    if (CP.cache) gtSet(inst.field("screenText").value, CP.cache);
+    var fs = inst.field("functionSelectText").value, ft = gtGet(fs);
+    if (ft) { var nt = ft.replace(/CREDITS/gi, "MODS").replace(/SUPPORT/gi, "STATS"); if (nt !== ft) gtSet(fs, nt); }
+}
+function compPage(st) {
+    var hd = "<color=" + (p.compColor === "Black" ? "#ffffff" : COMP_COLORS[p.compColor] || "#ffffff") + ">", e = "</color>", L = [], r = room();
+    var rn = r ? str(r.method("get_Name").invoke()) : "not in a room", n = r ? Number(r.method("get_PlayerCount").invoke()) : 0, m = r && isMaster();
+    if (st === CP.ST.Startup) {
+        L.push(hd + p.compTitle + e, "", "room: " + rn, "players: " + n + (m ? "   (master)" : ""), "", hd + p.compMsg + e, "", "press any key to begin");
+        return L.join("\n");
+    }
+    if (st === CP.ST.Credits) {
+        L.push(hd + "MODS" + e + "  (press the number)", "");
+        COMP_TOGGLES.forEach(function (t, i) { L.push((i + 1) + " " + t[1] + ": " + (p[t[0]] ? hd + "ON" + e : "off")); });
+        L.push("", "0 cycles the colour" + (CP.keyK ? "" : "   (keys not readable in this copy)"));
+        return L.join("\n");
+    }
+    if (st === CP.ST.Support) {
+        var bp = opt(function () { return pos3(G.body); }, [0, 0, 0]), on = 0;
+        COMP_TOGGLES.forEach(function (t) { if (p[t[0]]) on++; });
+        L.push(hd + "STATS" + e, "", "fps: " + Math.round(CP.fps), "room: " + rn, "players: " + n + (m ? "   (master)" : ""),
+            "you are it: " + (r && opt(function () { return isTagged(localP()); }, false) ? "yes" : "no"),
+            "pos: " + bp.map(function (v) { return v.toFixed(1); }).join(" "), "mods on: " + on);
+        return L.join("\n");
+    }
+    return null;
+}
+function compKey(d) {
+    if (d === 0) p.compColor = COMP_COLOR_NAMES[(COMP_COLOR_NAMES.indexOf(p.compColor) + 1) % COMP_COLOR_NAMES.length];
+    else if (d <= COMP_TOGGLES.length) { var key = COMP_TOGGLES[d - 1][0]; p[key] = !p[key]; }
+    CP.cacheKey = "";
+}
+// a key's pressTime changes on each real press; the first sight of a key (or of the page) is only the baseline
+function compKeysPoll(now) {
+    if (!CP.keyK) return;
+    if (!CP.keyList || now - CP.keyAt > 1000) {
+        CP.keyAt = now; CP.keyList = [];
+        var arr = findAll(CP.keyK);
+        for (var i = 0; arr && i < arr.length; i++) CP.keyList.push(arr.get(i).handle);
+    }
+    CP.keyList.forEach(function (h) {
+        var k = h.toString(), t = h.add(CP.oPress).readFloat(), was = CP.kseen[k];
+        CP.kseen[k] = t;
+        if (was === undefined || t === was) return;
+        var sp = h.add(CP.oChar).readPointer(); if (sp.isNull()) return;
+        var s = str(new Il2Cpp.String(sp));
+        if (/^\d$/.test(s)) compKey(Number(s));
+    });
+}
+function matTint(inst, fname, rgba) {
+    var saved = CP.mats[fname];
+    if (!rgba && !saved) return;
+    var rend = fieldOf(inst, [fname]); if (!alive(rend)) return;
+    var arr = rend.method("get_sharedMaterials").invoke(), n = arr.length;
+    if (rgba) {
+        if (!saved) { saved = CP.mats[fname] = []; for (var i = 0; i < n; i++) { var m0 = arr.get(i); saved.push(opt(function () { return C4(m0.method("get_color").invoke()); }, null)); } }
+        for (var j = 0; j < n; j++) { var m = arr.get(j); opt(function () { m.method("set_color").invoke(rgba); return 1; }, 0); opt(function () { m.method("SetColor", 2).invoke(Il2Cpp.string("_BaseColor"), rgba); return 1; }, 0); }
+    } else {
+        for (var k = 0; k < n && k < saved.length; k++) { var m2 = arr.get(k), c = saved[k]; if (c) opt(function () { m2.method("set_color").invoke(c); m2.method("SetColor", 2).invoke(Il2Cpp.string("_BaseColor"), c); return 1; }, 0); }
+        delete CP.mats[fname];
+    }
+}
+function compStep(now, dt) {
+    if (dt > 0) CP.fps = CP.fps * 0.9 + (1 / dt) * 0.1;
+    if (!p.compOn && !p.boardColor && !CP.on && !Object.keys(CP.mats).length) return;
+    var inst = C.Computer ? staticInstance(C.Computer) : null;
+    if (!alive(inst)) return;
+    if (now - CP.matAt > 500) {
+        CP.matAt = now;
+        var bc = p.boardColor ? hexRgb(COMP_COLORS[p.compColor] || "#ffffff") : null;
+        matTint(inst, "computerScreenRenderer", p.compOn && p.compBlack ? [0, 0, 0, 1] : null);
+        matTint(inst, "scoreboardRenderer", bc);
+        matTint(inst, "wallScreenRenderer", bc);
+    }
+    if (!p.compOn) { if (CP.on) compOff(true); return; }
+    if (!compSetup()) return;
+    CP.on = true; CP.inst = inst;
+    var st = enumNum(CP.getter.bind(inst).invoke());
+    if (st !== CP.cur) { CP.cur = st; CP.kseen = {}; CP.cacheKey = ""; }
+    if (st === CP.ST.Credits) compKeysPoll(now);
+    var key = st + "|" + p.compColor + "|" + p.compTitle + "|" + p.compMsg;
+    if (key !== CP.cacheKey || now - CP.cacheAt > 250) { CP.cache = compPage(st); CP.cacheKey = key; CP.cacheAt = now; }
+    if (CP.tickM && !CP.tick) {
+        try { CP.tick = Interceptor.attach(CP.tickM.virtualAddress, { onEnter: function () { try { compApply(); } catch (e) {} } }); }
+        catch (e) { CP.tickM = null; log("computer tick hook: " + e); }
+    }
+    compApply();
+}
+function compOff(keepMats) {
+    if (CP.tick) { try { CP.tick.detach(); } catch (e) {} CP.tick = null; }
+    CP.on = false; CP.cache = null; CP.cur = -1; CP.kseen = {};
+    if (keepMats) return;
+    var inst = C.Computer ? staticInstance(C.Computer) : null;
+    if (alive(inst)) ["computerScreenRenderer", "scoreboardRenderer", "wallScreenRenderer"].forEach(function (f) { try { matTint(inst, f, null); } catch (e) {} });
+    CP.mats = {};
+}
+
+// ---- scoreboard info: tags after each name on every scoreboard line (local only). fps / flags come from the Player
+// Inspector, which runs while this is on
+var BI = { at: 0, set: {}, fonts: {}, fontFail: {} };
+var BOARD_FONT_RX = { Thin: /thin|light/i, Condensed: /condensed|narrow/i, Mono: /mono|courier/i };
+function boardFontGet(name) {
+    if (!BOARD_FONT_RX[name] || BI.fontFail[name]) return null;
+    var c = BI.fonts[name];
+    if (c && alive(c.target)) return c.target;
+    try {
+        var F = tryClass(["UnityEngine.Font"], [img("UnityEngine.TextRenderingModule"), core()]);
+        if (!F) throw new Error("no Font class");
+        var names = F.method("GetOSInstalledFontNames").invoke(), pick = null;
+        for (var i = 0; names && i < names.length && !pick; i++) { var n = str(names.get(i)); if (BOARD_FONT_RX[name].test(n) && !/italic/i.test(n)) pick = n; }
+        if (!pick) throw new Error("no " + name + " font on this headset");
+        var m = F.methods.filter(function (x) { return x.name === "CreateDynamicFontFromOSFont" && x.parameterCount === 2 && x.parameters[0].type.name === "System.String"; })[0];
+        var font = m.invoke(Il2Cpp.string(pick), 32);
+        if (!alive(font)) throw new Error("font create failed");
+        BI.fonts[name] = font.ref(false);
+        log("board font " + name + " = " + pick);
+        return font;
+    } catch (e) { BI.fontFail[name] = true; log("board font " + name + ": " + e.message); notify("Name Font " + name + ": " + e.message, 4, "error", "Scoreboard"); return null; }
+}
+// UI.Text only; TMP lines just get the tag size
+function boardStyle(t, e) {
+    var g = function (n) { return t.method(n).invoke(); }, s = function (n, v) { t.method(n).invoke(v); };
+    if (!e.orig) { var f0 = g("get_font"); e.orig = { font: alive(f0) ? f0.ref(false) : null, size: g("get_fontSize"), fit: g("get_resizeTextForBestFit"), min: g("get_resizeTextMinSize"), max: g("get_resizeTextMaxSize") }; }
+    var o = e.orig, f = boardFontGet(p.boardFont) || (o.font && o.font.target);
+    if (alive(f)) s("set_font", f);
+    s("set_resizeTextForBestFit", p.boardFit || o.fit);
+    s("set_resizeTextMinSize", p.boardFit ? Math.max(1, Math.round(o.size * 0.4)) : o.min);
+    s("set_resizeTextMaxSize", p.boardFit ? o.size : o.max);
+}
+function boardBtns(o, e) {
+    if (!e.btns) {
+        e.btns = [];
+        ["muteButton", "reportButton", "speakerIcon"].forEach(function (n) {
+            var b = opt(function () { return fieldOf(o, [n]); }, null);
+            if (!alive(b)) return;
+            var t = tr(b);
+            e.btns.push({ t: t.ref(false), s: X(t.method("get_localScale").invoke()) });
+        });
+    }
+    e.btns.forEach(function (b) { var t = b.t.target; if (alive(t)) t.method("set_localScale").invoke(mul3(b.s, p.boardBtnSize)); });
+}
+function boardStep(now) {
+    if (!p.boardInfo) { if (Object.keys(BI.set).length) boardOff(); return; }
+    if (now - BI.at < 500 || !sbfSetup()) return;
+    BI.at = now;
+    var me = opt(function () { return actor(localP()); }, -2), objs = findAll(SBF.k), style = p.boardFont + "|" + p.boardFit;
+    for (var i = 0; objs && i < objs.length; i++) safe("board line", function () {
+        var o = new Il2Cpp.Object(objs.get(i).handle), pl = fieldOf(o, ["linePlayer"]), t = fieldOf(o, ["playerName"]);
+        if (!alive(pl) || !alive(t) || !hasM(t.class, "set_text")) return;
+        var key = t.handle.toString(), e = BI.set[key];
+        if (!e) e = BI.set[key] = { ref: t.ref(false), pl: pl.ref(false), orig: null, style: "" };
+        else { try { e.pl.free(); } catch (er) {} e.pl = pl.ref(false); }
+        var isUI = hasM(t.class, "set_resizeTextForBestFit");
+        if (isUI && e.style !== style) { boardStyle(t, e); e.style = style; }
+        if (e.btnS !== p.boardBtnSize) { boardBtns(o, e); e.btnS = p.boardBtnSize; }
+        var a = actor(pl), base = pname(pl), st = ins.by[a], tags = [];
+        if (p.boardIt && opt(function () { return isTagged(pl); }, false)) tags.push("<color=#ff5a5a>IT</color>");
+        if (p.boardMaster && opt(function () { return !!pl.method("get_IsMasterClient").invoke(); }, false)) tags.push("<color=#ffe45c>M</color>");
+        var fps = a === me ? CP.fps : st ? st.fps : null;
+        if (p.boardFps && fps !== null && fps !== undefined) tags.push(Math.round(fps) + "fps");
+        if (p.boardFlags && st && st.flags.length) tags.push("<color=#ff7ac8>!" + st.flags.length + " " + String(st.flags[0][0]).slice(0, 18) + "</color>");
+        var sz = isUI ? "<size=" + Math.max(1, Math.round((e.orig ? e.orig.size : opt(function () { return t.method("get_fontSize").invoke(); }, 20)) * p.boardTagSize)) + ">" : "<size=" + Math.round(p.boardTagSize * 100) + "%>";
+        var txt = tags.length ? base + " " + sz + tags.join(" ") + "</size>" : base;
+        if (str(t.method("get_text").invoke()) !== txt) t.method("set_text").invoke(Il2Cpp.string(txt));
+    });
+}
+function boardOff() {
+    for (var k in BI.set) {
+        var e = BI.set[k];
+        try {
+            var t = e.ref.target, pl = e.pl.target;
+            if (alive(t) && alive(pl)) t.method("set_text").invoke(Il2Cpp.string(pname(pl)));
+            if (alive(t) && e.orig) {
+                var of = e.orig.font && e.orig.font.target;
+                if (alive(of)) t.method("set_font").invoke(of);
+                t.method("set_resizeTextForBestFit").invoke(e.orig.fit);
+                t.method("set_resizeTextMinSize").invoke(e.orig.min);
+                t.method("set_resizeTextMaxSize").invoke(e.orig.max);
+            }
+        } catch (er) {}
+        (e.btns || []).forEach(function (b) { try { var bt = b.t.target; if (alive(bt)) bt.method("set_localScale").invoke(b.s); b.t.free(); } catch (er) {} });
+        try { e.ref.free(); e.pl.free(); if (e.orig && e.orig.font) e.orig.font.free(); } catch (er) {}
+    }
+    BI.set = {};
+}
+
 onFrame(function () {
     safe("playfab", pfTick);
     if (!init()) return;
@@ -4755,16 +5288,21 @@ onFrame(function () {
         var st = opt(function () { return String(pn("get_NetworkClientState")); }, "?");
         if (st !== trans.st) { if (trans.st !== undefined) trans.quietUntil = Math.max(trans.quietUntil, now + 3000); trans.st = st; }
     }
-    if (now < trans.quietUntil) { safe("gun end", gunEnd); safe("silhouettes", ghostsHide); return; }
+    if (now < trans.quietUntil) { safe("silhouettes", ghostsHide); return; }
     // not fully in a room (lobby, leaving, joining): only local stuff runs. Network spam during a join was the
     // second-join freeze (projectile spam kept firing at a game manager that was being torn down)
     safe("extras any", function () { extrasAnyStep(now, dt); });
+    safe("materials", function () { matStep(now); });
+    safe("size", function () { sizeStep(now); });
+    safe("holdables", function () { hkStep(now); });
+    safe("void save", function () { voidStep(now); });
+    safe("surface boost", function () { surfStep(now); });
+    safe("computer", function () { compStep(now, dt); });
+    safe("board", function () { boardStep(now); });
+    safe("watch hud", function () { watchStep(now); });
     if (rk === "none") {
-        safe("fps", fpsStep);
-        safe("perf", function () { perfStep(now); });
         safe("move+", function () { moveExtraStep(dt); });
         safe("move", function () { movementStep(dt); });
-        safe("gun end", gunEnd);
         gx.rigPrev = null;
         safe("silhouettes", function () { ghostStep(now); });
         return;
@@ -4782,16 +5320,13 @@ onFrame(function () {
     safe("rigmods", function () { rigModStep(now); });
     safe("below", belowStep);
     safe("tracers", tracerStep);
-    safe("fps", fpsStep);
     safe("tryon", function () { tryOnStep(now); });
     safe("keepunl", function () { keepUnlockedStep(now); });
     safe("name cycle", function () { nameStep(now); });
     safe("always master", function () { alwaysMasterStep(now); });
     safe("protection", function () { guardStep(now); });
-    safe("perf", function () { perfStep(now); });
     safe("move+", function () { moveExtraStep(dt); });
     safe("move", function () { movementStep(dt); });
-    safe("gun end", gunEnd);
     safe("silhouettes", function () { ghostStep(now); });
     if (now - afkAt > 5000) { afkAt = now; afkStep(); }
 });
@@ -4804,20 +5339,18 @@ onDisable(function () {
     try { sbfOff(); } catch (e) {}
     try { if (QL.applied) { p.quietLogs = false; quietLogsStep(); } } catch (e) {}
     try { guardOff(); } catch (e) {}
-    try { fpsRestore(); } catch (e) {}
-    try { if (G.ok && perf2.orig) { p.perfOn = false; perfApply(); } } catch (e) {}
     try { unpark(); } catch (e) {}
     try { p.tracers = false; tracerStep(); } catch (e) {}
     try { if (G.ok) { p.nameCycle = false; nameStep(Date.now()); } } catch (e) {}
     try { if (G.ok) { p.bigTryOn = false; tryOnStep(Date.now()); } } catch (e) {}
-    try { if (p.fps !== "Off") setTargetFps(-1); } catch (e) {}
     try { if (G.ok) { p.headMod = "Off"; p.noHands = false; rigModStep(Date.now()); if (rg.below) modRigs().forEach(function (r) { r.method("set_enabled").invoke(true); }); } } catch (e) {}
-    try { gunClear(); } catch (e) {}
     try { gunPlatsClear(); } catch (e) {}
     try { ghostsClear(); } catch (e) {}
     try { if (G.ok && inRoom()) { cloneClear(); npcClear(); } } catch (e) {}
     try { if (G.ok) extrasOff(); } catch (e) {}
     if (!G.ok) return;
+    try { if (SZ.on) sizeOff(); } catch (e) {}
+    try { voidOff(); surfOff(); compOff(false); boardOff(); } catch (e) {}
     try { if (mv.platL) C.UObject.method("Destroy", 1).invoke(mv.platL); if (mv.platR) C.UObject.method("Destroy", 1).invoke(mv.platR); } catch (e) {}
     try { if (mv.clip) setColliders(true); } catch (e) {}
     try { if (mv.rigOff) modRigs().forEach(function (r) { r.method("set_enabled").invoke(true); }); } catch (e) {}
@@ -4850,7 +5383,7 @@ tab(function (ui) {
         if (ui.button("Tag" + id)) run(function () { if (isMaster()) masterTag(e.pl); else tagStart([e.pl]); });
         ui.sameLine(); if (ui.button("Vibrate" + id)) run(function () { vibrate(e.pl); });
         ui.sameLine(); if (ui.button("Slow" + id)) run(function () { slow(e.pl); });
-        ui.sameLine(); if (ui.button("Mat" + id)) run(function () { setMatOther(e.pl, p.matIdx); });
+        ui.sameLine(); if (ui.button("Mat" + id)) run(function () { setMat(e.pl, p.matIdx); });
         ui.sameLine(); if (ui.button("TP" + id)) run(function () { var r = rigOf(e.pl); if (!r) throw new Error("no rig"); teleportHeadTo(add3(rigBody(r), [0, 0.5, 0])); });
         ui.sameLine(); if (ui.button("Give Master" + id)) run(function () { setMaster(e.pl); });
         ui.sameLine(); if (ui.button("Track" + id)) run(function () { trkAdd(opt(function () { return str(e.pl.method("get_UserId").invoke()); }, ""), e.name); });
@@ -4890,6 +5423,7 @@ tab(function (ui) {
     ui.separator();
     ui.text("STATUS");
     if (p.pfLogin || pfs.msg) ui.text("playfab: " + (pfs.msg || (pfs.hooked ? "waiting for login" : "PlayFab not loaded yet")) + (pfs.redirected ? "   redirected " + pfs.redirected + "x" : "") + (pfs.hookErr ? "   hook error: " + pfs.hookErr.slice(0, 60) : ""));
+    if (pfs.uid) ui.text("photon user id: set " + pfs.uid + ", room sees " + opt(function () { return str(pn("get_LocalPlayer").method("get_UserId").invoke()); }, "(not connected)"));
     if (BOT.list.length || BOT.pending) { ui.text("bots: " + BOT.list.length + (BOT.pending ? " (+" + BOT.pending + " waiting)" : "") + "   " + BOT.msg); BOT.list.forEach(function (b) { ui.text("  " + botName(b) + ": " + b.msg); }); }
     if (p.trackOn || trkIds().length) {
         ui.separator(); ui.text("TRACKER  " + (TRK.b ? TRK.b.msg : p.trackOn ? "starting..." : "off") + (TRK.msg ? "   " + TRK.msg : ""));
@@ -4909,17 +5443,13 @@ tab(function (ui) {
     info.lines.forEach(function (l) { ui.text(l); });
     var m = mgr();
     var rpcs = [rpcHas(m && m.class, "ReportTagRPC"), rpcHas(m && m.class, "SetTaggedTime"), rpcHas(m && m.class, "SetSlowedTime"),
-        rpcHas(C.VRRig, "ChangeMaterial"), rpcHas(C.VRRig, "InitializeNoobMaterial"), rpcHas(C.VRRig, "PlayHandTap")].filter(Boolean);
+        matRpc() && "ChangeMaterial", rpcHas(C.VRRig, "InitializeNoobMaterial"), rpcHas(C.VRRig, "PlayHandTap")].filter(Boolean);
     var slowSteps = Object.keys(perf).map(function (k) { return [k, perf[k]]; }).filter(function (x) { return x[1].max >= 3; }).sort(function (a, b) { return b[1].max - a[1].max; }).slice(0, 4);
     ui.text("slowest steps (last 5 s): " + (slowSteps.length ? slowSteps.map(function (x) { return x[0] + " " + x[1].max + "ms (avg " + x[1].avg.toFixed(1) + ")"; }).join(", ") : "all under 3 ms"));
     var blocked = Object.keys(pg.blockUntil).filter(function (k) { return pg.blockUntil[k] > Date.now(); }).map(nameOfActor);
     if (Date.now() < trans.quietUntil) ui.text("room changing: plugin paused");
     else if (trans.key === "none") ui.text("not in a room: network mods wait until you join");
-    ui.text("low memory: " + (perf2.last || "not applied yet") + (perf2.freed ? "   memory freed " + perf2.freed + "x" : ""));
     ui.text("protection: " + (pg.on ? (Date.now() < pg.graceUntil ? "on (join grace)" : "on") : (pg.failed ? "unavailable" : "off")) + "   events dropped " + pg.dropped + (pg.evErr ? "   game OnEvent errors " + pg.evErr : "") + (blocked.length ? "   blocking " + blocked.join(", ") : ""));
-    if (p.fpsSpoof) ui.text("fps spoof (" + p.fpsFake + "): " + (fsp.found || "looking...") + (fsp.swapped ? "   swapped " + fsp.swapped + " game sends" : ""));
-    if (p.fpsSpoof || fsp.carrier) ui.text("fps board: " + (fsp.carrier ? fsp.carrier + " (real " + (fsp.realBoard || "?") + ", replaced " + (fsp.boardSwaps || 0) + "x)" : (fsp.boardHooked ? "watching for the fps method..." : fsp.boardFailed ? "no fps board in this copy" : "not hooked yet")));
-    if (fsp.diag) fsp.diag.forEach(function (l) { ui.text("fps finder: " + l); });
     if (p.alwaysMaster) ui.text("always master: " + (isMaster() ? "you are master" : "taking it back") + "   got it " + am.wins + "x, lost it " + am.lost + "x, " + am.tries + " requests");
     ui.text("copy era: " + G.era + "   materials: " + matCount() + "   RPCs sent: " + rpcCount);
     ui.text("RPCs this copy has: " + (rpcs.join(", ") || "none found yet (join a room)"));
