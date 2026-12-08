@@ -210,7 +210,7 @@ var DEFS = [
     { type: "float", key: "carAccel", label: "Car Acceleration", min: 1, max: 500, default: 17, decimals: 1 },
     { type: "float", key: "carBrake", label: "Car Brake Deceleration", min: 1, max: 500, default: 14, decimals: 1 },
     { type: "float", key: "carFalloff", label: "Car Acceleration Falloff", min: 0, max: 20, default: 1.7, decimals: 1 },
-    { type: "label", label: "♦ OP STATS (your skill point stats, maxed only while on)" },
+    { type: "label", label: "OP STATS (your skill point stats, maxed only while on)" },
     { type: "bool", key: "opDamage", label: "OP Damage", default: false },
     { type: "bool", key: "opResist", label: "OP Resistance", default: false, desc: "you take almost no damage" },
     { type: "bool", key: "opReload", label: "OP Reload Speed", default: false },
@@ -287,7 +287,7 @@ var DEFS = [
     { type: "bool", key: "cloneAnimSync", label: "Animate In Sync", default: false, desc: "off: each clone is a little behind the one before, like a wave" },
     { type: "float", key: "cloneAnimSpeed", label: "Animation Speed", min: 0.3, max: 3, default: 1, decimals: 1 },
     { type: "bool", key: "cloneAutoRespawn", label: "Auto Respawn Clones", default: false, desc: "a clone that gets destroyed is spawned again (checked every 3 s)" },
-    { type: "label", label: "♦ PUNCHING BAG (the lobby bag is synced: everyone sees the hits, the swing and the record)" },
+    { type: "label", label: "PUNCHING BAG (the lobby bag is synced: everyone sees the hits, the swing and the record)" },
     { type: "label", label: "Bag: not found yet (go near the punching bag in the lobby)", key: "__bagInfo" },
     { type: "float", key: "bagPower", label: "Hit Power", min: 1, max: 100000, default: 9999, decimals: 0 },
     { type: "text", key: "bagName", label: "Record Holder Name (empty = you)", default: "" },
@@ -335,13 +335,13 @@ var p = (function (defs, ns, engine) {
     if (B.engines.indexOf(engine) >= 0) for (var c in B.cats) B.cats[c] = B.cats[c].filter(function (d) { return d.__eng !== engine; });
     else B.engines.push(engine);
     var CATS = [
-        [/^(Player\b|Movement|Stat Tweaker|Player\+|Powers\+|♦ PLAYER)/, "player"],
-        [/^(Combat|Enemies|Weapons\+|Grab Anything|Vacuum|♦ COMBAT|♦ ZOMBIES|♦ OP TOOLS|♦ OP STATS)/, "combat"],
+        [/^(Player\b|Movement|Stat Tweaker|Player\+|Powers\+|PLAYER)/, "player"],
+        [/^(Combat|Enemies|Weapons\+|Grab Anything|Vacuum|COMBAT|ZOMBIES|OP TOOLS|OP STATS)/, "combat"],
         [/^(ESP|Camera)/, "visuals"],
-        [/^(Lobby|Maps|Rooms|Vehicles\+|Bulk Spawner|♦ SPAWN|♦ NETWORKED FUN|♦ PUNCHING BAG)/, "world"],
-        [/^(Clone Rigs|Mic Soundboard|Soundboard|♦ NAME|♦ FACES|♦ HATS|♦ ITEM SIZE)/, "fun"],
-        [/^(Unlocks|Economy|Rain Money|Score Changer|♦ WIPES|♦ PROGRESSION|♦ ECONOMY)/, "account"],
-        [/^♦ DEV TOOLS/, "dev"],
+        [/^(Lobby|Maps|Rooms|Vehicles\+|Bulk Spawner|SPAWN|NETWORKED FUN|PUNCHING BAG)/, "world"],
+        [/^(Clone Rigs|Mic Soundboard|Soundboard|NAME|FACES|HATS|ITEM SIZE)/, "fun"],
+        [/^(Unlocks|Economy|Rain Money|Score Changer|WIPES|PROGRESSION|ECONOMY)/, "account"],
+        [/^DEV TOOLS/, "dev"],
     ];
     var cat = null;
     defs.forEach(function (d) {

@@ -1,6 +1,6 @@
 {
  "v": 1,
- "generated": "2026-12-08T02:11:39Z",
+ "generated": "2026-12-08T02:27:41Z",
  "plugins": [
   {
    "id": "buddy-beatdown",
@@ -11,20 +11,20 @@
    "game": [
     "com.armoredpigstudios.beathimup"
    ],
-   "version": "b7e921bf6878",
-   "updated": "2026-11-26",
+   "version": "7d536916a32e",
+   "updated": "2026-12-08",
    "files": [
     {
      "name": "0_buddy_engine.js",
      "path": "official/buddy-beatdown/0_buddy_engine.js",
-     "sha256": "0e2b82d0b7666461dda9d3f986956d6acd6bc92bd120095dc0ff0970c6bd69fc",
-     "size": 188549
+     "sha256": "4c24f2dc6072e25090fd2267590f2f3767ae324e4b753ae55484b06b00ff0b6d",
+     "size": 188477
     },
     {
      "name": "0_buddy_engine_thooms.js",
      "path": "official/buddy-beatdown/0_buddy_engine_thooms.js",
-     "sha256": "987e8acf1810e44d40da7b1a4ae21762f756c3186d9b67fa9d705d8054cb2691",
-     "size": 154419
+     "sha256": "7d6b48881278fda701d93ead0f70508fab99f9bb94e4c84edf30e52e406fa44a",
+     "size": 152978
     },
     {
      "name": "1_buddy_player.js",
@@ -354,20 +354,60 @@
     "com.FreakyRat.ogcloudy",
     "com.ogtaggersv2"
    ],
-   "version": "3c106b44b33c",
-   "updated": "2026-12-05",
+   "version": "97ae4fb817d3",
+   "updated": "2026-12-08",
    "files": [
     {
      "name": "gtag_copies.js",
      "path": "official/gtag-copies/gtag_copies.js",
-     "sha256": "ec73a2f83eb34764f38bfa64057a5e51f0b1cd122b947328437927fe2f6733bb",
-     "size": 376945
+     "sha256": "13a773821fd0d9372ca5d61498e2a4c43048baf6943909d24572d8cf4b55c524",
+     "size": 496780
     }
    ],
    "scan": {
     "high": 1,
-    "medium": 1,
+    "medium": 2,
     "low": 2
+   }
+  },
+  {
+   "id": "gtag-anticheat",
+   "name": "Gorilla Tag Copies: Anti-Cheat",
+   "trusted": true,
+   "author": "idiotthemodder",
+   "desc": "Anti-cheat neutralizer for Gorilla Tag copies (split out of Gorilla Tag Copies). Finds PEPSI-style anti-cheats (AntiModders, CokesAntiCheat, VEXX, integrity / APK-modified checks) and turns their kicks + reports into log lines. Stays idle on copies that have none. Works next to Gorilla Tag Copies.",
+   "game": [
+    "com.PEPSI",
+    "beetlemods.somerandomgameidk",
+    "com.Leo.Agora",
+    "ORIGINAL.GTAG",
+    "com.karma.funmonkehorror",
+    "com.jukeboystudios.bananataggersv1",
+    "com.ProjectApexv5.ProjectApexv5",
+    "nkhhi.gorillatag",
+    "com.antifridaroot.antiverityroot",
+    "com.HyperGamesLLC.HypersGTH",
+    "com.BBLDestroyer77.DiddybludHorrorV2",
+    "com.ZoomTagge.ZoomTaggers",
+    "com.LuckTaggers.Tricksy",
+    "com.sillygames.gorillaroomremastered",
+    "com.blitz.tag",
+    "com.Milk.CCL.IresTag"
+   ],
+   "version": "b30ed04d2bc2",
+   "updated": "2026-12-08",
+   "files": [
+    {
+     "name": "gtag_anticheat.js",
+     "path": "official/gtag-anticheat/gtag_anticheat.js",
+     "sha256": "d0e84b0937721c9b58e1fd3b6ea9944b93c43432a3c2269f2ac5e30cf473f733",
+     "size": 20581
+    }
+   ],
+   "scan": {
+    "high": 0,
+    "medium": 2,
+    "low": 1
    }
   },
   {
@@ -398,14 +438,14 @@
     "com.FreakyRat.ogcloudy",
     "com.ogtaggersv2"
    ],
-   "version": "0cc360f85284",
-   "updated": "2026-12-05",
+   "version": "3d4e91006453",
+   "updated": "2026-12-08",
    "files": [
     {
      "name": "gtag_pcbots.js",
      "path": "official/gtag-pcbots/gtag_pcbots.js",
-     "sha256": "2cfd675e1844b91ba94224d469ace74f29436807cf00427e033ad0a79abae440",
-     "size": 75940
+     "sha256": "ffeb019bd9918dfe7d4c669234361782488f80736fd9b5bff4bb18a9810ec6af",
+     "size": 78614
     }
    ],
    "scan": {
@@ -426,14 +466,14 @@
     "com.karma.funmonkehorror",
     "com.BBLDestroyer77.DiddybludHorrorV2"
    ],
-   "version": "6c6a92a28e9a",
-   "updated": "2026-11-29",
+   "version": "f8c6f1f8de2d",
+   "updated": "2026-12-08",
    "files": [
     {
      "name": "gtag_horror.js",
      "path": "official/gtag-horror/gtag_horror.js",
-     "sha256": "25af3c0c38ae54c5f4c3d5bc29e611cfb18b5a39a6af91b78bdccc69ac78affc",
-     "size": 58119
+     "sha256": "b949086884c58fd923f5197562424a378f5bfaef482100cdead0f175b201c3e5",
+     "size": 58587
     }
    ],
    "scan": {

@@ -35,7 +35,7 @@
 //              not ported. its freeze all / lag / crash / kick / ban all / max score / CosmeticX were left out)
 //   Movement   fly, speed boost, long arms, platforms, noclip, ghost / invis, teleport gun
 //   v3.3       never it (master), object grab gun (takes PhotonView ownership, forced as master), open / close /
-//              lock doors, drum + instrument spam, hunt: make someone your target (master), player inspector
+//              drum + instrument spam, hunt: make someone your target (master), player inspector
 //              (ping estimate, update rate, user id, fps where the copy sends it, grip / trigger / thumb per hand,
 //              every custom property) + mod check flags (master steals, speed, long arms, floods, frozen rig,
 //              hovering, teleports, head mods, fake lag, name / colour changers, fast updates, gun pose)
@@ -47,6 +47,27 @@
 //              bots are gtag_pcbots.js + ~/Mods/pcbots
 //   v3.9      ID gun: aim at a player, trigger grabs their user id into the Picked ID selector (show / track /
 //              use as custom id). guns rebuild their line after a scene change and fall back to other shaders
+//   v3.18     uses menu v1.12 widgets: colour pickers, radio rows, - / + number boxes, a player list with colour avatars
+//              (actions for the picked player), plugin ms/frame graph; World split into World / Map + Sky / Projectiles.
+//              Copy rows for the room code, user IDs and tracked IDs (clipboard through Unity, can fail in some games)
+//   v3.19     local mods (head / hands, below players, try-on, keep unlocked, seasons, sky, maps) run out of a room too.
+//              removed doors, rig clones / NPCs and the clone recorder (didn't work). copy-specific sections say
+//              "some copies", and a feature the copy lacks pops a "Not in this copy" warning once
+//   v3.20     paint splats (gun / hand trail, colour picker, everyone sees: SpawnSlingshotPlayerImpactEffect),
+//              throwable hit sound spam (GorillaThrowable.PlaySurfaceHit),
+//              live preview of the picked player in the player list (own camera, 5 renders a second, only while shown)
+//   v3.22     report log (GorillaNot.SendReport, log only, flags reports about you), Public Info button in the player
+//              inspector (names seen, what they wear, PlayFab display name + account date; nothing private or location)
+//   v3.23     ESP: 2D box / corners, 3D box / capsule, movement prediction line (colour by tag / rainbow / custom).
+//              World View: wireframe players (line mesh, Quest GLES has no GL.wireframe), collider view
+//              (invisible walls red, triggers yellow), heat map (ThermalSourceVolume rings + heat-tinted players).
+//              menu reordered: player stuff first, local visuals grouped under ESP + World View
+//   v3.21     host mods: rename any player / everyone for every client (OpSetPropertiesOfActor nickname, no master
+//              needed), remove a player's rig / everyone's rig (master, DestroyPlayerObjects), Rename gun + Remove Rig gun (repeats on Spam Interval)
+//   v3.17     time of day / day speed, rain, lightmaps, load all maps, bubbler spam, balloon pop gun, queue game mode,
+//              snowball rain; seasons fixed (no Transform.get_root, scan spread over frames)
+//   v3.16     seasons (winter / fall-halloween / spring / summer: the copy's own season objects on, other seasons' decor off),
+//              snowballs anywhere, targets: hit / reset / set score / spam (takes ownership, forced as master)
 //   v3.15     FPS spoofer removed. new: zero gravity, glide, pull mod, car monke, tp to random / nearest player,
 //              rig toys (grab rig, orbit myself, bobbing, earthquake, rig hopper, hand mods), vibrate / slow / mat aura,
 //              tag nearest, clock + player count name modes, fit cycler
@@ -70,8 +91,7 @@
 //              lightning, pulse wave, heartbeat), end dot shape / size / pulse, smoothing, lock radius, range,
 //              vibration on lock / fire and local-only gun sounds
 //
-// Left out on purpose: crash all / crash player, lag all (lobby DoS), kick (CloseConnection) and anything
-// that writes real currency. The spam features have a rate floor so Photon doesn't drop YOUR connection for
+// Left out on purpose: crash all / crash player. The spam features have a rate floor so Photon doesn't drop YOUR connection for
 // flooding (it disconnects the sender, not the room).
 
 var input = ui.input;
@@ -102,17 +122,19 @@ var DEFS = [
     { type: "button", label: "Stop Room Scan", onClick: function () { run(roomScanStop); } },
     { type: "label", label: "Master" },
     { type: "button", label: "Become Master", onClick: function () { run(function () { setMaster(localP()); }); } },
-    { type: "bool", key: "alwaysMaster", label: "Always Master", default: false, desc: "takes master back whenever someone else gets it. if another player runs the same thing you'll trade it back and forth" },
-    { type: "int", key: "masterMs", label: "Always Master Check (ms)", min: 300, max: 3000, default: 500, desc: "how often it checks. 300 ms floor so Photon doesn't drop you for flooding" },
     { type: "button", label: "Lock / Unlock Room (master)", onClick: function () { run(function () { roomToggle("IsOpen"); }); } },
     { type: "button", label: "Hide / Show Room (master)", onClick: function () { run(function () { roomToggle("IsVisible"); }); } },
     { type: "int", key: "maxPlayers", label: "Max Players", min: 1, max: 255, default: 10 },
     { type: "button", label: "Set Max Players (master)", onClick: function () { run(setMaxPlayers); } },
     { type: "select", key: "modeSel", label: "Game Mode", options: ["Infection", "Casual", "Hunt", "Battle"], default: "Infection" },
     { type: "button", label: "Switch Game Mode (master)", onClick: function () { run(switchMode); }, desc: "updates the room's gameMode property, removes the old manager, waits until it's gone, then spawns the new one. tagging keeps working and GorillaNot doesn't flag a second manager. copies that never had a mode won't have its prefab" },
+    { type: "button", label: "Queue Game Mode (no master)", onClick: function () { run(queueMode); }, desc: "same as pressing the mode button on the computer: the next room you join uses it" },
     { type: "button", label: "Give Slingshot (master)", onClick: function () { run(giveSlingshot); }, desc: "switches to Hunt for a moment (everyone gets the slingshot), then back to the mode you were in" },
     { type: "int", key: "slingHoldMs", label: "Give Slingshot Hold (ms)", min: 200, max: 3000, default: 500 },
     { type: "bool", key: "antiAfk", label: "Anti AFK Kick", default: true },
+    { type: "text", key: "forceName", label: "Force Name", default: "MONKE", desc: "used by Rename Everyone, the Rename button in Players and the Rename Gun" },
+    { type: "button", label: "Rename Everyone", onClick: function () { run(function () { everyone(function (pl) { renamePlayer(pl, p.forceName); }); notify("renamed everyone to " + cleanName(p.forceName), 3, "success", "Room"); }); }, desc: "writes their Photon nickname on the server, so every client (theirs too) shows it on the board and nametag. no master needed unless the copy's server blocks it. they keep it until they set a name again" },
+    { type: "button", label: "Remove Everyone's Rig (master)", onClick: function () { run(function () { everyone(removeRig); }); }, desc: "PhotonNetwork.DestroyPlayerObjects on every other player: their rig is destroyed for everyone and wiped from the room cache, so they're invisible and can't tag or be tagged until they rejoin" },
     { type: "label", label: "Custom Room Creator" },
     { type: "text", key: "crCode", label: "New Room Code", default: "", desc: "empty = random 6 letters" },
     { type: "int", key: "crMax", label: "New Room Max Players", min: 1, max: 255, default: 20, desc: "over 10: everyone else's GorillaNot (roomSize 10) closes the room once it passes 10 players. yours is held up by Raise GorillaNot Room Size" },
@@ -137,7 +159,7 @@ var DEFS = [
     { type: "text", key: "nameList", label: "Names (comma separated)", default: "MONKE,GORILLA,BANANA,PEPSI,STARSEED" },
     { type: "text", key: "scrollText", label: "Scroll Text", default: "HELLO FROM THE MENU " },
     { type: "int", key: "nameMs", label: "Name Interval (ms)", min: 200, max: 3000, default: 333, desc: "200 ms floor so Photon doesn't drop you for flooding" },
-    { type: "label", label: "Cosmetics (CosmeticX)" },
+    { type: "label", label: "Cosmetics (CosmeticX, some copies)" },
     { type: "button", label: "Unlock All Cosmetics", onClick: function () { run(function () { cosUnlockAll(false); }); } },
     { type: "bool", key: "keepUnlocked", label: "Keep Unlocked", default: false, desc: "re-unlocks every 5 s if the game reloads your inventory (it does on joins)" },
     { type: "bool", key: "bigTryOn", label: "Huge Try-On Room", default: false, desc: "blows the try-on area up so it covers the whole map and keeps you counted as inside it" },
@@ -161,102 +183,12 @@ var DEFS = [
     { type: "label", label: "Hunt Mode" },
     { type: "button", label: "Tag My Target", onClick: function () { run(tagMyTarget); } },
     { type: "bool", key: "autoTarget", label: "Auto Tag Target", default: false, desc: "keeps tagging your hunt target (teleports your rig to them for a moment)" },
-    { type: "label", label: "Paintbrawl / Battle Mode" },
+    { type: "label", label: "Paintbrawl / Battle Mode (that mode only)" },
     { type: "button", label: "Pop All Balloons (master)", onClick: function () { run(function () { battleLivesAll(0); }); } },
     { type: "button", label: "Revive All (master)", onClick: function () { run(function () { battleLivesAll(3); }); } },
     { type: "bool", key: "infLives", label: "Infinite Lives (master)", default: false },
     { type: "button", label: "Slingshot Hit All", onClick: function () { run(function () { everyone(battleHit); }); } },
     { type: "bool", key: "hitSpam", label: "Slingshot Hit Spam (all)", default: false, desc: "reports a slingshot hit on everyone. the master still runs its own hit cooldown" },
-
-    { type: "label", label: "Players (everyone sees)", section: true },
-    { type: "label", label: "Vibrate / Slow" },
-    { type: "button", label: "Vibrate All", onClick: function () { run(function () { everyone(vibrate); }); } },
-    { type: "bool", key: "vibSpam", label: "Vibrate Spam (all)", default: false },
-    { type: "button", label: "Slow All", onClick: function () { run(function () { everyone(slow); }); } },
-    { type: "bool", key: "slowSpam", label: "Slow Spam (all)", default: false },
-    { type: "bool", key: "vibAura", label: "Vibrate Aura", default: false, desc: "vibrates anyone within Aura Range (Tag section), every Spam Interval" },
-    { type: "bool", key: "slowAura", label: "Slow Aura", default: false, desc: "slows anyone within Aura Range" },
-    { type: "bool", key: "matAura", label: "Mat Aura", default: false, desc: "puts the picked material on anyone within Aura Range" },
-    { type: "button", label: "Tag Nearest", onClick: function () { run(tagNearest); } },
-    { type: "label", label: "Material" },
-    { type: "int", key: "matIdx", label: "Material", min: 0, max: 40, default: 1, desc: "index into the rig's material list (0 puts it back to normal). you see the exact material; others only see it if the copy has the material RPC, or as tagged / normal colours when you're master in infection. the Status block shows how many this copy has" },
-    { type: "button", label: "Set My Material", onClick: function () { run(function () { setMat(null, p.matIdx); }); } },
-    { type: "select", key: "matSpam", label: "Mat Spam (self)", options: ["Off", "Cycle", "Random", "Strobe"], default: "Off" },
-    { type: "button", label: "Mat All", onClick: function () { run(function () { everyone(function (pl) { setMat(pl, p.matIdx); }); }); } },
-    { type: "bool", key: "matAllSpam", label: "Mat Spam All", default: false, desc: "random material on everyone. others only see it if the copy has the material RPC, or as tagged / normal flashing when you're master" },
-    { type: "bool", key: "infMatSpam", label: "Infection Mat Spam (master)", default: false, desc: "flips everyone between tagged and not tagged, everyone flashes lava color" },
-    { type: "label", label: "Sound" },
-    { type: "bool", key: "tapSpam", label: "Hand Tap Spam", default: false, desc: "sends the game's hand tap sound to everyone" },
-    { type: "int", key: "tapIdx", label: "Tap Sound", min: 0, max: 120, default: 1 },
-    { type: "bool", key: "tapRandom", label: "Random Tap Sound", default: false },
-    { type: "bool", key: "tagSndSpam", label: "Tag Sound Spam (master)", default: false },
-    { type: "label", label: "Watch HUD (only you see)" },
-    { type: "bool", key: "watchHud", label: "Watch HUD", default: false, desc: "keeps the hunt watch on your wrist in every mode and shows your own info on it instead of the hunt target" },
-    { type: "bool", key: "watchFps", label: "FPS", default: true },
-    { type: "bool", key: "watchPing", label: "Ping + Region", default: true },
-    { type: "bool", key: "watchRoom", label: "Room + Players", default: true },
-    { type: "bool", key: "watchMode", label: "Mode + Master", default: true },
-    { type: "bool", key: "watchClock", label: "Clock", default: false },
-    { type: "text", key: "watchText", label: "Custom Line", default: "", desc: "extra text on the last line" },
-    { type: "label", label: "Voice (everyone hears)" },
-    { type: "select", key: "voiceFx", label: "Voice Changer", options: ["Off", "Pitch", "Robot", "Echo", "Pitch + Echo"], default: "Off", desc: "changes your mic before Photon Voice encodes it, so everyone hears it" },
-    { type: "int", key: "voicePitch", label: "Pitch (semitones)", min: -12, max: 12, default: 6 },
-    { type: "int", key: "voiceRobotHz", label: "Robot Tone (Hz)", min: 20, max: 300, default: 70 },
-    { type: "int", key: "voiceEchoMs", label: "Echo Delay (ms)", min: 50, max: 600, default: 250 },
-    { type: "bool", key: "micBoost", label: "Mic Volume Boost", default: false, desc: "turns your mic gain up (soft clipped). how far you're heard still depends on everyone's own falloff, but louder carries further" },
-    { type: "float", key: "micGain", label: "Mic Gain", min: 1, max: 30, default: 8 },
-    { type: "label", label: "Rope Control" },
-    { type: "bool", key: "ropeCtl", label: "Rope Control", default: false, desc: "throws the swing ropes around through the game's rope velocity RPC, so everyone sees it. only copies with ropes (2023+ bases)" },
-    { type: "select", key: "ropeMode", label: "Rope Motion", options: ["Whip", "Spin", "Fling Up", "Toward Me"], default: "Whip" },
-    { type: "float", key: "ropePow", label: "Rope Strength", min: 1, max: 60, default: 15 },
-    { type: "int", key: "ropeMs", label: "Rope Interval (ms)", min: 100, max: 2000, default: 250, desc: "per rope. lower floods Photon on maps with many ropes" },
-    { type: "label", label: "Fit Cycler" },
-    { type: "bool", key: "fitCycle", label: "Fit Cycler", default: false, desc: "puts a random hat / badge / face on you every interval through the game's cosmetic RPC. others only see what your account owns on copies that check" },
-    { type: "int", key: "fitMs", label: "Fit Interval (ms)", min: 300, max: 5000, default: 800, desc: "300 ms floor so Photon doesn't drop you for flooding" },
-
-    { type: "label", label: "Guns [G + T]", section: true },
-    { type: "label", label: "Player Guns (hold trigger to lock on)" },
-    { type: "bool", key: "tagGun", label: "Tag Gun [G + T]", default: false },
-    { type: "bool", key: "vibGun", label: "Vibrate Gun [G + T]", default: false },
-    { type: "bool", key: "slowGun", label: "Slow Gun [G + T]", default: false },
-    { type: "bool", key: "matGun", label: "Mat Gun [G + T]", default: false },
-    { type: "bool", key: "followGun", label: "Follow Gun", default: false, desc: "while locked your rig orbits / rides / copies the player (others see it), or Stalk teleports you behind them. let go of trigger to stop" },
-    { type: "select", key: "followMode", label: "Follow Mode", options: ["Orbit", "Ride", "Copy", "Stalk"], default: "Orbit", desc: "Orbit uses the Rig Control orbit speed / radius" },
-    { type: "bool", key: "copyGun", label: "Copy Gun", default: false, desc: "takes their name, colour or fit (or all three) the moment it locks on" },
-    { type: "select", key: "copyGunMode", label: "Copy What", options: ["Name", "Colour", "Fit", "Everything"], default: "Everything" },
-    { type: "bool", key: "masterGun", label: "Give Master Gun", default: false, desc: "asks Photon to make them master (works when you're master)" },
-    { type: "bool", key: "untagGun", label: "Untag Gun (master)", default: false },
-    { type: "bool", key: "huntGun", label: "Hunt Target Gun (master)", default: false, desc: "hunt mode: makes them your target" },
-    { type: "bool", key: "projGun", label: "Projectile Gun", default: false, desc: "shoots the projectile picked in Projectiles at the locked player (or where you aim), every Projectile Delay" },
-    { type: "bool", key: "inspectGun", label: "Inspect Gun", default: false, desc: "shows their mod check report (turn Player Inspector on for the full stats)" },
-    { type: "bool", key: "trackGun", label: "Track Gun", default: false, desc: "adds their user id to the Player Tracker" },
-    { type: "bool", key: "botWearGun", label: "Bots Wear Gun", default: false, desc: "your bots put on their fit" },
-    { type: "bool", key: "muteGun", label: "Mute Gun (local)", default: false, desc: "toggles their voice for you only" },
-    { type: "bool", key: "hideGun", label: "Hide Gun (local)", default: false, desc: "toggles their rig for you only" },
-    { type: "label", label: "ID Gun" },
-    { type: "bool", key: "idGun", label: "ID Gun [G + T]", default: false, desc: "hold right grip: a line comes out of your hand and shows a dim green on a player. hold trigger to lock on and grab their user id into Picked ID below" },
-    { type: "select", key: "idPick", label: "Picked ID", options: IDG_OPTS, default: "None", desc: "every id the ID gun grabbed this session, newest selected" },
-    { type: "button", label: "Show Picked ID", onClick: function () { run(function () { var e = idgSel(); console.log("[id] " + e.name + "  user " + e.uid); notify(e.name + ": " + e.uid, 8, "info", "Picked ID"); }); } },
-    { type: "button", label: "Track Picked ID", onClick: function () { run(function () { var e = idgSel(); trkAdd(e.uid, e.name); }); }, desc: "adds it to the Player Tracker's User IDs" },
-    { type: "button", label: "Use Picked ID As Custom ID", onClick: function () { run(function () { var e = idgSel(); p.pfCustomId = e.uid; p.pfIdMode = "Custom"; notify("Custom ID set to " + e.name + "'s id (press Login With Custom ID Now to use it). your user id in rooms becomes theirs; the PlayFab account is still a new one of your own", 6, "info", "Picked ID"); }); } },
-    { type: "button", label: "Clear Picked IDs", onClick: function () { IDG_OPTS.length = 1; IDG.map = {}; p.idPick = "None"; } },
-    { type: "label", label: "Movement Guns" },
-    { type: "bool", key: "teleGun", label: "Teleport Gun [G + T]", default: false },
-    { type: "bool", key: "grapple", label: "Grapple Gun [G + T]", default: false, desc: "hold grip to aim, hold trigger to hook where it points and get pulled in" },
-    { type: "float", key: "grapplePow", label: "Grapple Pull", min: 5, max: 60, default: 22, decimals: 0 },
-    { type: "bool", key: "launchGun", label: "Launch Gun", default: false, desc: "each trigger pull flings you toward where you aim (or the locked player)" },
-    { type: "float", key: "launchPow", label: "Launch Power", min: 3, max: 40, default: 14, decimals: 0 },
-    { type: "bool", key: "platGun", label: "Platform Gun (local)", default: false, desc: "each trigger pull drops a platform where you aim, in the locked colour. only you can stand on them" },
-    { type: "float", key: "platGunSize", label: "Platform Size", min: 0.2, max: 3, default: 0.8, decimals: 1 },
-    { type: "int", key: "platGunMax", label: "Max Platforms", min: 1, max: 40, default: 10, desc: "the oldest goes when you place one more" },
-    { type: "button", label: "Clear Platforms", onClick: function () { run(gunPlatsClear); } },
-    { type: "label", label: "World Guns" },
-    { type: "bool", key: "grabGun", label: "Object Grab Gun [G + T]", default: false, desc: "aim at any networked object (balloons, holdables, game props), hold trigger: you take ownership of it and it follows your hand for everyone. let go of trigger to drop it. as master it can't be refused" },
-    { type: "bool", key: "rigGun", label: "Rig Gun [G + T]", default: false, desc: "your body appears where you shoot for everyone, while you stay put. turn off to bring it back" },
-    { type: "bool", key: "lucyGun", label: "Lucy Target Gun", default: false, desc: "lock onto a player: Lucy chases them (master only)" },
-    { type: "bool", key: "prefabGun", label: "Prefab Gun [G + T]", default: false, desc: "PhotonNetwork.Instantiate at the gun dot, everyone sees it. capped, the oldest is destroyed first" },
-    { type: "label", label: "Fire Rate" },
-    { type: "int", key: "spamMs", label: "Spam Interval (ms)", min: 100, max: 2000, default: 250, desc: "100 ms floor: faster than that and Photon kicks YOU for flooding" },
 
     { type: "label", label: "Movement", section: true },
     { type: "label", label: "Flying" },
@@ -318,16 +250,61 @@ var DEFS = [
     { type: "bool", key: "voidSave", label: "Void Save", default: false, desc: "the quit boxes under the map stop closing the game; falling more than Void Drop below where you last stood puts you back there" },
     { type: "int", key: "voidDrop", label: "Void Drop (m)", min: 10, max: 150, default: 40 },
 
+    { type: "label", label: "Guns [G + T]", section: true },
+    { type: "label", label: "Player Guns (hold trigger to lock on)" },
+    { type: "bool", key: "tagGun", label: "Tag Gun [G + T]", default: false },
+    { type: "bool", key: "vibGun", label: "Vibrate Gun [G + T]", default: false },
+    { type: "bool", key: "slowGun", label: "Slow Gun [G + T]", default: false },
+    { type: "bool", key: "matGun", label: "Mat Gun [G + T]", default: false },
+    { type: "bool", key: "followGun", label: "Follow Gun", default: false, desc: "while locked your rig orbits / rides / copies the player (others see it), or Stalk teleports you behind them. let go of trigger to stop" },
+    { type: "select", key: "followMode", label: "Follow Mode", options: ["Orbit", "Ride", "Copy", "Stalk"], default: "Orbit", desc: "Orbit uses the Rig Control orbit speed / radius" },
+    { type: "bool", key: "copyGun", label: "Copy Gun", default: false, desc: "takes their name, colour or fit (or all three) the moment it locks on" },
+    { type: "select", key: "copyGunMode", label: "Copy What", options: ["Name", "Colour", "Fit", "Everything"], default: "Everything" },
+    { type: "bool", key: "renameGun", label: "Rename Gun", default: false, desc: "renames the locked player to Room > Force Name for everyone" },
+    { type: "bool", key: "rigGoneGun", label: "Remove Rig Gun (master)", default: false, desc: "while you hold trigger, destroys the locked player's rig for everyone every Spam Interval (DestroyPlayerObjects): it keeps removing the rig if they respawn it" },
+    { type: "bool", key: "masterGun", label: "Give Master Gun", default: false, desc: "asks Photon to make them master (works when you're master)" },
+    { type: "bool", key: "untagGun", label: "Untag Gun (master)", default: false },
+    { type: "bool", key: "huntGun", label: "Hunt Target Gun (master)", default: false, desc: "hunt mode: makes them your target" },
+    { type: "bool", key: "projGun", label: "Projectile Gun", default: false, desc: "shoots the projectile picked in Projectiles at the locked player (or where you aim), every Projectile Delay" },
+    { type: "bool", key: "balloonGun", label: "Balloon Pop Gun", default: false, desc: "battle / paintbrawl: pops the locked player's balloons (master sets lives, otherwise reports a slingshot hit)" },
+    { type: "bool", key: "inspectGun", label: "Inspect Gun", default: false, desc: "shows their mod check report (turn Player Inspector on for the full stats)" },
+    { type: "bool", key: "trackGun", label: "Track Gun", default: false, desc: "adds their user id to the Player Tracker" },
+    { type: "bool", key: "botWearGun", label: "Bots Wear Gun", default: false, desc: "your bots put on their fit" },
+    { type: "bool", key: "muteGun", label: "Mute Gun (local)", default: false, desc: "toggles their voice for you only" },
+    { type: "bool", key: "hideGun", label: "Hide Gun (local)", default: false, desc: "toggles their rig for you only" },
+    { type: "label", label: "ID Gun" },
+    { type: "bool", key: "idGun", label: "ID Gun [G + T]", default: false, desc: "hold right grip: a line comes out of your hand and shows a dim green on a player. hold trigger to lock on and grab their user id into Picked ID below" },
+    { type: "select", key: "idPick", label: "Picked ID", options: IDG_OPTS, default: "None", desc: "every id the ID gun grabbed this session, newest selected" },
+    { type: "button", label: "Show Picked ID", onClick: function () { run(function () { var e = idgSel(); console.log("[id] " + e.name + "  user " + e.uid); notify(e.name + ": " + e.uid, 8, "info", "Picked ID"); }); } },
+    { type: "button", label: "Track Picked ID", onClick: function () { run(function () { var e = idgSel(); trkAdd(e.uid, e.name); }); }, desc: "adds it to the Player Tracker's User IDs" },
+    { type: "button", label: "Use Picked ID As Custom ID", onClick: function () { run(function () { var e = idgSel(); p.pfCustomId = e.uid; p.pfIdMode = "Custom"; notify("Custom ID set to " + e.name + "'s id (press Login With Custom ID Now to use it). your user id in rooms becomes theirs; the PlayFab account is still a new one of your own", 6, "info", "Picked ID"); }); } },
+    { type: "button", label: "Clear Picked IDs", onClick: function () { IDG_OPTS.length = 1; IDG.map = {}; p.idPick = "None"; } },
+    { type: "label", label: "Movement Guns" },
+    { type: "bool", key: "teleGun", label: "Teleport Gun [G + T]", default: false },
+    { type: "bool", key: "grapple", label: "Grapple Gun [G + T]", default: false, desc: "hold grip to aim, hold trigger to hook where it points and get pulled in" },
+    { type: "float", key: "grapplePow", label: "Grapple Pull", min: 5, max: 60, default: 22, decimals: 0 },
+    { type: "bool", key: "launchGun", label: "Launch Gun", default: false, desc: "each trigger pull flings you toward where you aim (or the locked player)" },
+    { type: "float", key: "launchPow", label: "Launch Power", min: 3, max: 40, default: 14, decimals: 0 },
+    { type: "bool", key: "platGun", label: "Platform Gun (local)", default: false, desc: "each trigger pull drops a platform where you aim, in the locked colour. only you can stand on them" },
+    { type: "float", key: "platGunSize", label: "Platform Size", min: 0.2, max: 3, default: 0.8, decimals: 1 },
+    { type: "int", key: "platGunMax", label: "Max Platforms", min: 1, max: 40, default: 10, desc: "the oldest goes when you place one more" },
+    { type: "button", label: "Clear Platforms", onClick: function () { run(gunPlatsClear); } },
+    { type: "label", label: "World Guns" },
+    { type: "bool", key: "grabGun", label: "Object Grab Gun [G + T]", default: false, desc: "aim at any networked object (balloons, holdables, game props), hold trigger: you take ownership of it and it follows your hand for everyone. let go of trigger to drop it. as master it can't be refused" },
+    { type: "bool", key: "rigGun", label: "Rig Gun [G + T]", default: false, desc: "your body appears where you shoot for everyone, while you stay put. turn off to bring it back" },
+    { type: "bool", key: "lucyGun", label: "Lucy Target Gun", default: false, desc: "lock onto a player: Lucy chases them (master only)" },
+    { type: "bool", key: "prefabGun", label: "Prefab Gun [G + T]", default: false, desc: "PhotonNetwork.Instantiate at the gun dot, everyone sees it. capped, the oldest is destroyed first" },
+    { type: "label", label: "Fire Rate" },
+    { type: "int", key: "spamMs", label: "Spam Interval (ms)", min: 100, max: 2000, default: 250, desc: "100 ms floor: faster than that and Photon kicks YOU for flooding" },
+
     { type: "label", label: "My Rig", section: true },
     { type: "label", label: "Ghost / Invis" },
     { type: "bool", key: "ghost", label: "Ghost (A toggles)", default: false, desc: "your rig freezes where it is for everyone else" },
     { type: "bool", key: "invis", label: "Invis (B toggles)", default: false, desc: "parks your rig far under the map for everyone else" },
     { type: "bool", key: "below", label: "Below Players", default: false, desc: "your rig sits under the map for everyone while you play normally" },
     { type: "label", label: "Look (everyone sees)" },
-    { type: "float", key: "colR", label: "Red", min: 0, max: 1, default: 1, decimals: 2 },
-    { type: "float", key: "colG", label: "Green", min: 0, max: 1, default: 0.4, decimals: 2 },
-    { type: "float", key: "colB", label: "Blue", min: 0, max: 1, default: 0.8, decimals: 2 },
-    { type: "button", label: "Set Color", onClick: function () { run(function () { setColor(p.colR, p.colG, p.colB); }); } },
+    { type: "color", key: "col", label: "Colour", default: [1, 0.4, 0.8, 1], alpha: false },
+    { type: "button", label: "Set Color", onClick: function () { run(function () { setColor(p.col[0], p.col[1], p.col[2]); }); } },
     { type: "bool", key: "rgb", label: "RGB Monke", default: false },
     { type: "bool", key: "strobe", label: "Strobe Color", default: false },
     { type: "select", key: "headMod", label: "Head", options: ["Off", "Spin X", "Spin Y", "Spin Z", "Upside Down", "Backwards", "Sideways", "Broken Neck", "Spaz"], default: "Off", desc: "networked: everyone sees your head do it" },
@@ -365,29 +342,59 @@ var DEFS = [
     { type: "select", key: "ghostColGun", label: "Rig Gun Preview Colour", options: GUN_COL_OPTS, default: "Purple" },
     { type: "button", label: "Retry Silhouettes", onClick: function () { run(function () { ghostsClear(); gs.ok = true; }); }, desc: "if they turned themselves off after an error" },
 
-    { type: "label", label: "Computer / Scoreboard", section: true },
-    { type: "bool", key: "compOn", label: "Computer Mods", default: false, desc: "custom start screen plus MODS and STATS pages (they replace Credits and Support in the up/down list). MODS: 1-9 toggle mods, 0 cycles the colour" },
-    { type: "bool", key: "compBlack", label: "Black Screen", default: true },
-    { type: "select", key: "compColor", label: "Screen / Board Colour", options: COMP_COLOR_NAMES, default: "Purple" },
-    { type: "text", key: "compTitle", label: "Start Screen Title", default: "GORILLA TAG // MODDED" },
-    { type: "text", key: "compMsg", label: "Start Screen Message", default: "have fun out there" },
-    { type: "bool", key: "boardColor", label: "Board Colour", default: false, desc: "tints the scoreboard and the wall screen with the colour above (only you)" },
-    { type: "bool", key: "boardInfo", label: "Scoreboard Info", default: false, desc: "tags after each name on the scoreboard, only you see them. runs the Player Inspector for fps / flags" },
-    { type: "bool", key: "boardIt", label: "Show IT", default: true },
-    { type: "bool", key: "boardMaster", label: "Show Master", default: true },
-    { type: "bool", key: "boardFps", label: "Show FPS", default: true, desc: "only for players whose rig sends their fps" },
-    { type: "bool", key: "boardFlags", label: "Show Mod Flags", default: true, desc: "the Player Inspector's flags: speed, reach, mod props..." },
-    { type: "float", key: "boardTagSize", label: "Tag Size", min: 0.4, max: 1, default: 0.6, decimals: 2, desc: "size of the IT / M / fps / flag tags vs the name" },
-    { type: "select", key: "boardFont", label: "Name Font", options: ["Game", "Thin", "Condensed", "Mono"], default: "Game", desc: "headset system fonts, only on text boards (not TMP)" },
-    { type: "float", key: "boardBtnSize", label: "Button Size", min: 0.3, max: 1, default: 0.7, decimals: 2, desc: "shrinks the mute / report buttons and speaker icon on each line" },
-    { type: "bool", key: "boardFit", label: "Shrink To Fit", default: true, desc: "long lines shrink instead of cutting off" },
+    { type: "label", label: "Players (everyone sees)", section: true },
+    { type: "label", label: "Vibrate / Slow" },
+    { type: "button", label: "Vibrate All", onClick: function () { run(function () { everyone(vibrate); }); } },
+    { type: "bool", key: "vibSpam", label: "Vibrate Spam (all)", default: false },
+    { type: "button", label: "Slow All", onClick: function () { run(function () { everyone(slow); }); } },
+    { type: "bool", key: "slowSpam", label: "Slow Spam (all)", default: false },
+    { type: "bool", key: "vibAura", label: "Vibrate Aura", default: false, desc: "vibrates anyone within Aura Range (Tag section), every Spam Interval" },
+    { type: "bool", key: "slowAura", label: "Slow Aura", default: false, desc: "slows anyone within Aura Range" },
+    { type: "bool", key: "matAura", label: "Mat Aura", default: false, desc: "puts the picked material on anyone within Aura Range" },
+    { type: "button", label: "Tag Nearest", onClick: function () { run(tagNearest); } },
+    { type: "label", label: "Material" },
+    { type: "int", key: "matIdx", label: "Material", min: 0, max: 40, default: 1, desc: "index into the rig's material list (0 puts it back to normal). you see the exact material; others only see it if the copy has the material RPC, or as tagged / normal colours when you're master in infection. the Status block shows how many this copy has" },
+    { type: "button", label: "Set My Material", onClick: function () { run(function () { setMat(null, p.matIdx); }); } },
+    { type: "select", key: "matSpam", label: "Mat Spam (self)", options: ["Off", "Cycle", "Random", "Strobe"], default: "Off" },
+    { type: "button", label: "Mat All", onClick: function () { run(function () { everyone(function (pl) { setMat(pl, p.matIdx); }); }); } },
+    { type: "bool", key: "matAllSpam", label: "Mat Spam All", default: false, desc: "random material on everyone. others only see it if the copy has the material RPC, or as tagged / normal flashing when you're master" },
+    { type: "bool", key: "infMatSpam", label: "Infection Mat Spam (master)", default: false, desc: "flips everyone between tagged and not tagged, everyone flashes lava color" },
+    { type: "label", label: "Sound" },
+    { type: "bool", key: "tapSpam", label: "Hand Tap Spam", default: false, desc: "sends the game's hand tap sound to everyone" },
+    { type: "int", key: "tapIdx", label: "Tap Sound", min: 0, max: 120, default: 1 },
+    { type: "bool", key: "tapRandom", label: "Random Tap Sound", default: false },
+    { type: "bool", key: "tagSndSpam", label: "Tag Sound Spam (master)", default: false },
+    { type: "label", label: "Watch HUD (only you see, some copies)" },
+    { type: "bool", key: "watchHud", label: "Watch HUD", default: false, desc: "keeps the hunt watch on your wrist in every mode and shows your own info on it instead of the hunt target" },
+    { type: "bool", key: "watchFps", label: "FPS", default: true },
+    { type: "bool", key: "watchPing", label: "Ping + Region", default: true },
+    { type: "bool", key: "watchRoom", label: "Room + Players", default: true },
+    { type: "bool", key: "watchMode", label: "Mode + Master", default: true },
+    { type: "bool", key: "watchClock", label: "Clock", default: false },
+    { type: "text", key: "watchText", label: "Custom Line", default: "", desc: "extra text on the last line" },
+    { type: "label", label: "Voice (everyone hears)" },
+    { type: "select", key: "voiceFx", label: "Voice Changer", options: ["Off", "Pitch", "Robot", "Echo", "Pitch + Echo"], default: "Off", desc: "changes your mic before Photon Voice encodes it, so everyone hears it" },
+    { type: "int", key: "voicePitch", label: "Pitch (semitones)", min: -12, max: 12, default: 6 },
+    { type: "int", key: "voiceRobotHz", label: "Robot Tone (Hz)", min: 20, max: 300, default: 70 },
+    { type: "int", key: "voiceEchoMs", label: "Echo Delay (ms)", min: 50, max: 600, default: 250 },
+    { type: "bool", key: "micBoost", label: "Mic Volume Boost", default: false, desc: "turns your mic gain up (soft clipped). how far you're heard still depends on everyone's own falloff, but louder carries further" },
+    { type: "float", key: "micGain", label: "Mic Gain", min: 1, max: 30, default: 8 },
+    { type: "label", label: "Rope Control (some copies)" },
+    { type: "bool", key: "ropeCtl", label: "Rope Control", default: false, desc: "throws the swing ropes around through the game's rope velocity RPC, so everyone sees it. only copies with ropes (2023+ bases)" },
+    { type: "select", key: "ropeMode", label: "Rope Motion", options: ["Whip", "Spin", "Fling Up", "Toward Me"], default: "Whip" },
+    { type: "float", key: "ropePow", label: "Rope Strength", min: 1, max: 60, default: 15 },
+    { type: "int", key: "ropeMs", label: "Rope Interval (ms)", min: 100, max: 2000, default: 250, desc: "per rope. lower floods Photon on maps with many ropes" },
+    { type: "label", label: "Fit Cycler (some copies)" },
+    { type: "bool", key: "fitCycle", label: "Fit Cycler", default: false, desc: "puts a random hat / badge / face on you every interval through the game's CosmeticsController (shows on you too). others only see what your account owns on copies that check" },
+    { type: "int", key: "fitMs", label: "Fit Interval (ms)", min: 100, max: 5000, default: 800, desc: "under ~300 ms Photon may drop you for flooding" },
+
     { type: "label", label: "World", section: true },
-    { type: "label", label: "Lucy (master only)" },
+    { type: "label", label: "Lucy (master only, some copies)" },
     { type: "button", label: "Lucy: Chase Me", onClick: function () { run(function () { lucyChase(localP()); }); }, desc: "the halloween ghost, where the map has her loaded. as master you own her, so everyone sees it" },
     { type: "button", label: "Lucy: Chase Random", onClick: function () { run(lucyRandom); } },
     { type: "button", label: "Lucy: Bring To Me", onClick: function () { run(lucyBring); } },
     { type: "button", label: "Lucy: Send Away", onClick: function () { run(lucyAway); } },
-    { type: "label", label: "Bugs / Beach Ball / Balloons" },
+    { type: "label", label: "Bugs / Beach Ball / Balloons (some copies)" },
     { type: "select", key: "hkKind", label: "Object", options: ["Bugs", "Bat", "Beach Ball", "Balloons", "All"], default: "Bugs", desc: "bugs, bat and beach ball are on newer copies (Apex era) and only where their map is loaded. balloons: any copy" },
     { type: "bool", key: "hkHand", label: "Bring To Hand [G]", default: false, desc: "hold right grip: the nearest one sits in your hand. asks for ownership so everyone sees it; if refused only you do" },
     { type: "bool", key: "hkGun", label: "Object Gun [G + T]", default: false, desc: "aim, pull the trigger: every one of them goes to the dot" },
@@ -395,15 +402,32 @@ var DEFS = [
     { type: "button", label: "Bring All To Me", onClick: function () { run(hkBringAll); } },
     { type: "button", label: "Pop Balloons", onClick: function () { run(hkPop); }, desc: "pops every balloon. yours pop for everyone, other people's only on your screen" },
     { type: "select", key: "bugSpeed", label: "Bug & Bat Speed", options: ["Game", "Slow", "Fast"], default: "Game" },
-    { type: "label", label: "Doors / Music" },
-    { type: "button", label: "Open All Doors", onClick: function () { run(function () { doorSet(true, false); }); } },
-    { type: "button", label: "Close All Doors", onClick: function () { run(function () { doorSet(false, false); }); } },
-    { type: "select", key: "doorLock", label: "Door Lock", options: ["Off", "Keep Open", "Keep Shut"], default: "Off", desc: "re-sends the door state every second. reliable as master" },
+    { type: "label", label: "Music (some copies)" },
     { type: "bool", key: "drumSpam", label: "Drum Spam", default: false, desc: "sends the drum set RPC (everyone hears it from you)" },
     { type: "int", key: "drumIdx", label: "Drum", min: 0, max: 20, default: 0 },
     { type: "bool", key: "drumRandom", label: "Random Drum", default: true },
     { type: "bool", key: "instSpam", label: "Instrument Spam", default: false, desc: "random notes on the game's self-only instruments, sent to everyone" },
     { type: "int", key: "instIdx", label: "Instrument", min: 0, max: 20, default: 0 },
+    { type: "label", label: "Paint Splats (everyone sees, older copies)" },
+    { type: "bool", key: "splatGun", label: "Splat Gun [G + T]", default: false, desc: "paint splat (the slingshot hit effect) where you aim, every Spam Interval while you hold trigger" },
+    { type: "select", key: "splatTrail", label: "Splat Trail", options: ["Off", "Left", "Right", "Both"], default: "Off", desc: "splats behind your hands every Spam Interval (Both alternates hands)" },
+    { type: "color", key: "splatCol", label: "Splat Colour", default: [1, 0.3, 0.8, 1], alpha: false },
+    { type: "bool", key: "splatRainbow", label: "Rainbow Splats", default: false },
+    { type: "label", label: "Throwable Hit Sounds (some copies)" },
+    { type: "bool", key: "thrHit", label: "Hit Sound Spam", default: false, desc: "plays a surface hit sound on the map's throwables for everyone, every Spam Interval. needs throwables in the loaded map" },
+    { type: "int", key: "thrIdx", label: "Hit Sound", min: 0, max: 60, default: 0, desc: "surface sound index (clamped to the game's sound list)" },
+    { type: "bool", key: "thrRandom", label: "Random Hit Sound", default: true },
+    { type: "float", key: "thrVol", label: "Hit Volume", min: 0, max: 3, default: 1, decimals: 2, style: "drag", step: 0.05, desc: "above 1 plays louder than the game ever does" },
+    { type: "label", label: "Targets (slingshot score targets, some copies)" },
+    { type: "button", label: "Hit All Targets", onClick: function () { run(function () { tgEach("hit", true); }); } },
+    { type: "button", label: "Reset All Targets", onClick: function () { run(function () { tgEach("reset", true); }); } },
+    { type: "int", key: "tgScore", label: "Target Score", min: 0, max: 999, default: 999 },
+    { type: "button", label: "Set Target Score", onClick: function () { run(function () { tgEach("set", true); }); } },
+    { type: "select", key: "tgSpam", label: "Target Spam", options: ["Off", "Hit", "Reset", "Random Score"], default: "Off", desc: "every Spam Interval. takes the target's ownership first (forced as master), otherwise only you see it" },
+    { type: "label", label: "Cosmetic Spam (some copies)" },
+    { type: "select", key: "bubbler", label: "Bubbler Spam", options: ["Off", "Mine", "All"], default: "Off", desc: "turns the bubble blower on and off every Spam Interval. Mine needs it equipped, All does everyone's (only you see theirs)" },
+
+    { type: "label", label: "Projectiles / Spawns", section: true },
     { type: "label", label: "Projectiles (copies with ObjectPools, ~2023)" },
     { type: "int", key: "projIdx", label: "Projectile", min: 0, max: 60, default: 0, desc: "pick from the game's own projectile pool, the Status block shows the name" },
     { type: "bool", key: "projSpam", label: "Projectile Spam [G]", default: false, desc: "right grip fires the chosen projectile out of your right hand (sent like your slingshot). others see it most reliably while you have a slingshot equipped and the interval is 250 ms or slower" },
@@ -411,6 +435,7 @@ var DEFS = [
     { type: "int", key: "projDelay", label: "Projectile Delay (ms)", min: 50, max: 2000, default: 250, desc: "time between shots for spam and rain" },
     { type: "bool", key: "projFeedback", label: "Shot Feedback", default: true, desc: "buzzes your right controller on every shot (where the game has it) and shows a 'sent' count so you know it fired" },
     { type: "bool", key: "projRain", label: "Projectile Rain (all)", default: false, desc: "drops the chosen projectile on every player" },
+    { type: "bool", key: "snowRain", label: "Snowball Rain", default: false, desc: "snowballs fall around you every Projectile Delay (copies whose projectile pool has a snowball)" },
     { type: "bool", key: "projRainbow", label: "Random Projectile", default: false, desc: "picks a random projectile from the pool every shot" },
     { type: "select", key: "projPattern", label: "Spam Pattern", options: ["Single", "Burst", "Ring", "Spread", "Sphere"], default: "Single", desc: "shape of each [G] spam shot: Single = one, Burst = Count straight ahead, Ring = Count in a circle around your aim, Spread = Count fanned out, Sphere = Count in every direction. same Projectile Delay between shots" },
     { type: "int", key: "projCount", label: "Pattern Count", min: 1, max: 30, default: 8, desc: "how many projectiles each spam shot fires (Burst / Ring / Spread / Sphere)" },
@@ -421,28 +446,55 @@ var DEFS = [
     { type: "text", key: "prefabName", label: "Prefab Name", default: "" },
     { type: "int", key: "prefabCap", label: "Max Alive Prefabs", min: 1, max: 30, default: 10 },
     { type: "button", label: "Destroy My Prefabs", onClick: function () { run(prefabClear); } },
-    { type: "label", label: "Rig Clones / NPCs" },
-    { type: "button", label: "Spawn Clone Rig", onClick: function () { run(cloneSpawn); } },
-    { type: "button", label: "Record Movement (for clone replay)", onClick: function () { run(recStart); } },
-    { type: "int", key: "recSecs", label: "Record Length (s)", min: 3, max: 15, default: 10 },
-    { type: "select", key: "cloneMode", label: "Clone Does", options: ["Copy Me", "Statue", "Replay Recording"], default: "Copy Me", desc: "Copy Me = moves its head and hands like you, standing where it spawned. Statue = frozen in the pose you had" },
-    { type: "int", key: "cloneCap", label: "Max Clones", min: 1, max: 1, default: 1, desc: "1 for now: a second clone froze PEPSI in testing" },
-    { type: "button", label: "Destroy My Clones", onClick: function () { run(cloneClear); } },
-    { type: "button", label: "Spawn NPC (AI prefab)", onClick: function () { run(npcSpawn); } },
-    { type: "int", key: "npcIdx", label: "NPC", min: 0, max: 20, default: 0, desc: "from the AI-looking prefabs the game has loaded (status shows the name). as master it spawns as a room object so the AI runs" },
-    { type: "button", label: "Destroy My NPCs", onClick: function () { run(npcClear); } },
 
-    { type: "label", label: "Visuals (only you)", section: true },
+    { type: "label", label: "ESP (only you)", section: true },
     { type: "bool", key: "chams", label: "Chams / IT ESP", default: false, desc: "players glow through walls: red = it, green = safe" },
     { type: "bool", key: "skeleton", label: "Skeleton ESP", default: false, desc: "lines between every player's hands, body and head (red = it)" },
     { type: "bool", key: "nameTags", label: "Better Name Tags", default: false, desc: "[IT] / [M] and red text on the name above each player" },
     { type: "bool", key: "tracers", label: "Tracers", default: false, desc: "lines from your right hand to every player (only you see them, red = tagged)" },
+    { type: "label", label: "Boxes / Prediction" },
+    { type: "radio", key: "box2d", label: "2D Box", options: ["Off", "Full", "Corners"], default: "Off", desc: "flat box around each player that always faces you. Corners = only the 4 corners" },
+    { type: "radio", key: "box3d", label: "3D Box", options: ["Off", "Box", "Capsule"], default: "Off", desc: "box or capsule in the world that turns with each player's body" },
+    { type: "bool", key: "predict", label: "Movement Prediction", default: false, desc: "line from each moving player to where they'll be in Prediction Time (their speed + gravity while in the air, stops at walls)" },
+    { type: "float", key: "predT", label: "Prediction Time (s)", min: 0.2, max: 1.5, default: 0.5, decimals: 1 },
+    { type: "float", key: "espWidth", label: "Line Width", min: 0.005, max: 0.05, default: 0.015, decimals: 3, desc: "gets thicker with distance so far players stay readable" },
+    { type: "radio", key: "espColMode", label: "Colour", options: ["Tag State", "Rainbow", "Custom"], default: "Tag State", desc: "Tag State = red it, green safe" },
+    { type: "color", key: "espCustom", label: "Custom Colour", default: [1, 0.4, 0.8, 1], alpha: false },
+
+    { type: "label", label: "World View (only you)", section: true },
+    { type: "label", label: "Wireframe" },
+    { type: "bool", key: "wire", label: "Wireframe Players", default: false, desc: "every other player's gorilla drawn as lines (follows their animation). copies that stripped the mesh data can't show it" },
+    { type: "bool", key: "wireMe", label: "Wireframe Me", default: false, desc: "your own gorilla as lines too" },
+    { type: "radio", key: "wireMeMode", label: "My Wire Colour", options: ["My Gorilla", "Rainbow", "Custom"], default: "My Gorilla", desc: "My Gorilla follows your colour when you change it" },
+    { type: "color", key: "wireMeCustom", label: "My Custom Colour", default: [1, 0.4, 0.8, 1], alpha: false },
+    { type: "color", key: "wireCol", label: "Wire Colour", default: [0.3, 0.9, 1, 0.8], alpha: true },
+    { type: "label", label: "Collider View" },
+    { type: "bool", key: "colView", label: "Collider View", default: false, desc: "outlines colliders around you. green = solid, red = solid you can't see (invisible wall), yellow = trigger" },
+    { type: "bool", key: "colTrig", label: "Show Triggers", default: false, desc: "zones, buttons, tag volumes" },
+    { type: "bool", key: "colHide", label: "Hide World", default: false, desc: "turns off every map mesh so only the outlines are left. you still stand on / collide with everything. players stay visible" },
+    { type: "float", key: "colRange", label: "Range (m)", min: 5, max: 80, default: 25, decimals: 0, desc: "redraws when you move half this far" },
+    { type: "label", label: "Heat Map (some copies)" },
+    { type: "bool", key: "heat", label: "Heat Sources", default: false, desc: "rings around the copy's heat / cold zones (ThermalSourceVolume): bright = full heat, faint = where it fades out. blue cold, red hot" },
+    { type: "bool", key: "heatRigs", label: "Heat Tint Players", default: false, desc: "colours every player by the temperature where they stand (replaces Chams colours while on)" },
+    { type: "label", label: "Light / Sky" },
     { type: "bool", key: "fullBright", label: "Full Bright / No Fog", default: false },
     { type: "select", key: "sky", label: "Sky", options: ["Off", "Black", "White", "Red", "Pink", "Blue", "Green", "Purple"], default: "Off" },
+    { type: "label", label: "Seasons / Snowballs (some copies)" },
+    { type: "select", key: "season", label: "Season", options: ["Off", "Winter", "Fall / Halloween", "Spring", "Summer"], default: "Off", desc: "turns on the season objects the copy shipped with (snow, halloween decor, ...) and hides other seasons' decor. copies without that season's objects only get snowballs (Winter). Off puts everything back" },
+    { type: "button", label: "Rescan Season Objects", onClick: function () { run(function () { ssApply(true); }); }, desc: "run again after a map / zone loads in" },
+    { type: "bool", key: "snowAny", label: "Snowballs Anywhere", default: false, desc: "grip on any surface makes a snowball (the game's own snowball, everyone sees the throw). always on while Season is Winter" },
+    { type: "label", label: "Time / Weather / Maps" },
+    { type: "int", key: "todIdx", label: "Time Of Day", min: -1, max: 15, default: -1, desc: "-1 = the game's clock. 0 and up are the copy's own time slots (usually day, sunset, night...), extra slots wrap around" },
+    { type: "float", key: "daySpeed", label: "Day/Night Speed", min: 0, max: 50, default: 1, decimals: 1, desc: "multiplies the game's day/night clock. 1 = normal, 0 = frozen" },
+    { type: "select", key: "rain", label: "Rain", options: ["Game", "Always Rain", "Never Rain"], default: "Game", desc: "rewrites the weather cycle. shows up at the next time-of-day step (set Time Of Day to make it instant)" },
+    { type: "select", key: "lightmap", label: "Lightmaps", options: ["Game", "Stormy", "None"], default: "Game", desc: "Stormy uses the copy's rain lightmaps + skybox all the time, None removes baked lighting (looks different per copy)" },
+    { type: "bool", key: "allMaps", label: "Load All Maps", default: false, desc: "keeps every zone's geometry on so you can see the other maps from anywhere. heavy on the Quest (all maps render at once). Off lets the game hide them again as you walk through zone triggers" },
 
     { type: "label", label: "Info / Tracking", section: true },
     { type: "label", label: "Player Inspector / Mod Check" },
+    { type: "bool", key: "repLog", label: "Report Log", default: true, desc: "lists every GorillaNot report this game makes (reason, player). log only: the report still goes out unchanged. a line with your own id = what other players' GorillaNot sees you doing" },
     { type: "bool", key: "inspect", label: "Player Inspector", default: true, desc: "shows ping (estimate), update rate, user id and a mod check under each player in the player list" },
+    { type: "bool", key: "plPreview", label: "Player Preview", default: true, desc: "live picture of the picked player in the plugin tab's player list. a small extra camera renders 5 times a second, only while the list is on screen" },
     { type: "bool", key: "modAlert", label: "Alert When Someone Looks Modded", default: true },
     { type: "float", key: "modSpeed", label: "Speed Flag (m/s)", min: 8, max: 40, default: 14, decimals: 0, desc: "average body speed over a second above this, three times in a row = speed / fly flag" },
     { type: "float", key: "armMax", label: "Long Arms Flag (m)", min: 1, max: 3, default: 1.35, decimals: 2, desc: "head to hand distance (scaled by their size) above this, held for a second = long arms flag" },
@@ -456,6 +508,23 @@ var DEFS = [
     { type: "label", label: "Alerts / Muting" },
     { type: "bool", key: "joinAlerts", label: "Join / Leave Alerts", default: false },
     { type: "bool", key: "muteAll", label: "Mute All Players", default: false, desc: "only on your end. Mute in the player list mutes one person" },
+
+    { type: "label", label: "Computer / Scoreboard", section: true },
+    { type: "bool", key: "compOn", label: "Computer Mods", default: false, desc: "custom start screen plus MODS and STATS pages (they replace Credits and Support in the up/down list). MODS: 1-9 toggle mods, 0 cycles the colour" },
+    { type: "bool", key: "compBlack", label: "Black Screen", default: true },
+    { type: "select", key: "compColor", label: "Screen / Board Colour", options: COMP_COLOR_NAMES, default: "Purple" },
+    { type: "text", key: "compTitle", label: "Start Screen Title", default: "GORILLA TAG // MODDED" },
+    { type: "text", key: "compMsg", label: "Start Screen Message", default: "have fun out there" },
+    { type: "bool", key: "boardColor", label: "Board Colour", default: false, desc: "tints the scoreboard and the wall screen with the colour above (only you)" },
+    { type: "bool", key: "boardInfo", label: "Scoreboard Info", default: false, desc: "tags after each name on the scoreboard, only you see them. runs the Player Inspector for fps / flags" },
+    { type: "bool", key: "boardIt", label: "Show IT", default: true },
+    { type: "bool", key: "boardMaster", label: "Show Master", default: true, desc: "M after the master's name; M-FIGHT after anyone who took master 3+ times in 30 s (always master / master spam)" },
+    { type: "bool", key: "boardFps", label: "Show FPS", default: true, desc: "only for players whose rig sends their fps" },
+    { type: "bool", key: "boardFlags", label: "Show Mod Flags", default: true, desc: "the Player Inspector's flags: speed, reach, mod props..." },
+    { type: "float", key: "boardTagSize", label: "Tag Size", min: 0.4, max: 1, default: 0.6, decimals: 2, desc: "size of the IT / M / fps / flag tags vs the name" },
+    { type: "select", key: "boardFont", label: "Name Font", options: ["Game", "Thin", "Condensed", "Mono"], default: "Game", desc: "headset system fonts, only on text boards (not TMP)" },
+    { type: "float", key: "boardBtnSize", label: "Button Size", min: 0.3, max: 1, default: 0.7, decimals: 2, desc: "shrinks the mute / report buttons and speaker icon on each line" },
+    { type: "bool", key: "boardFit", label: "Shrink To Fit", default: true, desc: "long lines shrink instead of cutting off" },
 
     { type: "label", label: "Bots", section: true },
     { type: "label", label: "Spawn" },
@@ -480,10 +549,8 @@ var DEFS = [
     { type: "select", key: "botNameStyle", label: "Bot Names", options: ["Numbered", "Same Name", "Copy Mine", "Random"], default: "Numbered", desc: "Numbered = Bot Name + 2, 3...; Copy Mine = your nickname; Random = monke-ish names. new bots use it, Rename Bots applies it now" },
     { type: "button", label: "Rename Bots", onClick: function () { run(botsRename); }, desc: "changes every bot's nickname live (board + name tag)" },
     { type: "button", label: "Set Bots' PlayFab Names", onClick: function () { run(botsPlayFabName); }, desc: "saves the name as each bot account's PlayFab display name, for copies that read it from there" },
-    { type: "float", key: "botR", label: "Bot Red", min: 0, max: 1, default: 0.2, decimals: 2 },
-    { type: "float", key: "botG", label: "Bot Green", min: 0, max: 1, default: 0.6, decimals: 2 },
-    { type: "float", key: "botB", label: "Bot Blue", min: 0, max: 1, default: 1, decimals: 2 },
-    { type: "button", label: "Set Bot Colour", onClick: function () { run(function () { botsColor([p.botR, p.botG, p.botB]); }); }, desc: "each bot walks to the colour stump, sends the colour through the game's own RPC, then goes back to the formation" },
+    { type: "color", key: "botCol", label: "Bot Colour", default: [0.2, 0.6, 1, 1], alpha: false },
+    { type: "button", label: "Set Bot Colour", onClick: function () { run(function () { botsColor([p.botCol[0], p.botCol[1], p.botCol[2]]); }); }, desc: "each bot walks to the colour stump, sends the colour through the game's own RPC, then goes back to the formation" },
     { type: "button", label: "Bots Copy My Colour", onClick: function () { run(function () { botsColor(myColor()); }); } },
     { type: "bool", key: "botRainbow", label: "Rainbow Bots", default: false, desc: "the bots stay at the colour stump and cycle colours (each a different hue). turn off to send them back" },
     { type: "button", label: "Bots Copy My Fit", onClick: function () { run(function () { botsWear(fitOfRig(myNetRig()), "your fit"); }); }, desc: "or press Bots Wear on a player below to copy theirs. copies that check ownership only show what the bot account owns" },
@@ -501,7 +568,27 @@ var DEFS = [
     { type: "button", label: "Clear Recording", onClick: function () { run(function () { if (RP.on) replayStop("cleared"); recStop("cleared"); p.recOn = false; recFree(); notify("recording cleared", 2, "info", "Replay"); }); } },
 
     { type: "label", label: "Protection / Performance", section: true },
-    { type: "label", label: "Protection" },
+    { type: "plot", label: "Plugin ms / frame", min: 0, height: 40, get: function () { return perfHist; } },
+    { type: "label", label: "Rig Shield / Punish" },
+    { type: "bool", key: "rigShield", label: "Rig Shield", default: false, desc: "nobody can destroy your rig (Destroy / DestroyAll / Remove Rig): your game keeps it, and it's spawned again for everyone else so they see you again. your cosmetics may look default to them until you change one" },
+    { type: "select", key: "punish", label: "Punish", options: ["Off", "Remove Their Rig", "Keep Removing Rig", "Rename Them", "Everything"], default: "Off", desc: "what happens to whoever destroys your rig (needs Rig Shield) or takes master (needs Always Master). Keep Removing Rig destroys their rig again every 0.5 s for 60 s (they stay invisible and can't tag, as close to a kick as this copy allows: its game ignores PUN kicks). the rig ones wait until you have master back" },
+    { type: "text", key: "punishName", label: "Punish Name", default: "SKILL ISSUE", desc: "the name Rename Them gives them" },
+    { type: "label", label: "Always Master" },
+    { type: "bool", key: "alwaysMaster", label: "Always Master", default: false, desc: "takes master back the moment someone else gets it (next frame). Photon lets any player take master, so nobody can be fully locked out: they keep it for about your ping. if another player runs the same thing you'll trade it back and forth" },
+    { type: "bool", key: "masterYield", label: "Back Off When Contested", default: false, desc: "after someone takes master 4 times in 20 s, stop reclaiming for 30 s. off: never gives up (two players spamming SetMasterClient adds some lag)" },
+    { type: "int", key: "masterMs", label: "Always Master Retry (ms)", min: 100, max: 3000, default: 300, desc: "losing master is caught the next frame and reclaimed at once; this is the wait before trying again if that reclaim didn't stick. 100 = fastest (about one try per ping)" },
+    { type: "label", label: "Flood / Lag" },
+    { type: "bool", key: "floodBlock", label: "Flood Block", default: true, desc: "a player who sends more than the limit in one second gets ignored: nothing they send reaches the game (RPCs, rig sync, spawns, destroys) until they've been quiet for the block time. no hook: the game's own event listeners are moved behind a gatekeeper that passes everyone else's events on. joins, leaves, properties and master always pass. their rig freezes on your screen while blocked" },
+    { type: "bool", key: "blockDestroys", label: "Block All Destroys", default: true, desc: "needs Flood Block on. drops every destroy event (204 Destroy / 207 DestroyPlayer) other players send, so nobody can delete your rig or objects or spam destroys to freeze you. empty destroy events are always dropped even with this off. objects other players remove may stay on your screen until you rejoin" },
+    { type: "bool", key: "rigLock", label: "Protect Your Rig", default: true, desc: "needs Flood Block on. drops RPCs other players call on your own rig's views (your view ids), and ownership changes that would hand your views to someone else. menus use these to change, break or freeze another player's rig. scene / room objects aren't affected" },
+    { type: "int", key: "spawnMax", label: "Spawn Limit (per s)", min: 0, max: 30, default: 3, desc: "needs Flood Block on. a player who spawns (event 202) more than this many objects in one second gets fully ignored for the block time. each spawn can cost the game 100+ ms. 0 = off" },
+    { type: "int", key: "floodMax", label: "Flood Block Limit (events/s)", min: 60, max: 1000, default: 200, desc: "normal players send about 20 to 60 a second" },
+    { type: "bool", key: "evLog", label: "Event Log (debug)", default: true, desc: "writes every event other players send you (except rig sync) to run.log before the game runs it: event code, RPC name, data type. the last lines before a freeze or crash show what did it. needs Flood Block on. turn off once you know" },
+    { type: "int", key: "floodSecs", label: "Flood Block Time (s)", min: 3, max: 120, default: 15, desc: "how long they stay ignored after their last flood second" },
+    { type: "bool", key: "lagDetect", label: "Lag Detector", default: true, desc: "counts every player's events per second and names whoever floods. only listens (no OnEvent hook), so it's safe on copies where the flood guards crash (PEPSI). can't block the flood, use Auto Leave for that" },
+    { type: "int", key: "lagMax", label: "Lag Detector Limit (events/s)", min: 60, max: 600, default: 150, desc: "normal players send about 20 to 60 a second" },
+    { type: "bool", key: "lagLeave", label: "Auto Leave On Flood", default: false, desc: "leaves the room when one player floods past the limit 3 seconds in a row" },
+    { type: "label", label: "Old Flood Guards (crash PEPSI, keep off there)" },
     { type: "bool", key: "rpcGuard", label: "RPC Flood Guard", default: false, desc: "drops a player's RPCs / game events past the limit each second (sound spam, vibrate spam, lag RPCs). off by default: hooking PhotonNetwork.OnEvent aborts copies whose own OnEvent raises a managed exception (newer PUN bases, e.g. og taggers)" },
     { type: "int", key: "rpcMax", label: "Max RPCs Per Second Per Player", min: 10, max: 400, default: 60 },
     { type: "bool", key: "rigGuard", label: "Rig Flood Guard", default: false, desc: "drops a player's rig sync events past the limit (freeze / lag all spams these). normal players send about 10 to 30 a second. off by default (same OnEvent-hook crash risk as RPC Flood Guard)" },
@@ -509,9 +596,19 @@ var DEFS = [
     { type: "bool", key: "spawnGuard", label: "Spawn Flood Guard", default: false, desc: "drops network spawns / destroys past 30 a second from one player (prefab spam lag). off for 15 s after joining a room so the join burst always goes through. off by default (same OnEvent-hook crash risk as RPC Flood Guard)" },
     { type: "bool", key: "autoBlock", label: "Auto Block Flooders", default: false, desc: "a player who floods 3 seconds in a row gets all their events ignored for 15 seconds (room joins / leaves still go through)" },
     { type: "label", label: "Game Fixes" },
-    { type: "bool", key: "sbFix", label: "Scoreboard Error Fix", default: true, desc: "PEPSI's scoreboard lines threw an error every frame for every player without a rig (bots, extra players): ~125 logged exceptions a second. pauses those lines until their player has a rig" },
+    { type: "bool", key: "sbFix", label: "Scoreboard Error Fix (PEPSI)", default: true, desc: "PEPSI's scoreboard lines threw an error every frame for every player without a rig (bots, extra players): ~125 logged exceptions a second. pauses those lines until their player has a rig" },
     { type: "bool", key: "quietLogs", label: "Mute Game Logs", default: false, desc: "turns off Unity's logger: no more logcat spam from the game (makes logcat useless for debugging the game while on)" },
+
+    { type: "label", label: "Server Info", section: true },
+    { type: "button", label: "Dump All Server Info", onClick: function () { run(dumpServerInfo); }, desc: "reads the back-end identity of this copy: Photon realtime / voice / chat app ids + app version + region + connected server, PlayFab title id + the endpoint, engine version, the auth method, whether it ships GorillaNot (room size, SendReport), and any webhook / endpoint url. logs to console / logcat and lists copy rows below. only the server identity anyone on this copy would read - your own user id, PlayFab account, session ticket and auth token are left out, so the dump is safe to share" },
+    { type: "bool", key: "srvScanUrls", label: "Scan For Discord Webhooks / URLs", default: true, desc: "on dump: scans every Assembly-CSharp class's static string and string[] fields for a discord webhook (discord.com / discordapp.com /api/webhooks/..., with or without https) or any other http(s) url (report / anti-cheat webhooks, mothership endpoints). reads static storage directly without running a class's static constructor, so it never crashes the game. won't find a webhook built at runtime, base64-encoded, or split across fields; obfuscated copies hide the field name. budget capped" },
+    { type: "select", key: "srvFmt", label: "Copy Format", options: ["Discord", "Plain", "Markdown"], default: "Discord", desc: "how the whole dump is put on the clipboard. Discord = an ```ansi code block with coloured labels (paste into Discord for coloured text), Plain = label: value lines, Markdown = a ### heading + bullet list with the values in `code`. the per-value Copy rows below always copy the raw value" },
 ];
+DEFS.forEach(function (d) {
+    if (!d || d.style) return;
+    if (d.type === "select" && d.options && d.options.length >= 2 && d.options.length <= 4 && d.options.join("").length <= 24) d.style = "radio";
+    else if (d.type === "int" && d.max - d.min <= 64) d.style = "input";
+});
 var p = props(DEFS);
 
 // ------------------------------------------------------------------------------------------
@@ -520,11 +617,19 @@ var p = props(DEFS);
 var G = { ok: false, initErr: "", notGT: false };
 var seenErr = {};
 function run(fn) { mainThread(function () { try { fn(); } catch (e) { log("error: " + e); notify(String(e).slice(0, 120), 4, "error", "GT Copy"); } }); }
-var perf = {};
+var perf = {}, perfHist = [], perfTick = 0;
 function safe(name, fn) {
     var t0 = Date.now();
-    try { fn(); } catch (e) { if (!seenErr[name]) { seenErr[name] = String(e); log(name + ": " + e); } }
+    try { fn(); } catch (e) {
+        if (!seenErr[name]) {
+            seenErr[name] = String(e); log(name + ": " + e);
+            // a feature this copy doesn't have: say so once on screen instead of silently doing nothing
+            var em = String(e && e.message || e);
+            if (/this copy|no .* in this|not in this/i.test(em)) notify(name + ": " + em, 6, "warning", "Not in this copy");
+        }
+    }
     var dt = Date.now() - t0, pr = perf[name] || (perf[name] = { avg: 0, max: 0, at: 0 });
+    perfTick += dt;
     pr.avg = pr.avg * 0.95 + dt * 0.05;
     if (dt >= pr.max || t0 - pr.at > 5000) { pr.max = dt; pr.at = t0; }
     if (dt > 50 && !pr.warned) { pr.warned = true; log("slow step: " + name + " took " + dt + " ms"); }
@@ -1022,6 +1127,7 @@ function projLoad() {
 }
 function projPick() {
     var l = projLoad(); if (!l.length) throw new Error("no projectile pool in this copy");
+    if (proj.force) return proj.force;
     return p.projRainbow ? l[Math.floor(Math.random() * l.length)] : l[Math.min(p.projIdx, l.length - 1)];
 }
 function launchProj(from, velv, quiet) {
@@ -1091,6 +1197,16 @@ function projStep(now) {
     if (p.projSpam && input.grip(1) && !playerGunOn() && !p.grabGun && !p.grapple && now - proj.last > ms) {
         proj.last = now;
         safe("projectile spam", function () { var d = fwd(G.rightHand); launchProjPattern(add3(pos3(G.rightHand), mul3(d, 0.2)), d, p.projSpeed); });
+    }
+    if (p.snowRain && now - (proj.snow || 0) > ms) {
+        proj.snow = now;
+        safe("snowball rain", function () {
+            var sb = projLoad().filter(function (e) { return /snow/i.test(e.name); })[0];
+            if (!sb) { p.snowRain = false; notify("this copy's projectile pool has no snowball", 3, "warning", "Snowball Rain"); return; }
+            var a = Math.random() * 2 * Math.PI, r = Math.random() * 4;
+            proj.force = sb;
+            try { launchProj(add3(pos3(G.head), [Math.cos(a) * r, 3, Math.sin(a) * r]), [0, -8, 0], true); } finally { proj.force = null; }
+        });
     }
     // rain: other players' games only accept a shot that starts near the shooter's rig, so park your rig above
     // each target for a few frames (long enough to be sent), fire straight down from there, then move on
@@ -1210,11 +1326,8 @@ function pnDestroyGO() {
 }
 function prefabClear() { while (pf.alive.length) { var o = pf.alive.shift(); safe("prefab destroy", function () { pnDestroyGO().invoke(o); }); } }
 
-// ---- rig clones: a second "Gorilla Player Networked" owned by you. The game's own VRRig script on it would copy
-// your body every frame (so it would sit inside you) and may grab GorillaTagger.myVRRig, so: myVRRig is put back,
-// the clone's VRRig is switched off after it starts, and the plugin poses it itself. PUN still serialises a
-// disabled observed component, so everyone sees where it is put
-var cl = { list: [], npcs: [], prefab: null, mine: null, fixUntil: 0, told: {}, getComp: null };
+// ---- prefab pool helpers (the bots spawn the networked rig prefab found here)
+var cl = { prefab: null, getComp: null };
 function goComp(go, klass) {
     if (!cl.getComp) C.GameObject.methods.forEach(function (m) { if (!cl.getComp && m.name === "GetComponent" && m.parameterCount === 1 && m.parameters[0].type.name === "System.Type") cl.getComp = m; });
     var c = cl.getComp.bind(go).invoke(klass.type.object);
@@ -1239,82 +1352,13 @@ function rigPrefabName() {
         if (!n) throw new Error("couldn't find the networked rig prefab (scan prefabs in a room and send me the log)");
         name = "GorillaPrefabs/" + n;
     }
-    log("clone: rig prefab is '" + name + "' (" + (byRig ? "has a VRRig" : byName ? "by name" : "guessed from your rig") + ", " + es.length + " cached prefabs)");
+    log("rig prefab is '" + name + "' (" + (byRig ? "has a VRRig" : byName ? "by name" : "guessed from your rig") + ", " + es.length + " cached prefabs)");
     return (cl.prefab = name);
 }
 function lookAt(f) { return X4(core().class("UnityEngine.Quaternion").method("LookRotation", 1).invoke(f)); }
 function X4(q) { return [q.field("x").value, q.field("y").value, q.field("z").value, q.field("w").value]; }
-function cloneSpawn() {
-    if (!inRoom()) throw new Error("join a room first");
-    cl.list = cl.list.filter(function (c) { return alive(c.go) && opt(function () { return !c.go.method("get_gameObject").invoke().isNull(); }, true); });
-    if (cl.list.length >= p.cloneCap) throw new Error("already " + cl.list.length + " clones (Max Clones)");
-    var name = rigPrefabName();
-    var mine = myNetRig(); if (mine) cl.mine = mine;
-    var f = fwd(G.head); f[1] = 0; var l = len3(f) || 1; f = mul3(f, 1 / l);
-    var at = add3(rigBody(G.offRig), mul3(f, 1.6 + cl.list.length * 0.9));
-    var rot = opt(function () { return lookAt(mul3(f, -1)); }, [0, 0, 0, 1]);
-    var go = pnSpawn(name, at, rot, false);
-    var rig = opt(function () { return goComp(go, C.VRRig); }, null);
-    cl.list.push({ go: go, rig: rig, at: at, rot: rot, born: Date.now(), off: false });
-    cl.fixUntil = Date.now() + 4000;
-    var after = myNetRig();
-    log("clone: spawned #" + cl.list.length + " at " + at.map(function (v) { return v.toFixed(1); }).join(",") + ", VRRig " + (rig ? "found" : "MISSING") +
-        ", myVRRig " + (after && mine && after.handle.equals(mine.handle) ? "unchanged" : "CHANGED (will restore)"));
-    notify("clone " + cl.list.length + "/" + p.cloneCap + " spawned", 3, "success", "Clones");
-}
-function cloneClear() {
-    var n = 0;
-    while (cl.list.length) { var c = cl.list.shift(); safe("clone destroy", function () { pnDestroyGO().invoke(c.go); n++; }); }
-    if (n) notify("destroyed " + n + " clone(s)", 3, "info", "Clones");
-}
 var MAPS = ["head", "leftHand", "rightHand"];
-function cloneStep(now) {
-    if (!cl.list.length) return;
-    // keep the game pointed at your real networked rig (a new rig's Start can take over myVRRig)
-    if (cl.mine && alive(cl.mine)) {
-        var cur = myNetRig();
-        if (!cur || !cur.handle.equals(cl.mine.handle)) {
-            safe("clone restore myVRRig", function () { G.tagger.field("myVRRig").value = cl.mine; });
-            if (!cl.told.restore) { cl.told.restore = 1; log("clone: the clone took over myVRRig, put your real rig back"); }
-        }
-    }
-    cl.list = cl.list.filter(function (c) { return alive(c.go) && opt(function () { return !!c.go.method("get_activeInHierarchy").invoke(); }, false); });
-    cl.list.forEach(function (c) {
-        if (!c.rig) return;
-        // let Start() run (PUN / rig setup), then take over
-        if (!c.off && now - c.born > 600) { safe("clone disable rig", function () { c.rig.method("set_enabled").invoke(false); }); c.off = true; }
-        if (!c.off) return;
-        var t = tr(c.rig);
-        t.method("set_position").invoke(c.at);
-        t.method("set_rotation").invoke(c.rot);
-        if (p.cloneMode === "Replay Recording" && recd.frames.length > 1 && !recd.on) { safe("clone replay", function () { replayOn(c, now); }); return; }
-        if (p.cloneMode === "Copy Me") safe("clone copy", function () {
-            MAPS.forEach(function (n) {
-                var src = G.offRig.field(n).value.field("rigTarget").value, dst = c.rig.field(n).value.field("rigTarget").value;
-                dst.method("set_localPosition").invoke(src.method("get_localPosition").invoke());
-                dst.method("set_localRotation").invoke(src.method("get_localRotation").invoke());
-            });
-        });
-    });
-}
-function npcNames() {
-    var rigName = opt(rigPrefabName, "");
-    return opt(poolEntries, []).map(function (e) { return e.key; }).filter(function (k) { return k && k !== rigName && /ai\b|ai_|monk|ghost|enemy|bot|lava|roam/i.test(k) && !/manager|counter|target/i.test(k); }).sort();
-}
-function npcSpawn() {
-    if (!inRoom()) throw new Error("join a room first");
-    var ns = npcNames();
-    if (!ns.length) throw new Error("no AI prefabs loaded in this map (try another map, or Scan Photon Prefabs and send me the log)");
-    var name = ns[Math.min(p.npcIdx, ns.length - 1)];
-    cl.npcs = cl.npcs.filter(function (o) { return alive(o); });
-    if (cl.npcs.length >= 5) throw new Error("already 5 NPCs");
-    var f = fwd(G.head); f[1] = 0; f = mul3(f, 1 / (len3(f) || 1));
-    var go = pnSpawn(name, add3(rigBody(G.offRig), mul3(f, 2.5)), null, isMaster());
-    cl.npcs.push(go);
-    log("npc: spawned '" + name + "' (" + (isMaster() ? "room object" : "player object") + "), choices: " + ns.join(" | "));
-    notify("spawned " + name, 3, "success", "NPC");
-}
-function npcClear() { while (cl.npcs.length) { var o = cl.npcs.shift(); safe("npc destroy", function () { pnDestroyGO().invoke(o); }); } }
+
 
 var rg = { headWas: null, handsWas: null, strobe: 0, strobeOn: false, tr: {}, cp: null, prevA: false, prevX: false, prevY: false, modAt: 0, fps: "Off" };
 function headOffs() { return modRigs().map(function (r) { return r.field("head").value.field("trackingRotationOffset").value; }); }
@@ -1558,6 +1602,283 @@ function guardOn() {
     } catch (e) { pg.failed = true; log("protection unavailable: " + e); }
 }
 function guardOff() { if (pg.on) { try { if (pg.listener) pg.listener.detach(); Interceptor.flush(); } catch (e) {} pg.listener = null; pg.on = false; pg.addr = null; } }
+// lag detector: counts every player's events per second from a listener on the Photon client's EventReceived (runs
+// after PUN). raw reads only, nothing is dropped and no game code runs in it, so it needs no OnEvent hook (the flood
+// guards' OnEvent hook aborts copies like PEPSI). it can't stop a flood, only name the lagger and get you out
+var LD = { dlg: null, cli: null, err: "", win: 0, cnt: {}, sec: {}, top: {}, hit: null, toldAt: {}, leftAt: 0 };
+function lagDetOn() {
+    if (LD.dlg || LD.err) return;
+    try {
+        var cli = mainCli(), add = findM(cli.class, "add_EventReceived", 1);
+        var ED = findM(C.PN, "OnEvent", 1).parameters[0].type.class;
+        var offSender = ED.field("sender").offset;
+        LD.off = offSender;
+        // flood block up: it calls ldEv itself, so each event crosses into JS once instead of once per listener
+        if (FB.dlg) { LD.via = true; LD.dlg = FB.dlg; LD.cli = FB.cli; log("lag detector: on (inside flood block)"); return; }
+        LD.dlg = Il2Cpp.delegate(add.parameters[0].type.class, function (ev) { ldEv(ev.handle || ev); });
+        add.bind(cli).invoke(LD.dlg); LD.cli = cli;
+        log("lag detector: on (EventReceived listener, sender@" + offSender + ")");
+    } catch (e) { LD.err = String(e); log("lag detector unavailable: " + e); lagDetOff(); }
+}
+function ldEv(h) {
+            try {
+                if (h.isNull()) return;
+                var sender = h.add(LD.off).readS32(), now = Date.now();
+                if (!(sender > 0)) return;
+                if (now - LD.win >= 1000) {
+                    for (var k in LD.cnt) {
+                        var over = LD.cnt[k] > p.lagMax;
+                        LD.sec[k] = over ? (LD.sec[k] || 0) + 1 : 0;
+                        if (over) { LD.top[k] = LD.cnt[k]; if (!LD.hit) LD.hit = k; }
+                    }
+                    LD.win = now; LD.cnt = {};
+                }
+                LD.cnt[sender] = (LD.cnt[sender] || 0) + 1;
+            } catch (e) {}
+}
+function lagDetOff() {
+    try { if (LD.dlg && LD.cli && !LD.via) findM(LD.cli.class, "remove_EventReceived", 1).bind(LD.cli).invoke(LD.dlg); } catch (e) {}
+    LD.via = false; LD.dlg = null; LD.cli = null; LD.cnt = {}; LD.sec = {}; LD.hit = null;
+}
+function lagDetStep(now) {
+    if (p.lagDetect && !LD.dlg && inRoom()) lagDetOn(); else if (!p.lagDetect && LD.dlg) lagDetOff();
+    if (!LD.dlg) return;
+    // a reconnect makes a new client: follow it (cheap handle compare every 2 s)
+    if (now - (LD.cliAt || 0) > 2000) { LD.cliAt = now; var c = opt(mainCli, null); if (c && !c.handle.equals(LD.cli.handle)) { lagDetOff(); return; } }
+    var k = LD.hit; if (!k) return; LD.hit = null;
+    if (Number(k) === opt(function () { return actor(localP()); }, -1)) return;
+    if (now - (LD.toldAt[k] || 0) > 10000) {
+        LD.toldAt[k] = now;
+        notify(nameOfActor(k) + " is flooding (" + LD.top[k] + " events/s)" + (p.lagLeave ? ": leaving if it keeps up" : ""), 5, "warning", "Lag Detector");
+        log("lag detector: " + nameOfActor(k) + " " + LD.top[k] + " events/s");
+    }
+    if (p.lagLeave && LD.sec[k] >= 3 && now - LD.leftAt > 10000 && inRoom()) {
+        LD.leftAt = now; LD.sec = {};
+        notify("left the room: " + nameOfActor(k) + " flooded 3 s straight", 5, "warning", "Lag Detector");
+        safe("lag leave", leaveRoom);
+    }
+}
+// flood block: the game and PUN stop listening to the Photon client's EventReceived directly; our gatekeeper takes
+// their place and passes each event on (through runtime_invoke, so a throw is a JS error) unless the sender is blocked.
+// no Interceptor hook, so it doesn't hit what aborts the flood guards on PEPSI. server events (250+) always pass
+// destroy events (204 / 207) carry a Hashtable whose key 0 says what to destroy. one with no data (seen: ~330/s
+// empty ones from a modder) only makes PUN and the game throw, and that pile of exceptions is the freeze. raw reads:
+// EventData.customData, then the Dictionary's count - freeCount (offsets looked up once per class)
+var EVE = { off: -1, cls: {} };
+function evEmptyDestroy(h) {
+    if (EVE.off < 0) EVE.off = findM(C.PN, "OnEvent", 1).parameters[0].type.class.field("customData").offset;
+    var cd = h.add(EVE.off).readPointer(); if (cd.isNull()) return true;
+    var k = cd.readPointer().toString(), o = EVE.cls[k];
+    if (o === undefined) {
+        o = null;
+        for (var c = new Il2Cpp.Object(cd).class; c && !o; c = c.parent) {
+            var n = c.fields.filter(function (f) { return !f.isStatic && /^_?count$/.test(f.name); })[0], fr = c.fields.filter(function (f) { return !f.isStatic && /^_?freeCount$/.test(f.name); })[0];
+            if (n && fr) o = [n.offset, fr.offset];
+        }
+        EVE.cls[k] = o;
+    }
+    return !!o && cd.add(o[0]).readS32() - cd.add(o[1]).readS32() <= 0;
+}
+// Hashtable key 0 (a boxed byte) -> its boxed int value, raw: walks the Dictionary's entries array, no game calls
+var HT = { cls: {}, byteK: null };
+function htKey0Int(ht) {
+    if (ht.isNull()) return null;
+    var k = ht.readPointer().toString(), o = HT.cls[k];
+    if (o === undefined) {
+        o = null;
+        for (var c = new Il2Cpp.Object(ht).class; c && !o; c = c.parent) {
+            var e = c.fields.filter(function (f) { return !f.isStatic && /^_?entries$/.test(f.name); })[0], n = c.fields.filter(function (f) { return !f.isStatic && /^_?count$/.test(f.name); })[0];
+            if (e && n) o = [e.offset, n.offset];
+        }
+        HT.cls[k] = o;
+    }
+    if (!o) return null;
+    if (!HT.byteK) HT.byteK = Il2Cpp.corlib.class("System.Byte").handle;
+    var arr = ht.add(o[0]).readPointer(), n = ht.add(o[1]).readS32(), hs = Il2Cpp.Object.headerSize;
+    if (arr.isNull() || n <= 0 || n > 64) return null;
+    for (var i = 0; i < n; i++) {
+        var en = arr.add(0x20 + i * 24), key = en.add(8).readPointer();
+        if (key.isNull() || !key.readPointer().equals(HT.byteK) || key.add(hs).readU8() !== 0) continue;
+        var v = en.add(16).readPointer(); return v.isNull() ? null : v.add(hs).readS32();
+    }
+    return null;
+}
+// native front for the gatekeeper: a C function takes the delegate's place and drops destroys, flooders and blocked
+// players without entering JS (a 14k events/s flood stalled the game in the JS check alone). only passing events
+// reach the JS gatekeeper, which forwards them through runtime_invoke, so no game exception unwinds through the C frame
+var FBN_SRC = [
+    "#define N 4096",
+    "extern int me, limit, spawnLimit, blockDestroys, offCode, offSender, dropped, destroys, lastDestroyBy, spawns;",
+    "extern unsigned char blocked[N]; extern int cnt[N]; extern int scnt[N];",
+    "extern void *js;",
+    "void gate(void *self, void *ev, void *mi) {",
+    "  if (ev) {",
+    "    unsigned char code = *((unsigned char *)ev + offCode);",
+    "    int snd = *(int *)((char *)ev + offSender);",
+    "    if (snd > 0 && snd < N && snd != me && code < 250) {",
+    "      if (blocked[snd]) { dropped++; return; }",
+    "      if (limit > 0 && ++cnt[snd] > limit) { blocked[snd] = 1; dropped++; return; }",
+    "      if (code == 202 && spawnLimit > 0 && ++scnt[snd] > spawnLimit) { blocked[snd] = 1; spawns++; dropped++; return; }",
+    "      if ((code == 204 || code == 207) && blockDestroys) { destroys++; lastDestroyBy = snd; return; }",
+    "    }",
+    "  }",
+    "  ((void (*)(void *, void *, void *))js)(self, ev, mi);",
+    "}",
+].join("\n");
+function fbNative(offCode, offSender) {
+    FB.cm = null;
+    try {
+        // globals live in JS-allocated memory: this Frida maps CModule data read-only
+        var sym = {}, sz = { blocked: 4096, cnt: 4096 * 4, scnt: 4096 * 4, js: 8 };
+        "me limit spawnLimit blockDestroys offCode offSender dropped destroys lastDestroyBy spawns blocked cnt scnt js".split(" ").forEach(function (k) { sym[k] = Memory.alloc(sz[k] || 4); });
+        var cm = new CModule(FBN_SRC, sym);
+        Object.keys(sym).forEach(function (k) { cm[k] = sym[k]; });
+        FB.cmMem = sym;
+        cm.offCode.writeS32(offCode); cm.offSender.writeS32(offSender);
+        cm.js.writePointer(FB.dlg.field("method_ptr").value);
+        FB.cm = cm; FB.cblk = {}; FB.cwin = 0; fbNativeSync(Date.now());
+        FB.dlg.field("method_ptr").value = cm.gate; FB.dlg.field("invoke_impl").value = cm.gate;
+        log("flood block: native filter on");
+    } catch (e) { FB.cm = null; log("flood block: native filter unavailable, JS only: " + e); }
+}
+var FBN_ZERO = null;
+function fbNativeSync(now) {
+    var cm = FB.cm; if (!cm) return;
+    cm.me.writeS32(FB.me); cm.limit.writeS32(p.floodMax | 0); cm.blockDestroys.writeS32(p.blockDestroys ? 1 : 0); cm.spawnLimit.writeS32(p.spawnMax | 0);
+    if (now - FB.cwin >= 1000) { FB.cwin = now; if (!FBN_ZERO) FBN_ZERO = new ArrayBuffer(4096 * 4); cm.cnt.writeByteArray(FBN_ZERO); cm.scnt.writeByteArray(FBN_ZERO); }
+    var b = new Uint8Array(cm.blocked.readByteArray(4096));
+    for (var i = 1; i < 4096; i++) {
+        var jsb = FB.until[i] > now;
+        if (b[i]) {
+            if (!FB.cblk[i]) { FB.cblk[i] = 1; if (!jsb) { FB.until[i] = now + p.floodSecs * 1000; FB.fresh[i] = 1; } }
+            else if (!jsb) { cm.blocked.add(i).writeU8(0); delete FB.cblk[i]; }
+        } else if (jsb) { cm.blocked.add(i).writeU8(1); FB.cblk[i] = 1; }
+    }
+    var d = cm.destroys.readS32(); if (d) { cm.destroys.writeS32(0); FB.empty = (FB.empty || 0) + d; FB.emptyBy = cm.lastDestroyBy.readS32(); }
+    var sp = cm.spawns.readS32(); if (sp) { cm.spawns.writeS32(0); FB.spawnDrops = (FB.spawnDrops || 0) + sp; }
+    var dr = cm.dropped.readS32(); if (dr) { cm.dropped.writeS32(0); FB.dropped += dr; }
+}
+var FB = { scnt: {}, logWin: 0, logN: 0, logSkip: 0, lastCode: -1, dlg: null, cli: null, fld: null, fwd: [], keep: [], err: "", win: 0, cnt: {}, until: {}, fresh: {}, dropped: 0, errs: 0, lastErr: "", told: "", me: -1, scanAt: 0, cliAt: 0 };
+function fbMine(d) { return [FB.dlg, SH.dlg, LD.dlg].some(function (x) { return x && d.handle.equals(x.handle); }); }
+function fbAbsorb() {
+    var cur = FB.cli.field(FB.fld).value; if (!alive(cur)) return;
+    var list = cur.method("GetInvocationList").invoke(), rm = findM(FB.cli.class, "remove_EventReceived", 1).bind(FB.cli), n = 0;
+    for (var i = 0; i < list.length; i++) {
+        var d = list.get(i); if (fbMine(d)) continue;
+        FB.keep.push(d.ref(false)); FB.fwd.push(d.method("Invoke", 1)); rm.invoke(d); n++;
+    }
+    if (n) log("flood block: " + n + " listener(s) behind the gatekeeper (" + FB.fwd.length + " total)");
+}
+function fbOn() {
+    if (FB.dlg || FB.err) return;
+    try {
+        var cli = mainCli(), add = findM(cli.class, "add_EventReceived", 1), dt = add.parameters[0].type;
+        var fld = cli.class.fields.filter(function (f) { return !f.isStatic && f.type.name === dt.name; })[0];
+        if (!fld) throw new Error("no EventReceived field on " + cli.class.name);
+        var ED = findM(C.PN, "OnEvent", 1).parameters[0].type.class;
+        var offCode = ED.field("Code").offset, offSender = ED.field("sender").offset;
+        FB.dlg = Il2Cpp.delegate(dt.class, function (ev) {
+            var pass = true;
+            try {
+                var h = ev.handle || ev, code = h.add(offCode).readU8(), snd = h.add(offSender).readS32();
+                if (LD.via) ldEv(h);
+                if ((code === 204 || code === 207) && snd !== FB.me && (p.blockDestroys || evEmptyDestroy(h))) {
+                    FB.empty = (FB.empty || 0) + 1; FB.emptyBy = snd;
+                    // an empty destroy is never legit: that sender gets fully ignored for the block time
+                    if (snd > 0 && evEmptyDestroy(h)) { var tn = Date.now(); if (!(FB.until[snd] > tn)) FB.fresh[snd] = 1; FB.until[snd] = tn + p.floodSecs * 1000; }
+                    return;
+                }
+                // RPCs on your rig's views (view id / 1000 = your actor) and 210/212 ownership changes of your views
+                if (p.rigLock && FB.me > 0 && snd > 0 && snd !== FB.me && (code === 200 || code === 210 || code === 212)) {
+                    if (EVE.off < 0) evEmptyDestroy(h);
+                    var cd = h.add(EVE.off).readPointer(), mine = false;
+                    if (code === 200) { var vw = htKey0Int(cd); mine = vw !== null && Math.floor(vw / 1000) === FB.me; }
+                    else if (!cd.isNull()) { var ia = new Il2Cpp.Array(new Il2Cpp.Object(cd).handle); for (var q = 0; q + 1 < ia.length; q += 2) if (Math.floor(ia.get(q) / 1000) === FB.me && ia.get(q + 1) !== FB.me) mine = true; }
+                    if (mine) { FB.rig = (FB.rig || 0) + 1; FB.rigBy = snd; FB.rigCode = code; return; }
+                }
+                if (snd > 0 && code < 250 && snd !== FB.me) {
+                    var now = Date.now();
+                    if (now - FB.win >= 1000) { FB.win = now; FB.cnt = {}; FB.scnt = {}; }
+                    var c = FB.cnt[snd] = (FB.cnt[snd] || 0) + 1;
+                    if (code === 202 && p.spawnMax > 0 && (FB.scnt[snd] = (FB.scnt[snd] || 0) + 1) > p.spawnMax) c = p.floodMax + 1;
+                    if (c > p.floodMax) { if (!(FB.until[snd] > now)) FB.fresh[snd] = 1; FB.until[snd] = now + p.floodSecs * 1000; }
+                    if (FB.until[snd] > now) { FB.dropped++; pass = false; }
+                }
+                // event log: written (and flushed) before the game runs the event, so a freeze / crash leaves its cause as the last line
+                if (p.evLog && snd > 0 && snd !== FB.me && code !== 201 && code !== 206) fbLogEv(h, code, snd, pass);
+                else if (p.evLog && snd > 0 && FB.cnt[snd] === 61) log("ev: " + nameOfActor(snd) + " passed 60 events this second (rig sync)");
+            } catch (e) {}
+            if (!pass) return;
+            var hv = ev.handle || ev;
+            if (SH.via && (hv.add(offCode).readU8() === 253)) { for (var i0 = 0; i0 < FB.fwd.length; i0++) { try { FB.fwd[i0].invoke(ev); } catch (e) {} } shEv(hv); return; }
+            if (SH.via && !p.blockDestroys) shEv(hv);
+            for (var i = 0; i < FB.fwd.length; i++) {
+                var t0 = Date.now();
+                try { FB.fwd[i].invoke(ev); } catch (e) { FB.errs++; FB.lastErr = "listener " + i + ", event " + FB.lastCode + ": " + e; }
+                // names the event that hangs the game (logged and flushed right away, before the next one)
+                var dt = Date.now() - t0; if (dt > 100) try { var hh = ev.handle || ev; log("flood block: SLOW event " + hh.add(offCode).readU8() + " from " + nameOfActor(hh.add(offSender).readS32()) + " in listener " + i + " took " + dt + " ms"); } catch (e) {}
+            }
+        });
+        fbNative(offCode, offSender);
+        FB.cli = cli; FB.fld = fld.name;
+        add.bind(cli).invoke(FB.dlg); // gatekeeper first: if moving the others fails midway, nothing is lost
+        fbAbsorb();
+        log("flood block: on (field " + fld.name + ", limit " + p.floodMax + "/s)");
+    } catch (e) { FB.err = String(e); log("flood block unavailable: " + e); fbOff(); }
+}
+function fbLogEv(h, code, snd, pass) {
+    FB.lastCode = code;
+    var now = Date.now(); if (now - FB.logWin >= 1000) { if (FB.logSkip) log("ev: " + FB.logSkip + " more not logged"); FB.logWin = now; FB.logN = 0; FB.logSkip = 0; }
+    if (++FB.logN > 40) { FB.logSkip++; return; }
+    var extra = "";
+    try {
+        var evo = new Il2Cpp.Object(h);
+        if (code === 200) {
+            var ht = evo.method("get_CustomData").invoke(), gi = findM(ht.class, "get_Item", 1).bind(ht), hs = Il2Cpp.Object.headerSize;
+            var nm = gi.invoke(boxPrim("System.Byte", 3)), sc = gi.invoke(boxPrim("System.Byte", 5)), vw = gi.invoke(boxPrim("System.Byte", 0));
+            extra = " RPC " + (alive(nm) ? new Il2Cpp.String(nm.handle).content : alive(sc) ? "#" + sc.handle.add(hs).readU8() : "?") + (alive(vw) ? " view " + vw.handle.add(hs).readS32() : "");
+        } else {
+            var cd = evo.method("get_CustomData").invoke();
+            if (alive(cd)) { extra = " data " + cd.class.name; try { extra += " n=" + cd.method("get_Count").invoke(); } catch (e) { try { extra += " len=" + cd.method("get_Length").invoke(); } catch (e2) {} } }
+        }
+    } catch (e) { extra += " (" + String(e).slice(0, 60) + ")"; }
+    log("ev " + code + " from " + nameOfActor(snd) + extra + (pass ? "" : " [blocked]"));
+}
+function fbOff() {
+    try {
+        if (FB.cli) {
+            var add = findM(FB.cli.class, "add_EventReceived", 1).bind(FB.cli);
+            FB.keep.forEach(function (g) { try { add.invoke(g.target); } catch (e) {} });
+            if (FB.dlg) findM(FB.cli.class, "remove_EventReceived", 1).bind(FB.cli).invoke(FB.dlg);
+        }
+    } catch (e) {}
+    FB.keep.forEach(function (g) { try { g.free(); } catch (e) {} });
+    if (LD.via) lagDetOff();
+    if (SH.via) shieldOff();
+    if (FB.cm) { (FB.oldCm || (FB.oldCm = [])).push(FB.cm); FB.cm = null; } // kept alive: a late call into a freed CModule would crash
+    FB.dlg = null; FB.cli = null; FB.fwd = []; FB.keep = []; FB.cnt = {}; FB.until = {}; FB.fresh = {};
+}
+function fbStep(now) {
+    if (p.floodBlock && !FB.dlg) fbOn(); else if (!p.floodBlock && FB.dlg) fbOff();
+    if (!FB.dlg) return;
+    FB.me = opt(function () { return actor(localP()); }, -1);
+    fbNativeSync(now);
+    if (now - FB.cliAt > 2000) {
+        FB.cliAt = now;
+        var c = opt(mainCli, null); if (c && !c.handle.equals(FB.cli.handle)) { fbOff(); return; }
+        // listeners the game adds later (scene loads) go behind the gatekeeper too
+        fbAbsorb();
+    }
+    for (var k in FB.fresh) {
+        delete FB.fresh[k];
+        notify("ignoring " + nameOfActor(k) + ": flooded past " + p.floodMax + " events/s", 4, "warning", "Flood Block");
+        log("flood block: blocked " + nameOfActor(k) + " (" + FB.dropped + " dropped so far)");
+    }
+    if (p.evLog && now - (FB.memAt || 0) > 10000) { FB.memAt = now; try { var mm = /VmRSS:\s+(\d+)/.exec(File.readAllText("/proc/self/status")); if (mm) log("ev: memory " + Math.round(mm[1] / 1024) + " MB"); } catch (e) {} }
+    if (FB.empty && now - (FB.emptyAt || 0) > 5000) { FB.emptyAt = now; notify("dropped " + FB.empty + " destroy events from " + nameOfActor(FB.emptyBy), 4, "warning", "Flood Block"); log("flood block: dropped " + FB.empty + " destroy events 204/207 (last from " + nameOfActor(FB.emptyBy) + ")"); FB.empty = 0; }
+    if (FB.rig && now - (FB.rigAt || 0) > 5000) { FB.rigAt = now; notify("blocked " + FB.rig + " " + (FB.rigCode === 200 ? "RPCs on your rig" : "ownership grabs") + " from " + nameOfActor(FB.rigBy), 4, "warning", "Protect Your Rig"); log("flood block: blocked " + FB.rig + " event " + FB.rigCode + " on your views (last from " + nameOfActor(FB.rigBy) + ")"); FB.rig = 0; }
+    if (FB.lastErr && FB.lastErr !== FB.told) { FB.told = FB.lastErr; log("flood block: a listener threw (" + FB.errs + "): " + FB.lastErr); }
+}
 function nameOfActor(a) { for (var i = 0; i < info.players.length; i++) if (info.players[i].a === Number(a)) return info.players[i].name; return "#" + a; }
 function guardStep(now) {
     var want = !!(p.rpcGuard || p.rigGuard || p.spawnGuard);
@@ -1637,15 +1958,142 @@ function nameStep(now) {
     pn("set_NickName", [Il2Cpp.string(n)]);
     safe("name comp", function () { var c = staticInstance(C.Computer); if (c) c.field("currentName").value = Il2Cpp.string(n); });
 }
-var am = { at: 0, tries: 0, wins: 0, lost: 0, was: false };
+var am = { at: 0, tries: 0, wins: 0, lost: 0, was: false, fight: {}, pauseUntil: 0 };
 function alwaysMasterStep(now) {
     if (!p.alwaysMaster || !inRoom()) { am.was = false; return; }
     var me = isMaster();
     if (me) { if (!am.was) am.wins++; am.was = true; return; }
-    if (am.was) { am.lost++; am.was = false; }
-    if (now - am.at < Math.max(300, p.masterMs)) return;
+    if (am.was) {
+        am.lost++; am.was = false;
+        var mc = opt(function () { return Number(room().method("get_MasterClientId").invoke()); }, -1);
+        if (mc > 0) {
+            shieldOffense(mc, "took master");
+            // someone else running always master: trading it every 300 ms floods the room for everyone (you too),
+            // so after 4 losses to them in 20 s stop reclaiming for 30 s
+            var t = am.fight[mc] = (am.fight[mc] || []).filter(function (x) { return now - x < 20000; }); t.push(now);
+            if (p.masterYield && t.length >= 4) { am.fight[mc] = []; am.pauseUntil = now + 30000; notify(nameOfActor(mc) + " keeps taking master: Always Master paused 30 s", 4, "warning", "Room"); log("always master: fighting " + nameOfActor(mc) + ", paused 30 s"); }
+        }
+        // first reclaim right away (they hold it one frame + ping instead of up to masterMs); only retries wait
+        if (now >= am.pauseUntil && now - am.at >= 100) { am.at = now; am.tries++; pn("SetMasterClient", [localP()]); return; }
+    }
+    if (now < am.pauseUntil) return;
+    if (now - am.at < Math.max(100, p.masterMs)) return;
     am.at = now; am.tries++;
     pn("SetMasterClient", [localP()]);
+}
+// ---- shield: your rig can't be destroyed, whoever tries (or takes master) gets punished
+// PUN removes a networked object through RemoveInstantiatedGO(go, localOnly): a remote Destroy (204), DestroyPlayer
+// (207) and DestroyAll (207, -1) all end there with localOnly = true. an enter-only hook nulls go for your own views
+// while you're in the room, and PUN's own null check skips it (no replacement, no frame left under PUN). leaving the
+// room runs the same cleanup with InRoom already false, so that still goes through
+var SH = { hook: null, dlg: null, cli: null, me: -1, meAt: 0, saved: [], keep: {}, keepAt: 0, by: -1, lastBy: {}, pend: {}, rigHits: 0, punished: 0, err: "" };
+function shieldMine(go) {
+    var pv = goComp(go, C.PView); if (!pv) return false;
+    return Math.floor(Number(pv.method("get_ViewID").invoke()) / 1000) === SH.me;
+}
+function shieldOn() {
+    if (SH.hook || SH.err) return;
+    try {
+        var m = findM(C.PN, "RemoveInstantiatedGO", 2); if (!m) throw new Error("no PhotonNetwork.RemoveInstantiatedGO");
+        SH.hook = Interceptor.attach(m.virtualAddress, { onEnter: function (args) {
+            try {
+                if (!(args[1].toUInt32() & 1) || args[0].isNull() || SH.me <= 0 || !p.rigShield) return;
+                var go = new Il2Cpp.Object(args[0]);
+                if (!inRoom() || !shieldMine(go)) return;
+                args[0] = ptr(0);
+                SH.saved.push(go.ref(false)); SH.rigHits++;
+            } catch (e) {}
+        } });
+        // who did it: our own listener on the client's events runs after PUN's (so after the destroy was skipped)
+        var cli = mainCli(), add = findM(cli.class, "add_EventReceived", 1);
+        var ED = findM(C.PN, "OnEvent", 1).parameters[0].type.class;
+        var offCode = ED.field("Code").offset, offSender = ED.field("sender").offset, hs = Il2Cpp.Object.headerSize;
+        SH.off = [offCode, offSender, hs];
+        if (FB.dlg) { SH.via = true; SH.dlg = FB.dlg; SH.cli = FB.cli; log("shield: on (RemoveInstantiatedGO + inside flood block)"); return; }
+        SH.dlg = Il2Cpp.delegate(add.parameters[0].type.class, function (ev) { shEv(ev.handle || ev); });
+        add.bind(cli).invoke(SH.dlg); SH.cli = cli;
+        log("shield: on (RemoveInstantiatedGO + event listener)");
+    } catch (e) { SH.err = String(e); log("shield unavailable: " + e); shieldOff(); }
+}
+function shEv(h) {
+            var offCode = SH.off[0], offSender = SH.off[1], hs = SH.off[2];
+            try {
+                var code = h.add(offCode).readU8();
+                // 253 = room properties changed (master id is one): the client already applied it, so reclaim now instead of next frame
+                if (code === 253 && p.alwaysMaster) { try { alwaysMasterStep(Date.now()); } catch (e) {} return; }
+                if (code !== 204 && code !== 207) return;
+                var sender = h.add(offSender).readS32(); if (!(sender > 0) || sender === SH.me) return;
+                if (evEmptyDestroy(h)) return;
+                var ht = new Il2Cpp.Object(h).method("get_CustomData").invoke();
+                var v = findM(ht.class, "get_Item", 1).bind(ht).invoke(boxPrim("System.Byte", 0)), t = alive(v) ? v.handle.add(hs).readS32() : 0;
+                if (code === 207 ? t === SH.me || t === -1 : Math.floor(t / 1000) === SH.me) SH.by = sender;
+            } catch (e) {}
+}
+function shieldOff() {
+    try { if (SH.hook) { SH.hook.detach(); Interceptor.flush(); } } catch (e) {}
+    try { if (SH.dlg && SH.cli && !SH.via) findM(SH.cli.class, "remove_EventReceived", 1).bind(SH.cli).invoke(SH.dlg); } catch (e) {}
+    SH.via = false; SH.hook = null; SH.dlg = null; SH.cli = null;
+}
+function shieldPlayer(a) { return others().filter(function (q) { return actor(q) === a; })[0] || null; }
+function shieldOffense(a, what) {
+    if (a === SH.me || BOT.list.some(function (b) { return b.actor === a; })) return;
+    var now = Date.now(); if (now - (SH.lastBy[a] || 0) < 3000) return;
+    SH.lastBy[a] = now;
+    notify(nameOfActor(a) + " " + what, 4, "warning", "Shield"); log("shield: " + nameOfActor(a) + " " + what);
+    if (p.punish !== "Off") SH.pend[a] = what;
+}
+// your saved objects again for everyone else: their instantiate event (same view ids, so your views keep syncing),
+// the old cached one removed first (by instantiation id, PUN's own filter) so late joiners don't get two
+function shieldRespawn() {
+    var gos = SH.saved.splice(0), done = {}, rigPf = opt(rigPrefabName, null), net = myNetRig(), rigGo = net ? net.method("get_gameObject").invoke().handle : null;
+    var b = { cli: mainCli() }, hs = Il2Cpp.Object.headerSize;
+    gos.forEach(function (r) {
+        try {
+            var go = r.target || r; if (!alive(go)) return;
+            var pv = goComp(go, C.PView); if (!pv) return;
+            var gcic = null; C.GameObject.methods.forEach(function (m) { if (!gcic && m.name === "GetComponentsInChildren" && m.parameterCount === 2 && m.parameters[0].type.name === "System.Type") gcic = m; });
+            var vs = gcic.bind(go).invoke(C.PView.type.object, true), ids = [];
+            for (var i = 0; i < vs.length; i++) ids.push(Number(new Il2Cpp.Object(vs.get(i).handle).method("get_ViewID").invoke()));
+            if (!ids.length || done[ids[0]]) return; done[ids[0]] = 1;
+            var nm = str(go.method("get_name").invoke()).replace(/\(Clone\)$/, "").trim(), pf = null;
+            if (rigGo && go.handle.equals(rigGo)) pf = rigPf;
+            else opt(poolEntries, []).forEach(function (e) { if (!pf && alive(e.go) && str(e.go.method("get_name").invoke()) === nm) pf = e.key; });
+            if (!pf) { log("shield: no prefab name for " + nm + ", not respawned for others"); return; }
+            var tr = go.method("get_transform").invoke();
+            botRaise(b, 202, botHT([[7, boxPrim("System.Int32", ids[0])]]), true, 6);   // 6 = RemoveFromRoomCache
+            botRaise(b, 202, botHT([[0, Il2Cpp.string(pf)], [1, boxIt({ v3: X(tr.method("get_position").invoke()) })],
+                [4, Il2Cpp.array(Il2Cpp.corlib.class("System.Int32"), ids)], [6, boxPrim("System.Int32", botTime(b))], [7, boxPrim("System.Int32", ids[0])]]), true, 4);
+            log("shield: respawned " + pf + " (views " + ids.join(",") + ") for everyone");
+        } catch (e) { log("shield: respawn failed: " + e); }
+        try { r.free(); } catch (e) {}
+    });
+}
+function shieldPunish(a) {
+    var pl = shieldPlayer(a); if (!pl) { delete SH.pend[a]; return; }
+    var how = p.punish, all = how === "Everything", keep = all || how === "Keep Removing Rig", needM = keep || how === "Remove Their Rig";
+    if ((all || how === "Rename Them") && !SH.pend[a + "n"]) { SH.pend[a + "n"] = 1; safe("punish rename", function () { renamePlayer(pl, p.punishName || "SKILL ISSUE"); }); }
+    if (needM && !isMaster()) return;   // wait for master to come back
+    if (all || how === "Remove Their Rig") safe("punish rig", function () { removeRig(pl); });
+    if (keep) SH.keep[a] = Date.now() + 60000;
+    delete SH.pend[a]; delete SH.pend[a + "n"]; SH.punished++;
+}
+function shieldStep(now) {
+    if (p.rigShield && !SH.hook) shieldOn(); else if (!p.rigShield && SH.hook) shieldOff();
+    if (now - SH.meAt > 2000) { SH.meAt = now; SH.me = opt(function () { return actor(localP()); }, -1); }
+    if (SH.saved.length) {
+        if (now - (SH.hitAt || (SH.hitAt = now)) < 300) return;   // after the whole destroy burst
+        SH.hitAt = 0;
+        notify((SH.by > 0 ? nameOfActor(SH.by) : "someone") + " tried to destroy your rig: kept it, spawning it again for everyone", 4, "warning", "Shield");
+        shieldRespawn();
+        if (SH.by > 0) shieldOffense(SH.by, "destroyed your rig");
+        SH.by = -1;
+    }
+    if (!inRoom()) { SH.pend = {}; SH.keep = {}; return; }
+    if (now - SH.keepAt > 500) {
+        SH.keepAt = now;
+        for (var ka in SH.keep) { var kp = SH.keep[ka] > now && isMaster() && shieldPlayer(Number(ka)); if (!kp) { if (SH.keep[ka] <= now || !shieldPlayer(Number(ka))) delete SH.keep[ka]; continue; } safe("punish keep", function () { var dm = findM(C.PN, "DestroyPlayerObjects", 1); dm.invoke(dm.parameters[0].type.name === "System.Int32" ? Number(ka) : kp); }); }
+    }
+    for (var k in SH.pend) if (/^\d+$/.test(k)) shieldPunish(Number(k));
 }
 function setMaster(pl) {
     if (!inRoom()) throw new Error("not in a room");
@@ -1719,7 +2167,7 @@ function infoStep(now) {
     info.lines = L;
     safe("huntinfo", function () { var t = huntTarget(), h = huntHunter(); info.huntT = t ? pname(t) : "none"; info.huntH = h ? pname(h) : "none"; });
     if (!proj.list) safe("projload", projLoad);
-    info.players = others().map(function (pl) { return { pl: pl, a: actor(pl), name: pname(pl), master: opt(function () { return !!pl.method("get_IsMasterClient").invoke(); }, false), tagged: isTagged(pl) }; });
+    info.players = others().map(function (pl) { return { pl: pl, a: actor(pl), name: pname(pl), master: opt(function () { return !!pl.method("get_IsMasterClient").invoke(); }, false), tagged: isTagged(pl), col: opt(function () { return rigColor(rigOf(pl)); }, null) }; });
 }
 
 // ------------------------------------------------------------------------------------------
@@ -1753,9 +2201,24 @@ function gunDraw(from, to, state) { GUN.draw(from, to, state, fwd(G.rightHand));
 
 function aimRay() {
     var start = pos3(G.rightHand), dir = fwd(G.rightHand);
-    var hits = physics().class("UnityEngine.Physics").method("RaycastAll", 4).invoke(add3(start, mul3(dir, 0.25)), dir, GUN.range, -129);
+    // QueryTriggerInteraction.Collide, then skip triggers that aren't part of a rig: buttons / zones / tag volumes
+    // are triggers the line goes through, but rig hitboxes are triggers too and ignoring all of them made guns miss players
+    if (gun.ray === undefined) gun.ray = opt(function () { return physics().class("UnityEngine.Physics").method("RaycastAll").overload("UnityEngine.Vector3", "UnityEngine.Vector3", "System.Single", "System.Int32", "UnityEngine.QueryTriggerInteraction"); }, null);
+    var o0 = add3(start, mul3(dir, 0.25));
+    var hits = gun.ray ? gun.ray.invoke(o0, dir, GUN.range, -129, 2) : physics().class("UnityEngine.Physics").method("RaycastAll", 4).invoke(o0, dir, GUN.range, -129);
     var best = null, bd = Infinity;
-    for (var i = 0; hits && i < hits.length; i++) { var pt = X(hits.get(i).method("get_point").invoke()), d = len3(sub3(pt, start)); if (d > 0.01 && d < bd) { bd = d; best = pt; } }
+    var tk = gun.trigKeep || (gun.trigKeep = {});
+    for (var i = 0; hits && i < hits.length; i++) {
+        var h = hits.get(i), pt = X(h.method("get_point").invoke()), d = len3(sub3(pt, start));
+        if (!(d > 0.01 && d < bd)) continue;
+        var col = opt(function () { return h.method("get_collider").invoke(); }, null);
+        if (col && opt(function () { return !!col.method("get_isTrigger").invoke(); }, false)) {
+            var ck = col.handle.toString();
+            if (tk[ck] === undefined) tk[ck] = opt(function () { var r = col.method("GetComponentInParent", 1).invoke(C.VRRig.type.object); return alive(r) && !(alive(G.offRig) && r.handle.equals(G.offRig.handle)) && !ourObj(col); }, false);
+            if (!tk[ck]) continue;
+        }
+        bd = d; best = pt;
+    }
     return { from: start, to: best || add3(start, mul3(dir, Math.min(30, GUN.range))), dir: dir };
 }
 function gunTargets() { return rigsNow().list.map(function (e) { return { id: e.rig.handle.toString(), pos: rigBody(e.rig), rig: e.rig }; }); }
@@ -1763,7 +2226,7 @@ function gunTargets() { return rigsNow().list.map(function (e) { return { id: e.
 function playerGunOn() {
     return p.tagGun || p.vibGun || p.slowGun || p.matGun || p.teleGun || p.prefabGun || p.rigGun || p.idGun ||
         p.followGun || p.copyGun || p.masterGun || p.untagGun || p.huntGun || p.muteGun || p.hideGun || p.inspectGun ||
-        p.trackGun || p.botWearGun || p.projGun || p.launchGun || p.platGun || p.lucyGun;
+        p.trackGun || p.botWearGun || p.projGun || p.launchGun || p.platGun || p.lucyGun || p.balloonGun || p.renameGun || p.rigGoneGun;
 }
 // one gun action: errors (needs master, not in this copy...) show as a notification instead of vanishing into the log
 function gunDo(name, fn) { try { fn(); return true; } catch (e) { notify(String(e && e.message || e).slice(0, 120), 3, "warning", name); return false; } }
@@ -1788,6 +2251,7 @@ function gunOnLock(pl) {
         if (m === "Fit" || m === "Everything") did = gunDo("Copy Gun", function () { copyFit(pl); }) || did;
     }
     if (p.masterGun) did = gunDo("Give Master Gun", function () { setMaster(pl); }) || did;
+    if (p.renameGun) did = gunDo("Rename Gun", function () { renamePlayer(pl, p.forceName); notify(name + " is now " + cleanName(p.forceName), 2, "success", "Rename Gun"); }) || did;
     if (p.untagGun) did = gunDo("Untag Gun", function () { untag(pl); }) || did;
     if (p.huntGun) did = gunDo("Hunt Target Gun", function () { huntSetTarget(pl); notify(name + " is your target", 2, "success", "Hunt Target Gun"); }) || did;
     if (p.muteGun) { if (mh.muted[a0]) delete mh.muted[a0]; else mh.muted[a0] = 1; mh.at = 0; notify((mh.muted[a0] ? "muted " : "unmuted ") + name, 2, "info", "Mute Gun"); did = true; }
@@ -1838,6 +2302,8 @@ function gunStep(now) {
         if (p.tagGun && !isTagged(pl) && !tq.list.length) { if (isMaster()) safe("tag gun", function () { masterTag(pl); }); else tagStart([pl]); fired = true; }
         if (p.vibGun) { safe("vib gun", function () { vibrate(pl); }); fired = true; }
         if (p.slowGun) { safe("slow gun", function () { slow(pl); }); fired = true; }
+        if (p.balloonGun) { safe("balloon gun", function () { battleHit(pl); }); fired = true; }
+        if (p.rigGoneGun) { if (gunDo("Remove Rig Gun", function () { removeRig(pl); })) fired = true; }
         if (p.matGun) { safe("mat gun", function () { setMat(pl, 1 + Math.floor(Math.random() * Math.max(1, matCount() - 1))); }); fired = true; }
     }
     if (fired) GUN.fired();
@@ -1990,9 +2456,9 @@ function onRoomChange(now) {
         Object.keys(matOv).forEach(function (k) { if (k !== "me") delete matOv[k]; });
         info.players = []; info.at = 0;
         proj.list = null; proj.at = 0; proj.rq = [];
-        cl.list = []; cl.npcs = []; cl.prefab = null; cl.mine = null; pf.alive = [];
+        cl.prefab = null; pf.alive = [];
         at.on = false; at.rig = null; rd.mode = ""; rd.rig = null; rgun.at = null; rgun.rig = null; bt2.rig = null; ch.saved = {}; nt.set = {}; own.by = ""; own.rig = null;
-        grab.obj = null; grab.view = null; dr.list = null; ins.by = {}; ins.master = -1;
+        grab.obj = null; grab.view = null; ins.by = {}; ins.master = -1;
         colJob = null; for (var skk in sk.map) { try { C.UObject.method("Destroy", 1).invoke(sk.map[skk].go); } catch (e) {} } sk.map = {}; rbz.scanning = false;
         stk.actor = -1; b2.lag.frozen = false; b2.seen = null; mh.offRend = {}; mh.mutedSrc = {};
         try { var sv = b2.spazSaved; for (var spk in sv) if (sv[spk].r.handle.equals(G.offRig.handle)) setV(sv[spk].r.field(sv[spk].n).value.field("trackingPositionOffset").value, sv[spk].v[0], sv[spk].v[1], sv[spk].v[2]); } catch (e) {}
@@ -2238,27 +2704,6 @@ function bodyStep(dt) {
     copyPose(n);
 }
 
-// ---- movement recorder (replayed by clones)
-var recd = { frames: [], on: false, t0: 0, idx: 0 };
-function recStart() { recd.frames = []; recd.on = true; recd.t0 = Date.now(); notify("recording " + p.recSecs + " s, move around", 3, "info", "Recorder"); }
-function recStep(now) {
-    if (!recd.on) return;
-    var f = { t: now - recd.t0, body: pos3(G.offRig), rot: X4(tr(G.offRig).method("get_rotation").invoke()), m: [] };
-    MAPS.forEach(function (n) { var t = G.offRig.field(n).value.field("rigTarget").value; f.m.push([X(t.method("get_localPosition").invoke()), X4(t.method("get_localRotation").invoke())]); });
-    recd.frames.push(f);
-    if (f.t >= p.recSecs * 1000 || recd.frames.length > 1400) { recd.on = false; notify("recorded " + recd.frames.length + " frames. set Clone Does to Replay Recording", 4, "success", "Recorder"); }
-}
-function replayOn(c, now) {
-    var fr = recd.frames, dur = fr[fr.length - 1].t || 1, t = (now - c.born) % dur;
-    var i = c.ri || 0; if (fr[i].t > t) i = 0;
-    while (i < fr.length - 1 && fr[i + 1].t <= t) i++;
-    c.ri = i;
-    var f = fr[i], base = fr[0].body, x = tr(c.rig);
-    x.method("set_position").invoke(add3(c.at, sub3(f.body, base)));
-    x.method("set_rotation").invoke(f.rot);
-    MAPS.forEach(function (n, k) { var d = c.rig.field(n).value.field("rigTarget").value; d.method("set_localPosition").invoke(f.m[k][0]); d.method("set_localRotation").invoke(f.m[k][1]); });
-}
-
 // ---- portals: map teleports, lobby hop
 var MAPRX = { Forest: /tree exit/i, City: /city front/i, Cave: /- cave/i, Canyon: /canyon/i, Mountain: /mountain/i, Clouds: /- clouds$/i };
 function portal(mapName) {
@@ -2332,6 +2777,34 @@ function kick(pl) {
         var still = others().some(function (q) { return actor(q) === a0; });
         notify(still ? name + " ignored the kick (their game doesn't allow PUN kicks)" : name + " left", 4, still ? "warning" : "success", "Room");
     }); }); }, 3000);
+}
+// the game only auto-bans a name its OWNER types on the computer (CheckForBadPlayerName); a NickName we push onto a
+// remote actor is shown through NormalizeName (censor only), never through the ban path, so this can't ban anyone.
+// still, run the copy's own GorillaComputer.CheckAutoBanListForName (the pure bool predicate, list from PlayFab
+// TitleData): a flagged name only renders as BADGORILLA through NormalizeName, so we warn and send it anyway.
+// copies without the method also have no censor list, so a missing check means nothing to warn about
+function nameBannable(n) {
+    if (!C.Computer) return false;
+    return opt(function () {
+        var c = staticInstance(C.Computer), m = findM(C.Computer, "CheckAutoBanListForName", 1);
+        return c && m ? !!m.bind(c).invoke(Il2Cpp.string(n)) : false;
+    }, false);
+}
+// any client can set another actor's properties (the server allows it unless a plugin blocks it). key 255 is the
+// nickname; SetCustomProperties strips byte keys, so this goes straight to LoadBalancingClient.OpSetPropertiesOfActor
+function renamePlayer(pl, n) {
+    n = cleanName(n); if (!n) throw new Error("type a name in Room > Force Name first");
+    if (nameBannable(n)) notify("\"" + n + "\" is on the copy's censor list: it'll show as BADGORILLA (no ban, the ban only hits a name its owner types)", 5, "warning", "Rename");
+    var cli = mainCli(), m = findM(cli.class, "OpSetPropertiesOfActor"); if (!m) throw new Error("no OpSetPropertiesOfActor in this copy");
+    var args = [actor(pl), botHT([[255, Il2Cpp.string(n)]])]; for (var i = 2; i < m.parameterCount; i++) args.push(NULL);
+    if (m.bind(cli).invoke.apply(m.bind(cli), args) === false) throw new Error("Photon refused the rename (not connected?)");
+}
+// master: destroy event 207 for that actor + their instantiations removed from the room cache
+function removeRig(pl) {
+    if (!isMaster()) throw new Error("needs master (Room > Become Master first)");
+    var m = findM(C.PN, "DestroyPlayerObjects", 1); if (!m) throw new Error("no PhotonNetwork.DestroyPlayerObjects in this copy");
+    m.invoke(m.parameters[0].type.name === "System.Int32" ? actor(pl) : pl);
+    notify("removed " + pname(pl) + "'s rig", 2, "success", "Room");
 }
 function getRoomProp(key) {
     var r = room(); if (!r) return "";
@@ -2493,15 +2966,16 @@ function visualStep() {
 var ch = { on: false, at: 0, saved: {} };
 var CH_IT = [1, 0.15, 0.15, 0.55], CH_SAFE = [0.2, 1, 0.35, 0.55];
 function chamsStep(now) {
-    if (!p.chams) { if (ch.on) chamsOff(); return; }
+    if (!p.chams && !p.heatRigs) { if (ch.on) chamsOff(); return; }
     if (now - ch.at < 400) return; ch.at = now; ch.on = true;
     var mIt = gunMat(CH_IT), mSafe = gunMat(CH_SAFE), seen = {};
+    if (p.heatRigs) heatScan(now);
     var tagged = {}; info.players.forEach(function (e) { tagged[e.a] = e.tagged; });
     rigsNow().list.forEach(function (e) {
         var skin = fieldOf(e.rig, ["mainSkin"]); if (!alive(skin)) return;
         var k = e.rig.handle.toString(); seen[k] = 1;
-        var want = tagged[e.actor] ? mIt : mSafe, cur = skin.method("get_sharedMaterial").invoke();
-        var ours = alive(cur) && (cur.handle.equals(mIt.handle) || cur.handle.equals(mSafe.handle));
+        var want = p.heatRigs ? gunMat(heatCol(heatAt(rigBody(e.rig)))) : tagged[e.actor] ? mIt : mSafe, cur = skin.method("get_sharedMaterial").invoke();
+        var ours = alive(cur) && Object.keys(matCache).some(function (q) { return alive(matCache[q]) && matCache[q].handle.equals(cur.handle); });
         if (!ch.saved[k] || (alive(cur) && !ours)) ch.saved[k] = { skin: skin, orig: cur };
         if (!alive(cur) || !cur.handle.equals(want.handle)) skin.method("set_sharedMaterial").invoke(want);
     });
@@ -2693,7 +3167,7 @@ function tagNearest() {
     notify("tagging " + pname(best), 2, "info", "Tag");
 }
 
-// ---- v3.15 fit cycler: random hat / badge / face (slots 0-2) over your current fit, sent with UpdateCosmetics
+// ---- v3.15 fit cycler: random hat / badge / face (slots 0-2) over your current fit, worn through the CosmeticsController
 var fc = { at: 0, pool: null };
 function fitPool() {
     if (fc.pool) return fc.pool;
@@ -2707,13 +3181,15 @@ function fitPool() {
     return (fc.pool = pool);
 }
 function fitCycleStep(now) {
-    if (!p.fitCycle || now - fc.at < Math.max(300, p.fitMs)) return;
+    if (!p.fitCycle || now - fc.at < Math.max(100, p.fitMs)) return;
     fc.at = now;
-    if (!C.VRRig || !hasM(C.VRRig, "UpdateCosmetics")) { p.fitCycle = false; throw new Error("no UpdateCosmetics RPC in this copy"); }
-    var names = fitOfRig(myNetRig()), pool = fitPool();
-    [1, 2, 3].forEach(function (cat, slot) { var l = pool[cat]; if (l.length && slot < names.length) names[slot] = l[Math.floor(Math.random() * l.length)]; });
-    var arr = Il2Cpp.array(Il2Cpp.corlib.class("System.String"), names.map(function (n) { return Il2Cpp.string(n); }));
-    rpc(myView(), "UpdateCosmetics", RT.All, [arr]);
+    var names = wornNames(), pool = fitPool();
+    // one slot per tick, the rest stays: the fit keeps stacking instead of all three changing at once
+    var slots = [1, 2, 3].filter(function (cat, slot) { return pool[cat].length && slot < names.length; });
+    if (!slots.length) return;
+    var cat = slots[Math.floor(Math.random() * slots.length)], l = pool[cat];
+    names[cat - 1] = l[Math.floor(Math.random() * l.length)];
+    try { wearFit(names); } catch (e) { p.fitCycle = false; throw e; }
 }
 
 // ---- tagger alarm
@@ -2788,13 +3264,43 @@ function stealColor(pl) {
     notify("colour " + c.slice(0, 3).map(function (x) { return Math.round(x * 9); }).join(" ") + " (0-9)", 3, "success", "Players");
 }
 function copyFit(pl) {
+    // same read as the inspector's "wearing:" line, slot by slot so holdables stay in the right hand
     var r = rigOf(pl); if (!r) throw new Error("no rig for " + pname(pl));
-    var items = r.field("cosmeticSet").value.field("items").value, names = [];
+    // stacks onto what you wear: their filled slots replace yours, your other slots stay
+    var names = fitOfRig(r), mine = opt(wornNames, []);
+    names = names.map(function (n, i) { return n && n !== "null" && n !== "NOTHING" ? n : (mine[i] || "null"); });
+    wearFit(names);
+    notify("wearing " + pname(pl) + "'s fit (" + names.filter(function (n) { return n && n !== "null" && n !== "NOTHING"; }).length + " items). others only see what your account owns", 5, "info", "Players");
+}
+// wear a fit through the CosmeticsController like the wardrobe does: its currentWornSet is what the game re-sends
+// (new players' RequestCosmetics, room joins), so a bare UpdateCosmetics RPC got reverted and never showed on you
+function wornNames() {
+    var items = cosCtrl().field("currentWornSet").value.field("items").value, names = [];
     for (var i = 0; i < items.length; i++) names.push(str(items.get(i).field("itemName").value) || "null");
-    if (!C.VRRig || !hasM(C.VRRig, "UpdateCosmetics")) throw new Error("no UpdateCosmetics RPC in this copy");
-    var arr = Il2Cpp.array(Il2Cpp.corlib.class("System.String"), names.map(function (n) { return Il2Cpp.string(n); }));
-    rpc(myView(), "UpdateCosmetics", RT.All, [arr]);
-    notify("wearing " + pname(pl) + "'s fit (" + names.filter(function (n) { return n !== "null"; }).length + " items). others only see what your account owns", 5, "info", "Players");
+    return names;
+}
+function wearFit(names) {
+    var c = cosCtrl(), worn = c.field("currentWornSet").value, K = worn.class;
+    var S = Il2Cpp.corlib.class("System.String"), arr = Il2Cpp.array(S, names.map(function (n) { return Il2Cpp.string(n || "null"); }));
+    // the game's own CosmeticSet(string[] names, CosmeticsController) looks every name up in the controller's dict
+    var set = K.alloc(); findM(K, ".ctor", 2).bind(set).invoke(arr, c);
+    // write barrier: a raw pointer write lets the incremental GC (Unity 2021+) free the new array while worn still
+    // points at it, then CosmeticSet name checks read garbage and SIGSEGV (PEPSI tombstones, String.Equals on 0x1)
+    var itemsF = K.field("items"), wb = Il2Cpp.module.findExportByName("il2cpp_gc_wbarrier_set_field");
+    if (wb) new NativeFunction(wb, "void", ["pointer", "pointer", "pointer"])(worn.handle, worn.handle.add(itemsF.offset), set.field("items").value.handle);
+    else worn.field("items").value = set.field("items").value;
+    // un-obfuscated copies: the controller's own UpdateWornCosmetics applies it to your rig and sends the RPC
+    var upd = findM(c.class, "UpdateWornCosmetics", 1) || findM(c.class, "UpdateWornCosmetics", 2);
+    if (upd) { upd.bind(c).invoke.apply(upd.bind(c), upd.parameterCount === 2 ? [true, false] : [true]); return; }
+    // obfuscated copies (PEPSI): LocalUpdateCosmeticsWithTryon is renamed, but every same-signature
+    // VRRig.(CosmeticSet, CosmeticSet) clone does the same thing (sets cosmeticSet + tryOnSet, turns them on)
+    var local = findM(C.VRRig, "LocalUpdateCosmeticsWithTryon", 2);
+    if (!local) C.VRRig.methods.forEach(function (m) { if (!local && !m.isStatic && m.parameterCount === 2 && m.returnType.name === "System.Void" && m.parameters.every(function (q) { return q.type.class.name === K.name; })) local = m; });
+    var tryOn = opt(function () { return c.field("tryOnSet").value; }, null);
+    if (local && alive(G.offRig)) safe("local fit", function () { local.bind(G.offRig).invoke(worn, tryOn || worn); });
+    if (hasM(C.VRRig, "UpdateCosmetics")) rpc(myView(), "UpdateCosmetics", RT.All, [arr]);
+    else if (hasM(C.VRRig, "UpdateCosmeticsWithTryon")) rpc(myView(), "UpdateCosmeticsWithTryon", RT.All, [arr, Il2Cpp.array(S, names.map(function () { return Il2Cpp.string("null"); }))]);
+    else throw new Error("no UpdateCosmetics RPC in this copy");
 }
 
 // ---- mute / hide (only on your end)
@@ -2962,6 +3468,414 @@ function skeletonStep() {
 }
 
 // ==========================================================================================
+// v3.23 (all local, only you see it): 2D box / corners, 3D box / capsule, movement prediction, wireframe,
+// collider view, heat map. LineRenderers for per-player shapes, line meshes (MeshTopology.Lines) for the map
+// ==========================================================================================
+function dot3(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+var esp = { map: {}, LR: null, vel: {}, lc: undefined };
+function espLR() {
+    if (!esp.LR) esp.LR = tryClass(["UnityEngine.LineRenderer"], [core()]);
+    var go = C.GameObject.alloc(); go.method(".ctor", 1).invoke(Il2Cpp.string("gtc_esp"));
+    var lr = go.method("AddComponent", 1).invoke(esp.LR.type.object);
+    safe("esp lr", function () { lr.method("set_numCapVertices").invoke(0); lr.method("set_shadowCastingMode").invoke(0); });
+    return { go: go, lr: lr, n: -1, ck: "", w: -1 };
+}
+// one LineRenderer per polyline in a slot; spare ones get 0 points (kept for the next frame)
+function espDraw(o, slot, polys, col, w) {
+    var set = o[slot] || (o[slot] = []);
+    while (set.length < polys.length) set.push(espLR());
+    var ck = col.join(","), mat = null;
+    for (var i = 0; i < set.length; i++) {
+        var l = set[i], pts = polys[i];
+        if (!pts || !pts.length) { if (l.n !== 0) { l.lr.method("set_positionCount").invoke(0); l.n = 0; } continue; }
+        if (l.ck !== ck) { l.lr.method("set_material").invoke(mat || (mat = gunMat(col))); l.ck = ck; }
+        if (Math.abs(l.w - w) > 0.0005) { l.lr.method("set_startWidth").invoke(w); l.lr.method("set_endWidth").invoke(w); l.w = w; }
+        if (l.n !== pts.length) { l.lr.method("set_positionCount").invoke(pts.length); l.n = pts.length; }
+        for (var j = 0; j < pts.length; j++) l.lr.method("SetPosition").invoke(j, pts[j]);
+    }
+}
+function espKill(o) {
+    for (var s in o) if (Array.isArray(o[s])) o[s].forEach(function (l) { try { C.UObject.method("Destroy", 1).invoke(l.go); } catch (e) {} });
+}
+function espClear() { for (var k in esp.map) espKill(esp.map[k]); esp.map = {}; esp.vel = {}; }
+// colours stay on a few fixed steps so gunMat's cache doesn't grow every frame
+function espCol(a, tagged, now) {
+    if (p.espColMode === "Rainbow") { var c = hsv((Math.floor(((now / 25 + a * 47) % 360) / 15) * 15) / 360); return [c[0], c[1], c[2], 1]; }
+    if (p.espColMode === "Custom") return [p.espCustom[0], p.espCustom[1], p.espCustom[2], 1].map(function (x) { return Math.round(x * 20) / 20; });
+    return tagged ? [1, 0.2, 0.2, 1] : [0.3, 1, 0.4, 1];
+}
+// closed loops around an axis: two rings + two profile loops (semicircle top, semicircle bottom). origin / axes in
+// world space for ESP, unit axes at 0 for the collider meshes
+function capLoops(o, ax, az, up, r, c1, c2, seg) {
+    var P = function (x, y, z) { return add3(o, add3(mul3(ax, x), add3(mul3(up, y), mul3(az, z)))); };
+    var ring = function (y) { var l = []; for (var i = 0; i <= seg; i++) { var t = i / seg * Math.PI * 2; l.push(P(Math.cos(t) * r, y, Math.sin(t) * r)); } return l; };
+    var prof = function (useX) {
+        var l = [], h = seg / 2;
+        for (var i = 0; i <= h; i++) { var t = i / h * Math.PI, a = Math.cos(t) * r, y = c2 + Math.sin(t) * r; l.push(useX ? P(a, y, 0) : P(0, y, a)); }
+        for (var j = 0; j <= h; j++) { var u = Math.PI + j / h * Math.PI, b = Math.cos(u) * r, y2 = c1 + Math.sin(u) * r; l.push(useX ? P(b, y2, 0) : P(0, y2, b)); }
+        l.push(l[0]);
+        return l;
+    };
+    return [ring(c1), ring(c2), prof(true), prof(false)];
+}
+function box2d(c, pts, cr, cu, style) {
+    var x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+    pts.forEach(function (q) { var d = sub3(q, c), x = dot3(d, cr), y = dot3(d, cu); x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); });
+    x0 -= 0.12; x1 += 0.12; y1 += 0.15; y0 -= 0.45; // head top + legs (feet aren't tracked)
+    var P = function (x, y) { return add3(c, add3(mul3(cr, x), mul3(cu, y))); };
+    if (style === "Full") return [[P(x0, y0), P(x1, y0), P(x1, y1), P(x0, y1), P(x0, y0)]];
+    var lx = (x1 - x0) * 0.3, ly = (y1 - y0) * 0.25;
+    return [[P(x0, y0 + ly), P(x0, y0), P(x0 + lx, y0)], [P(x1 - lx, y0), P(x1, y0), P(x1, y0 + ly)],
+        [P(x1, y1 - ly), P(x1, y1), P(x1 - lx, y1)], [P(x0 + lx, y1), P(x0, y1), P(x0, y1 - ly)]];
+}
+// 3D shapes in the rig's own yaw frame, so they turn with the body
+function box3d(c, pts, f, style) {
+    var fz = norm3([f[0], 0, f[2]]); if (!len3(fz)) fz = [0, 0, 1];
+    var rx = [fz[2], 0, -fz[0]], up = [0, 1, 0];
+    var x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, z0 = 1e9, z1 = -1e9;
+    pts.forEach(function (q) { var d = sub3(q, c), x = dot3(d, rx), y = d[1], z = dot3(d, fz); x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); z0 = Math.min(z0, z); z1 = Math.max(z1, z); });
+    y1 += 0.15; y0 -= 0.45;
+    if (style === "Capsule") {
+        var r = Math.max(0.3, Math.min(0.6, Math.max(x1 - x0, z1 - z0) / 2 + 0.05));
+        return capLoops(add3(c, add3(mul3(rx, (x0 + x1) / 2), mul3(fz, (z0 + z1) / 2))), rx, fz, up, r, y0 + r, Math.max(y0 + r, y1 - r), 16);
+    }
+    x0 -= 0.1; x1 += 0.1; z0 -= 0.1; z1 += 0.1;
+    var P = function (x, y, z) { return add3(c, add3(mul3(rx, x), add3(mul3(up, y), mul3(fz, z)))); };
+    var b = [P(x0, y0, z0), P(x1, y0, z0), P(x1, y0, z1), P(x0, y0, z1)], t = [P(x0, y1, z0), P(x1, y1, z0), P(x1, y1, z1), P(x0, y1, z1)];
+    // one path over all 12 edges (a few walked twice)
+    return [[b[0], b[1], b[2], b[3], b[0], t[0], t[1], b[1], t[1], t[2], b[2], t[2], t[3], b[3], t[3], t[0]]];
+}
+function linecast(a, b) {
+    if (esp.lc === undefined) esp.lc = opt(function () { return physics().class("UnityEngine.Physics").method("Linecast").overload("UnityEngine.Vector3", "UnityEngine.Vector3", "System.Int32", "UnityEngine.QueryTriggerInteraction"); }, null);
+    return esp.lc ? !!esp.lc.invoke(a, b, -129, 1) : false;
+}
+// where the body will be in predT seconds: smoothed velocity from the rig's own movement (works on every copy),
+// gravity arc while they're clearly in the air, cut at the first wall / floor
+function predictPts(k, body, now) {
+    var v = esp.vel[k];
+    if (!v) { esp.vel[k] = { p: body, t: now, v: [0, 0, 0] }; return null; }
+    var dt = (now - v.t) / 1000;
+    if (dt >= 0.02) {
+        var inst = mul3(sub3(body, v.p), 1 / dt);
+        if (len3(inst) > 60) inst = v.v; // teleport / respawn
+        v.v = add3(mul3(v.v, 0.65), mul3(inst, 0.35)); v.p = body; v.t = now;
+    }
+    if (len3(v.v) < 0.6) return null;
+    var air = Math.abs(v.v[1]) > 0.8, out = [body], steps = 8, prev = body;
+    for (var i = 1; i <= steps; i++) {
+        var t = p.predT * i / steps, q = add3(body, mul3(v.v, t));
+        if (air) q[1] -= 4.905 * t * t;
+        if (linecast(prev, q)) break;
+        out.push(q); prev = q;
+    }
+    return out.length > 1 ? out : null;
+}
+function espStep(now) {
+    var on = p.box2d !== "Off" || p.box3d !== "Off" || p.predict, seen = {};
+    if (on) {
+        var cam = opt(function () { return core().class("UnityEngine.Camera").method("get_main").invoke(); }, null);
+        var ct = alive(cam) ? tr(cam) : null, eye = ct ? X(ct.method("get_position").invoke()) : pos3(G.head);
+        var cr = ct ? X(ct.method("get_right").invoke()) : [1, 0, 0], cu = ct ? X(ct.method("get_up").invoke()) : [0, 1, 0];
+        var tg = {}; info.players.forEach(function (q) { tg[q.a] = q.tagged; });
+        rigsNow().list.forEach(function (e) {
+            var k = e.rig.handle.toString(); seen[k] = 1;
+            var o = esp.map[k] || (esp.map[k] = {});
+            var pt = function (n) { return X(e.rig.field(n).value.field("rigTarget").value.method("get_position").invoke()); };
+            var body = rigBody(e.rig), pts = [pt("head"), pt("leftHand"), pt("rightHand"), body];
+            var col = espCol(e.actor, !!tg[e.actor], now), w = p.espWidth * (1 + len3(sub3(body, eye)) / 8); // far boxes stay readable
+            espDraw(o, "b2", p.box2d === "Off" ? [] : box2d(body, pts, cr, cu, p.box2d), col, w);
+            var bt = fieldOf(e.rig, ["bodyTransform"]), f = alive(bt) ? X(bt.method("get_forward").invoke()) : fwd(e.rig);
+            espDraw(o, "b3", p.box3d === "Off" ? [] : box3d(body, pts, f, p.box3d), col, w);
+            var pr = p.predict ? predictPts(k, body, now) : null;
+            espDraw(o, "pr", pr ? [pr] : [], col, w * 0.8);
+        });
+    }
+    for (var k in esp.map) if (!seen[k]) { espKill(esp.map[k]); delete esp.map[k]; delete esp.vel[k]; }
+}
+
+// ---- line meshes. Quest GLES has no GL.wireframe, so wireframe = a copy of the mesh drawn as MeshTopology.Lines (3)
+var LM = { cache: {}, made: [], bad: 0, M: null, I32: null, V3: null, MF: null, MR: null, SMR: null };
+function lmK() {
+    if (LM.M) return;
+    LM.M = core().class("UnityEngine.Mesh"); LM.I32 = Il2Cpp.corlib.class("System.Int32"); LM.V3 = core().class("UnityEngine.Vector3");
+    LM.MF = core().class("UnityEngine.MeshFilter"); LM.MR = core().class("UnityEngine.MeshRenderer"); LM.SMR = core().class("UnityEngine.SkinnedMeshRenderer");
+}
+// verts: an Il2Cpp Vector3[] (from a mesh) or a Float32Array of xyz; idx: Int32Array of line pairs
+function lmNew(verts, nv, idx) {
+    lmK();
+    var m = LM.M.alloc(); m.method(".ctor", 0).invoke();
+    if (nv > 65000) safe("index format", function () { m.method("set_indexFormat").invoke(1); });
+    var va = verts;
+    if (verts instanceof Float32Array) { va = Il2Cpp.array(LM.V3, nv); va.elements.handle.writeByteArray(verts.buffer); }
+    m.method("set_vertices").invoke(va);
+    var ia = Il2Cpp.array(LM.I32, idx.length); ia.elements.handle.writeByteArray(idx.buffer);
+    m.method("SetIndices").overload("System.Int32[]", "UnityEngine.MeshTopology", "System.Int32").invoke(ia, 3, 0);
+    LM.made.push(m);
+    return m;
+}
+// unique triangle edges of a readable mesh (one line mesh per source mesh, shared by every object using it)
+function lmFromMesh(src, skinned) {
+    var k = src.handle.toString() + (skinned ? "s" : "");
+    if (k in LM.cache) return LM.cache[k];
+    var out = null;
+    try {
+        if (!opt(function () { return src.method("get_isReadable").invoke(); }, true)) throw new Error("not readable");
+        var tris = src.method("get_triangles").invoke(), nt = tris.length;
+        var verts = src.method("get_vertices").invoke(), nv = verts.length;
+        if (nt >= 3 && nv && nt <= 900000) {
+            var t = new Int32Array(tris.elements.handle.readByteArray(nt * 4)), seen = new Set(), L = new Int32Array(nt * 2), n = 0;
+            for (var i = 0; i + 2 < nt; i += 3) for (var e = 0; e < 3; e++) {
+                var a = t[i + e], b = t[i + (e + 1) % 3];
+                if (a > b) { var s0 = a; a = b; b = s0; }
+                var key = a * nv + b;
+                if (seen.has(key)) continue;
+                seen.add(key); L[n++] = a; L[n++] = b;
+            }
+            out = lmNew(verts, nv, L.slice(0, n));
+            if (skinned) { out.method("set_boneWeights").invoke(src.method("get_boneWeights").invoke()); out.method("set_bindposes").invoke(src.method("get_bindposes").invoke()); }
+        }
+    } catch (e) { LM.bad++; out = null; }
+    LM.cache[k] = out;
+    return out;
+}
+function lmLoops(loops) {
+    var nv = 0; loops.forEach(function (l) { nv += l.length; });
+    var V = new Float32Array(nv * 3), I = [], at = 0;
+    loops.forEach(function (l) {
+        l.forEach(function (q, i) { V[(at + i) * 3] = q[0]; V[(at + i) * 3 + 1] = q[1]; V[(at + i) * 3 + 2] = q[2]; if (i) I.push(at + i - 1, at + i); });
+        at += l.length;
+    });
+    return lmNew(V, nv, new Int32Array(I));
+}
+function lmAttach(parent, mesh, mat) {
+    lmK();
+    var go = C.GameObject.alloc(); go.method(".ctor", 1).invoke(Il2Cpp.string("gtc_wire"));
+    if (parent) tr(go).method("SetParent", 2).invoke(parent, false);
+    go.method("AddComponent", 1).invoke(LM.MF.type.object).method("set_sharedMesh").invoke(mesh);
+    var mr = go.method("AddComponent", 1).invoke(LM.MR.type.object);
+    mr.method("set_sharedMaterial").invoke(mat);
+    safe("wire shadows", function () { mr.method("set_shadowCastingMode").invoke(0); mr.method("set_receiveShadows").invoke(false); });
+    return go;
+}
+function lmKillAll(list) { list.forEach(function (o) { try { if (alive(o)) C.UObject.method("Destroy", 1).invoke(o); } catch (e) {} }); }
+// meshes are only freed when nothing (wireframe or collider view) uses them any more
+function lmFree() { if (Object.keys(cv.by).length || Object.keys(wf.rigs).length) return; lmKillAll(LM.made); LM.made = []; LM.cache = {}; LM.bad = 0; }
+function underRig(c) { return !!opt(function () { return alive(c.method("GetComponentInParent", 1).invoke(C.VRRig.type.object)); }, false); }
+function ourObj(go) { return str(go.method("get_name").invoke()).indexOf("gtc_") === 0; }
+function wireMat(slot, col) {
+    var m = slot.mat;
+    if (!m || !alive(m)) { m = slot.mat = gunMatNew(col); slot.ck = ""; }
+    var ck = col.map(function (x) { return x.toFixed(2); }).join(",");
+    if (slot.ck !== ck) { m.method("set_color").invoke(col); slot.ck = ck; }
+    return m;
+}
+
+// ---- wireframe players: the other gorillas' skinned mesh drawn as lines on their own bones
+var wf = { rigs: {}, m: {}, me: {} };
+function wireStep(now) {
+    var seen = {};
+    if (p.wire && roomKey() !== "none") {
+        var mat = wireMat(wf.m, p.wireCol);
+        rigsNow().list.forEach(function (e) {
+            var k = e.rig.handle.toString(); seen[k] = 1;
+            var w = wf.rigs[k];
+            if (w && alive(w)) return;
+            var go = wireRig(e.rig, mat); if (go) wf.rigs[k] = go;
+        });
+    }
+    if (p.wireMe && alive(G.offRig)) {
+        var mk = G.offRig.handle.toString(); seen[mk] = 1;
+        // editing the custom colour picks Custom (it was silently ignored while the mode stayed on My Gorilla)
+        var cc = String(p.wireMeCustom);
+        if (wf.cc !== undefined && wf.cc !== cc) p.wireMeMode = "Custom";
+        wf.cc = cc;
+        // myColor: the networked rig has your real colour, the offline rig's material read as black
+        var c0 = p.wireMeMode === "Custom" ? p.wireMeCustom : p.wireMeMode === "Rainbow" ? hsv((now / 4000) % 1) : opt(myColor, p.wireCol);
+        var mm = wireMat(wf.me, [c0[0], c0[1], c0[2], 1]);
+        if (!(wf.rigs[mk] && alive(wf.rigs[mk]))) wf.rigs[mk] = wireRig(G.offRig, mm);
+    }
+    for (var k in wf.rigs) if (!seen[k]) { lmKillAll([wf.rigs[k]]); delete wf.rigs[k]; }
+}
+function wireRig(rig, mat) {
+    var skin = fieldOf(rig, ["mainSkin"]); if (!alive(skin)) return null;
+    var lm = lmFromMesh(skin.method("get_sharedMesh").invoke(), true);
+    if (!lm) throw new Error("the gorilla mesh is stripped (not readable) in this copy");
+    var go = C.GameObject.alloc(); go.method(".ctor", 1).invoke(Il2Cpp.string("gtc_wire_rig"));
+    tr(go).method("SetParent", 2).invoke(tr(rig), false);
+    var smr = go.method("AddComponent", 1).invoke(LM.SMR.type.object);
+    smr.method("set_sharedMesh").invoke(lm);
+    smr.method("set_bones").invoke(skin.method("get_bones").invoke());
+    smr.method("set_rootBone").invoke(skin.method("get_rootBone").invoke());
+    smr.method("set_sharedMaterial").invoke(mat);
+    safe("wire rig offscreen", function () { smr.method("set_updateWhenOffscreen").invoke(true); smr.method("set_shadowCastingMode").invoke(0); });
+    return go;
+}
+function wireOff() { p.wire = false; p.wireMe = false; for (var k in wf.rigs) lmKillAll([wf.rigs[k]]); wf.rigs = {}; lmFree(); }
+
+// ---- collider view: green = solid you can see, red = solid with no visible renderer (invisible wall),
+// yellow = trigger (zone / button / tag volume). only colliders within range, rebuilt as you move
+var cv = { by: {}, seen: {}, scanAt: 0, hid: [], hidSet: {}, hide: false, arr: null, ref: null, i: 0, objs: [], at: null, trig: null, range: 0, m: { s: {}, i: {}, t: {} }, unit: {}, cap: {}, R: null, n: [0, 0, 0] };
+var CV_COL = { s: [0.2, 1, 0.35, 0.8], i: [1, 0.15, 0.15, 0.9], t: [1, 0.9, 0.1, 0.6] };
+function cvUnit(kind) {
+    var u = cv.unit[kind];
+    if (u && alive(u)) return u;
+    if (kind === "box") {
+        var V = new Float32Array([-.5, -.5, -.5, .5, -.5, -.5, .5, -.5, .5, -.5, -.5, .5, -.5, .5, -.5, .5, .5, -.5, .5, .5, .5, -.5, .5, .5]);
+        u = lmNew(V, 8, new Int32Array([0, 1, 1, 2, 2, 3, 3, 0, 4, 5, 5, 6, 6, 7, 7, 4, 0, 4, 1, 5, 2, 6, 3, 7]));
+    } else u = lmLoops(capLoops([0, 0, 0], [1, 0, 0], [0, 0, 1], [0, 1, 0], 0.5, 0, 0, 24)); // sphere: rings + profiles collapse to 3 circles
+    return (cv.unit[kind] = u);
+}
+function cvCapsule(r, h) {
+    var k = r.toFixed(3) + "/" + h.toFixed(3), m = cv.cap[k];
+    if (m && alive(m)) return m;
+    var c = Math.max(0, h / 2 - r);
+    return (cv.cap[k] = lmLoops(capLoops([0, 0, 0], [1, 0, 0], [0, 0, 1], [0, 1, 0], r, -c, c, 16)));
+}
+function colStep(now) {
+    if (!p.colView) { if (cv.arr || cv.rarr || Object.keys(cv.by).length || cv.hid.length) colOff(); return; }
+    lmK();
+    if (!p.colHide && cv.hid.length) cvUnhide();
+    var me = pos3(G.player);
+    var stale = (p.colHide && !cv.hide) || !cv.at || len3(sub3(me, cv.at)) > p.colRange / 2 || cv.trig !== p.colTrig || cv.range !== p.colRange || now - cv.scanAt > 8000;
+    if (!cv.arr && !cv.rarr && stale) {
+        cv.hide = p.colHide; cv.scanAt = now; cv.seen = {};
+        if (!cv.R) cv.R = core().class("UnityEngine.Renderer");
+        cv.rarr = C.UObject.method("FindObjectsOfType", 1).invoke(cv.R.type.object);
+        cv.rref = new Il2Cpp.Object(cv.rarr.handle).ref(false); cv.ri = 0; cv.rb = []; cv.at = me;
+        return;
+    }
+    if (cv.rarr) {
+        var t1 = Date.now();
+        for (; cv.ri < cv.rarr.length && Date.now() - t1 < 5; cv.ri++) {
+            var rr = cv.rarr.get(cv.ri);
+            try {
+                var rn = rr.class.name, rk = rr.handle.toString();
+                if (!alive(rr) || (rn !== "MeshRenderer" && rn !== "SkinnedMeshRenderer")) continue;
+                if (!cv.hidSet[rk] && !rr.method("get_enabled").invoke()) continue;
+                if (ourObj(rr.method("get_gameObject").invoke())) continue;
+                // Hide World: every map mesh off (players, your body and our lines stay), colliders still work
+                if (p.colHide && !cv.hidSet[rk] && !underRig(rr)) { rr.method("set_enabled").invoke(false); cv.hid.push(rr); cv.hidSet[rk] = 1; }
+                var rbb = rr.method("get_bounds").invoke(), rc = X(rbb.field("m_Center").value), re = X(rbb.field("m_Extents").value);
+                if (len3(sub3(rc, me)) - len3(re) > p.colRange + 5) continue;
+                cv.rb.push([rc[0] - re[0], rc[1] - re[1], rc[2] - re[2], rc[0] + re[0], rc[1] + re[1], rc[2] + re[2]]);
+            } catch (e) {}
+        }
+        if (cv.ri < cv.rarr.length) return;
+        cv.rarr = null; cv.rref = null;
+        cv.arr = C.UObject.method("FindObjectsOfType", 1).invoke(physics().class("UnityEngine.Collider").type.object);
+        cv.ref = new Il2Cpp.Object(cv.arr.handle).ref(false); cv.i = 0; cv.at = me; cv.trig = p.colTrig; cv.range = p.colRange; cv.n = [0, 0, 0];
+    }
+    if (!cv.arr) return;
+    var mats = { s: wireMat(cv.m.s, CV_COL.s), i: wireMat(cv.m.i, CV_COL.i), t: wireMat(cv.m.t, CV_COL.t) };
+    var t0 = Date.now();
+    for (; cv.i < cv.arr.length && Date.now() - t0 < 5; cv.i++) {
+        var c = cv.arr.get(cv.i);
+        try {
+            if (!alive(c) || !c.method("get_enabled").invoke()) continue;
+            var trig = !!c.method("get_isTrigger").invoke();
+            if (trig && !p.colTrig) continue;
+            var b = c.method("get_bounds").invoke(), ctr = X(b.field("m_Center").value), ext = X(b.field("m_Extents").value);
+            if (len3(sub3(ctr, me)) - len3(ext) > p.colRange) continue;
+            var ch0 = c.handle.toString(); cv.seen[ch0] = 1;
+            if (cv.by[ch0] && alive(cv.by[ch0])) continue;
+            var go = c.method("get_gameObject").invoke();
+            if (ourObj(go) || underRig(c)) continue;
+            if (opt(function () { return alive(c.method("GetComponentInParent", 1).invoke(G.player.class.type.object)); }, false)) continue; // your own body
+            var kind = trig ? "t" : "s";
+            if (!trig) { var r = goComp(go, cv.R); if ((!r || !r.method("get_enabled").invoke()) && !cvCovered(ctr, ext)) kind = "i"; }
+            var cn = c.class.name, mesh = null, obj = null;
+            if (cn === "BoxCollider") {
+                obj = lmAttach(tr(go), cvUnit("box"), mats[kind]);
+                tr(obj).method("set_localPosition").invoke(c.method("get_center").invoke()); tr(obj).method("set_localScale").invoke(c.method("get_size").invoke());
+            } else if (cn === "SphereCollider") {
+                var d = c.method("get_radius").invoke() * 2;
+                obj = lmAttach(tr(go), cvUnit("sphere"), mats[kind]);
+                tr(obj).method("set_localPosition").invoke(c.method("get_center").invoke()); tr(obj).method("set_localScale").invoke([d, d, d]);
+            } else if (cn === "CapsuleCollider") {
+                var dir = c.method("get_direction").invoke();
+                obj = lmAttach(tr(go), cvCapsule(c.method("get_radius").invoke(), c.method("get_height").invoke()), mats[kind]);
+                tr(obj).method("set_localPosition").invoke(c.method("get_center").invoke());
+                tr(obj).method("set_localEulerAngles").invoke(dir === 0 ? [0, 0, 90] : dir === 2 ? [90, 0, 0] : [0, 0, 0]);
+            } else if (cn === "MeshCollider") {
+                var src = c.method("get_sharedMesh").invoke();
+                if (alive(src) && (mesh = lmFromMesh(src, false))) obj = lmAttach(tr(go), mesh, mats[kind]);
+            }
+            if (obj) { cv.by[ch0] = obj; cv.n[kind === "s" ? 0 : kind === "i" ? 1 : 2]++; }
+        } catch (e) {}
+    }
+    if (cv.i >= cv.arr.length) {
+        cv.arr = null; cv.ref = null;
+        for (var h in cv.by) if (!cv.seen[h] || !alive(cv.by[h])) { lmKillAll([cv.by[h]]); delete cv.by[h]; }
+    }
+}
+// share of the (padded) collider box inside any visible mesh's bounds
+function cvCovered(ctr, ext) {
+    var a = [], b = [], vol = 1, i, j;
+    for (i = 0; i < 3; i++) { a[i] = ctr[i] - ext[i] - 0.05; b[i] = ctr[i] + ext[i] + 0.05; vol *= b[i] - a[i]; }
+    for (j = 0; j < cv.rb.length; j++) {
+        var q = cv.rb[j], v = 1;
+        for (i = 0; i < 3 && v > 0; i++) v *= Math.max(0, Math.min(b[i], q[i + 3]) - Math.max(a[i], q[i]));
+        if (v / vol > 0.25) return true;
+    }
+    return false;
+}
+function cvUnhide() { cv.hid.forEach(function (r) { try { if (alive(r)) r.method("set_enabled").invoke(true); } catch (e) {} }); cv.hid = []; cv.hidSet = {}; cv.hide = false; }
+function colOff(keepHidden) { if (!keepHidden) cvUnhide(); for (var h in cv.by) lmKillAll([cv.by[h]]); cv.by = {}; cv.arr = null; cv.ref = null; cv.rarr = null; cv.rref = null; cv.at = null; lmFree(); }
+
+// ---- heat map: the copy's ThermalSourceVolumes (campfires, heaters, cold zones). rings at the inner (full heat)
+// and outer (fades out) radius coloured by temperature; Heat Tint Players recolours the chams by the heat where each player stands
+var ht = { K: null, at: 0, srcs: [], map: {} };
+// field names are obfuscated in PEPSI: fall back to the n-th float field (celsius, innerRadius, outerRadius)
+function nthFloat(o, name, i) {
+    try { return o.field(name).value; } catch (e) {}
+    var fs = o.class.fields.filter(function (f) { return !f.isStatic && f.type.name === "System.Single"; });
+    return o.field(fs[i].name).value;
+}
+function heatScan(now) {
+    if (now - ht.at < 2000) return ht.srcs;
+    ht.at = now;
+    if (!ht.K) ht.K = tryClass(["ThermalSourceVolume"]);
+    if (!ht.K) throw new Error("no ThermalSourceVolume in this copy");
+    var arr = C.UObject.method("FindObjectsOfType", 1).invoke(ht.K.type.object), out = [];
+    for (var i = 0; i < arr.length; i++) safe("heat src", function () {
+        var s0 = arr.get(i), sc = opt(function () { return X(tr(s0).method("get_lossyScale").invoke())[0]; }, 1);
+        out.push({ k: s0.handle.toString(), pos: pos3(s0), c: nthFloat(s0, "celsius", 0), r0: nthFloat(s0, "innerRadius", 1) * sc, r1: nthFloat(s0, "outerRadius", 2) * sc });
+    });
+    ht.srcs = out;
+    return out;
+}
+function heatAt(pos) {
+    var t = 20;
+    ht.srcs.forEach(function (s0) {
+        var d = len3(sub3(pos, s0.pos)), w = d <= s0.r0 ? 1 : d >= s0.r1 ? 0 : 1 - (d - s0.r0) / Math.max(0.01, s0.r1 - s0.r0);
+        var v = 20 + (s0.c - 20) * w;
+        t = s0.c >= 20 ? Math.max(t, v) : Math.min(t, v);
+    });
+    return t;
+}
+// -10 C blue -> 25 C yellow -> 60 C red, in tenths so there are only 11 materials
+function heatCol(c) {
+    var t = Math.round(Math.max(0, Math.min(1, (c + 10) / 70)) * 10) / 10, a, b, u;
+    if (t < 0.5) { a = [0.15, 0.4, 1]; b = [1, 0.9, 0.2]; u = t * 2; } else { a = [1, 0.9, 0.2]; b = [1, 0.15, 0.1]; u = (t - 0.5) * 2; }
+    return [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u, 0.7].map(function (x) { return Math.round(x * 100) / 100; });
+}
+function heatStep(now) {
+    var seen = {};
+    if (p.heat || p.heatRigs) {
+        var srcs = heatScan(now);
+        if (p.heat) srcs.forEach(function (s0) {
+            seen[s0.k] = 1;
+            var o = ht.map[s0.k] || (ht.map[s0.k] = {}), col = heatCol(s0.c), faint = [col[0], col[1], col[2], 0.35];
+            var outer = capLoops(s0.pos, [1, 0, 0], [0, 0, 1], [0, 1, 0], s0.r1, 0, 0, 32), inner = capLoops(s0.pos, [1, 0, 0], [0, 0, 1], [0, 1, 0], s0.r0, 0, 0, 24);
+            espDraw(o, "out", outer.slice(1), faint, 0.015);
+            espDraw(o, "in", inner.slice(1), col, 0.03);
+        });
+    }
+    for (var k in ht.map) if (!seen[k]) { espKill(ht.map[k]); delete ht.map[k]; }
+}
+function heatOff() { for (var k in ht.map) espKill(ht.map[k]); ht.map = {}; }
+
+// ==========================================================================================
 // v3.3: never it, object grab gun (ownership), doors, drums / instruments, player inspector + mod check
 // ==========================================================================================
 function neverItStep(now) {
@@ -3070,31 +3984,316 @@ function grabStep(now) {
     grab.prevT = trig;
 }
 
-// ---- doors (GTDoor.ChangeDoorState: Closed 0, Open 3. the enum goes over the wire as its Int32 value)
-var dr = { list: null, at: 0, lock: 0 };
-function doorList() {
-    var now = Date.now();
-    if (dr.list && now - dr.at < 5000) return dr.list;
-    dr.at = now; dr.list = [];
-    var K = tryClass(["GTDoor"]); if (!K) return dr.list;
-    var arr = C.UObject.method("FindObjectsOfType", 1).invoke(K.type.object);
-    for (var i = 0; arr && i < arr.length; i++) dr.list.push(arr.get(i));
-    return dr.list;
+// ---- seasons: copies keep their holiday decor as (mostly disabled) scene objects named after the season. on: turn the
+// season's objects on and other seasons' decor off (remembered, Off restores). on = broad match, off = only clear holiday words
+var SEASON = {
+    "Winter": { on: /winter|snow(?!ball)|christmas|xmas|holiday|frost|icicle/i, off: /winter|christmas|xmas/i },
+    "Fall / Halloween": { on: /halloween|autumn|spooky|pumpkin|(^|[^a-z])fall([^a-z]|$)/i, off: /halloween|autumn|spooky/i },
+    "Spring": { on: /spring(?!joint)|easter|blossom/i, off: /easter/i },
+    "Summer": { on: /summer|tropical/i, off: /summer/i },
+};
+var ss = { cur: "Off", changed: [], arr: null, ref: null, i: 0, on: 0, off: 0 };
+function ssRestore() { ss.changed.forEach(function (c) { try { var go = c.h.target; if (alive(go)) go.method("SetActive").invoke(c.was); c.h.free(); } catch (e) {} }); ss.changed = []; }
+function ssPath(go) { // Transform.get_root is stripped in some copies (StarSeed), so walk the parents
+    var t = tr(go), path = [];
+    for (var n = 0; n < 40 && alive(t); n++) { path.unshift(str(t.method("get_name").invoke())); t = t.method("get_parent").invoke(); }
+    return path.join("/");
 }
-function doorSet(open, quiet) {
-    var ds = doorList();
-    if (!ds.length) throw new Error(tryClass(["GTDoor"]) ? "no doors loaded on this map" : "this copy has no GTDoor");
-    var sent = 0;
-    ds.forEach(function (d) {
-        safe("door state", function () { if (isMaster()) d.field("currentState").value = open ? 4 : 1; });
-        safe("door rpc", function () { rpc(viewOf(d), "ChangeDoorState", RT.All, [{ i: open ? 3 : 0 }]); sent++; });
+// winter hats, snow screen effects etc. sit under the player rig / camera / hands: turning them on covers your view
+var SS_SKIP = /player|rig|cosmetic|camera|head|hand|body|xr ?origin|tracking|canvas|ui\b|hud|overlay|screen|vision|offline|local|turn ?parent|gorilla ?(player|rig)/i;
+// FindObjectsOfTypeAll(GameObject) is tens of thousands of objects (a 3 s freeze in one go), so 400 a frame
+function ssApply(force) {
+    if (force || p.season !== ss.cur) {
+        ssRestore();
+        if (ss.ref) { try { ss.ref.free(); } catch (e) {} }
+        ss.cur = p.season; ss.arr = null; ss.ref = null;
+        if (p.season === "Off") return;
+        ss.arr = core().class("UnityEngine.Resources").method("FindObjectsOfTypeAll", 1).invoke(C.GameObject.type.object);
+        ss.ref = new Il2Cpp.Object(ss.arr.handle).ref(false);
+        ss.n = ss.arr.length; ss.i = 0; ss.on = 0; ss.off = 0;
+    }
+    if (!ss.arr) return;
+    var want = SEASON[ss.cur], others = Object.keys(SEASON).filter(function (k) { return k !== ss.cur; });
+    for (var end = Math.min(ss.n, ss.i + 400); ss.i < end; ss.i++) {
+        try {
+            var go = ss.arr.get(ss.i), nm = str(go.method("get_name").invoke());
+            var isOn = want.on.test(nm), isOff = !isOn && others.some(function (k) { return SEASON[k].off.test(nm); });
+            if (!isOn && !isOff) continue;
+            if (go.method("get_scene").invoke().field("m_Handle").value === 0) continue; // prefab / asset, not in the scene
+            var path = ssPath(go);
+            if (SS_SKIP.test(path)) { if (isOn && (ss.skips = (ss.skips || 0) + 1) <= 40) log("season skip: " + path); continue; } // never the hands' snowballs, the camera or anyone's cosmetics
+            if (isOn && alive(go.method("GetComponentInChildren").overload("System.Type").invoke(core().class("UnityEngine.Camera").type.object))) continue;
+            var was = !!go.method("get_activeSelf").invoke();
+            if (was === isOn) continue;
+            go.method("SetActive").invoke(isOn);
+            ss.changed.push({ h: go.ref(false), was: was });
+            if (isOn) ss.on++; else ss.off++;
+            log("season " + (isOn ? "on: " : "off: ") + path);
+        } catch (e) { if (!ss.err) { ss.err = 1; log("season obj: " + e); } }
+    }
+    if (ss.i < ss.n) return;
+    try { ss.ref.free(); } catch (e) {}
+    ss.arr = null; ss.ref = null;
+    log("season " + ss.cur + ": scanned " + ss.n + " objects, " + ss.on + " on, " + ss.off + " off");
+    notify(ss.on || ss.off ? ss.cur + ": " + ss.on + " object(s) on, " + ss.off + " other-season object(s) off" : "this copy has no " + ss.cur.toLowerCase() + " objects loaded" + (ss.cur === "Winter" ? " (snowballs still work)" : ""), 3, ss.on ? "info" : "warning", "Season");
+}
+
+// ---- v3.17 sky / weather / maps / bubbler / queue mode (BetterDayNightManager is a static instance)
+function dnm() { var K = tryClass(["BetterDayNightManager"]); return K ? staticInstance(K) : null; }
+var wx = { tod: -1, todAt: 0, mult: null, rain: "Game", cycle: null, lm: "Game", lmTex: null, lmNone: null, lmAt: 0, mapAt: 0, bub: false };
+function skyStep(now) {
+    var m = dnm(); if (!m) return;
+    if (p.todIdx !== wx.tod) {
+        m.method("SetOverrideIndex").invoke(p.todIdx < 0 ? -1 : p.todIdx % todSlots(m));
+        wx.tod = p.todIdx; wx.todAt = now;
+    }
+    if (p.daySpeed !== 1 && wx.mult === null) wx.mult = m.field("timeMultiplier").value;
+    if (wx.mult !== null) { m.field("timeMultiplier").value = p.daySpeed === 1 ? wx.mult : wx.mult * p.daySpeed; if (p.daySpeed === 1) wx.mult = null; }
+    if (p.rain !== wx.rain) { // WeatherType[] is an enum array: raw int32 reads / writes (None 0, Raining 1)
+        var c = m.field("weatherCycle").value, base = c.elements.handle, i;
+        if (!wx.cycle) { wx.cycle = []; for (i = 0; i < c.length; i++) wx.cycle.push(base.add(i * 4).readS32()); }
+        for (i = 0; i < c.length; i++) base.add(i * 4).writeS32(p.rain === "Game" ? wx.cycle[i] : p.rain === "Always Rain" ? 1 : 0);
+        if (p.rain === "Game") wx.cycle = null;
+        wx.rain = p.rain;
+    }
+    if (p.lightmap !== wx.lm || (p.lightmap === "None" && now - wx.lmAt > 2000)) { lmApply(m); wx.lmAt = now; }
+}
+// SetOverrideIndex indexes several per-slot arrays; some copies ship them with different lengths, so use the shortest
+function todSlots(m) {
+    var n = 0;
+    ["dayNightLightmaps", "dayNightSkyboxTextures", "cloudsDayNightSkyboxTextures", "standardUnlitColor", "standardUnlitColorWithPremadeColorDarker", "timeOfDayRange"].forEach(function (f) {
+        try { var a = m.field(f).value; if (alive(a) && a.length && (!n || a.length < n)) n = a.length; } catch (e) {}
     });
-    if (!quiet) notify((open ? "opened " : "closed ") + sent + " door(s)" + (isMaster() ? "" : " (not master: may be ignored)"), 2, "info", "Doors");
+    return n || 1;
 }
-function doorStep(now) {
-    if (p.doorLock === "Off" || now - dr.lock < 1000) return;
-    dr.lock = now;
-    doorSet(p.doorLock === "Keep Open", true);
+function lmApply(m) {
+    var LS = core().class("UnityEngine.LightmapSettings");
+    if (p.lightmap !== wx.lm) {
+        if (wx.lmTex) { wx.lmTex.forEach(function (t) { var a = m.field(t.f).value; t.v.forEach(function (v, i) { if (v) { a.set(i, v.target); v.free(); } }); }); wx.lmTex = null; }
+        if (wx.lmNone) { LS.method("set_lightmaps").invoke(wx.lmNone.target); wx.lmNone.free(); wx.lmNone = null; }
+        if (p.lightmap === "Stormy") {
+            wx.lmTex = [];
+            [["dayNightLightmaps", "dayNightWeatherLightmaps"], ["dayNightSkyboxTextures", "dayNightWeatherSkyboxTextures"]].forEach(function (pr) {
+                var a = m.field(pr[0]).value, w = m.field(pr[1]).value; if (!alive(a) || !alive(w)) return;
+                var keep = { f: pr[0], v: [] };
+                for (var i = 0; i < a.length; i++) { var o = a.get(i); keep.v.push(alive(o) ? o.ref(false) : null); if (i < w.length) a.set(i, w.get(i)); }
+                wx.lmTex.push(keep);
+            });
+            if (!wx.lmTex.length) notify("this copy has no rain lightmaps", 3, "warning", "Lightmaps");
+        }
+        wx.lm = p.lightmap;
+        var cur = m.field("currentTimeIndex").value, n = todSlots(m);
+        safe("change maps", function () { m.method("ChangeMaps", 2).invoke(cur, (cur + 1) % n); });
+    }
+    if (p.lightmap === "None") {
+        if (!wx.lmNone) wx.lmNone = new Il2Cpp.Object(LS.method("get_lightmaps").invoke().handle).ref(false);
+        LS.method("set_lightmaps").invoke(Il2Cpp.array(core().class("UnityEngine.LightmapData"), 0));
+    }
+}
+function allMapsStep(now) {
+    if (!p.allMaps || now - wx.mapAt < 2000) return;
+    wx.mapAt = now;
+    var a = findAll(tryClass(["GorillaGeoHideShowTrigger"]));
+    for (var i = 0; a && i < a.length; i++) ["makeSureThisIsDisabled", "makeSureThisIsEnabled"].forEach(function (f) {
+        try { var l = a.get(i).field(f).value; for (var j = 0; alive(l) && j < l.length; j++) { var g = l.get(j); if (alive(g) && !g.method("get_activeSelf").invoke()) g.method("SetActive").invoke(true); } } catch (e) {}
+    });
+}
+function bubblerStep(now) {
+    if (p.bubbler === "Off" || !due2("bubbler", now, Math.max(100, p.spamMs))) return;
+    var K = tryClass(["Bubbler"]), a = K ? findAll(K) : null, n = 0;
+    wx.bub = !wx.bub;
+    for (var i = 0; a && i < a.length; i++) {
+        var b = a.get(i);
+        if (p.bubbler === "Mine" && !opt(function () { return b.method("IsMyItem").invoke(); }, false)) continue;
+        b.method(wx.bub ? "OnActivate" : "OnDeactivate").invoke(); n++;
+    }
+    if (!n && !wx.bubTold) { wx.bubTold = 1; notify(p.bubbler === "Mine" ? "equip the bubbler cosmetic first" : "nobody has a bubbler out", 3, "warning", "Bubbler Spam"); }
+    if (n) wx.bubTold = 0;
+}
+function queueMode() {
+    var tok = { Infection: "INFECTION", Casual: "CASUAL", Hunt: "HUNT", Battle: "BATTLE" }[p.modeSel];
+    var c = C.Computer ? staticInstance(C.Computer) : null;
+    if (c && hasM(c.class, "OnModeSelectButtonPress")) call(c, "OnModeSelectButtonPress", [Il2Cpp.string(tok), false]);
+    else {
+        var a = findAll(tryClass(["ModeSelectButton"])), hit = null;
+        for (var i = 0; a && i < a.length; i++) if (str(a.get(i).field("gameMode").value).toUpperCase() === tok) hit = a.get(i);
+        if (!hit) throw new Error("no mode button for " + p.modeSel + " in this copy");
+        hit.method("ButtonActivationWithHand").invoke(false);
+    }
+    notify("next room: " + p.modeSel, 3, "success", "Room");
+}
+
+// ---- snowballs anywhere: old SnowballMaker only makes one on the surface material indexes in matDataIndexes (List<int>),
+// newer ones look the material up in matSnowballLookup (Dictionary<int, SnowballThrowable>). fill every index, Off undoes it
+var sn = { at: 0, saved: [] };
+var SNOW_MATS = 128;
+function snowStep(now) {
+    var want = p.snowAny || p.season === "Winter";
+    if (!want) { if (sn.saved.length) snowRestore(); return; }
+    if (now - sn.at < 2000) return;
+    sn.at = now;
+    var K = tryClass(["SnowballMaker"]); if (!K) { if (!sn.told) { sn.told = 1; notify("this copy has no snowballs", 3, "warning", "Snowballs"); } return; }
+    var arr = core().class("UnityEngine.Resources").method("FindObjectsOfTypeAll", 1).invoke(K.type.object);
+    for (var i = 0; arr && i < arr.length; i++) safe("snow maker", function () {
+        var m = new Il2Cpp.Object(arr.get(i).handle);
+        if (sn.saved.some(function (s) { return eqObj(s.m, m); })) return;
+        var go = m.method("get_gameObject").invoke();
+        if (go.method("get_scene").invoke().field("m_Handle").value === 0) return; // prefab asset
+        m.method("set_enabled").invoke(true);
+        if (!go.method("get_activeSelf").invoke()) { var par = tr(go).method("get_parent").invoke(); if (!alive(par) || par.method("get_gameObject").invoke().method("get_activeInHierarchy").invoke()) go.method("SetActive").invoke(true); }
+        if (K.tryField("matDataIndexes")) {
+            var l = m.field("matDataIndexes").value, n = l.method("get_Count").invoke(), orig = [];
+            for (var j = 0; j < n; j++) orig.push(l.method("get_Item").invoke(j));
+            l.method("Clear").invoke();
+            for (var k = 0; k < SNOW_MATS; k++) l.method("Add").invoke(k);
+            sn.saved.push({ m: m, list: orig });
+        } else if (K.tryField("matSnowballLookup")) {
+            var d = m.field("matSnowballLookup").value, c = d.method("get_Count").invoke();
+            if (!c) return;
+            var vals = Il2Cpp.array(tryClass(["SnowballThrowable"]), c);
+            d.method("get_Values").invoke().method("CopyTo").invoke(vals, 0);
+            var added = [];
+            for (var q = 0; q < SNOW_MATS; q++) if (!d.method("ContainsKey").invoke(q)) { d.method("set_Item").invoke(q, vals.get(0)); added.push(q); }
+            if (K.tryField("requiresFreshMaterialContact")) m.field("requiresFreshMaterialContact").value = false;
+            sn.saved.push({ m: m, keys: added });
+        }
+        if (!sn.logged) { sn.logged = 1; log("snowballs: patched " + str(go.method("get_name").invoke()) + (K.tryField("snowball") ? ", snowball " + (alive(m.field("snowball").value) ? "ok" : "MISSING") : "")); }
+    });
+}
+function snowRestore() {
+    sn.saved.forEach(function (s) {
+        safe("snow restore", function () {
+            if (!alive(s.m)) return;
+            if (s.list) { var l = s.m.field("matDataIndexes").value; l.method("Clear").invoke(); s.list.forEach(function (v) { l.method("Add").invoke(v); }); }
+            else { var d = s.m.field("matSnowballLookup").value; s.keys.forEach(function (k) { d.method("Remove", 1).invoke(k); }); }
+        });
+    });
+    sn.saved = [];
+}
+
+// ---- targets: HitTargetWithScoreCounter (old, int networkedScore sent by its owner) or HitTargetNetworkState (newer,
+// networked Data). the owner's score is what everyone sees, so each one asks for ownership first (forced as master)
+var tg = { at: 0, list: [], own: {} };
+function tgList() {
+    var now = Date.now();
+    if (now - tg.at < 5000) return tg.list;
+    tg.at = now; tg.list = [];
+    ["HitTargetWithScoreCounter", "HitTargetNetworkState"].forEach(function (n) {
+        var a = findAll(tryClass([n]));
+        for (var i = 0; a && i < a.length; i++) tg.list.push(new Il2Cpp.Object(a.get(i).handle));
+    });
+    return tg.list;
+}
+function tgScore(t, v) {
+    if (hasM(t.class, "set_Data")) call(t, "set_Data", [v]);
+    else t.field("networkedScore").value = v;
+}
+function tgEach(what, loud) {
+    var l = tgList().filter(alive), now = Date.now();
+    if (!l.length) { if (loud) notify(tryClass(["HitTargetWithScoreCounter", "HitTargetNetworkState"]) ? "no targets loaded on this map" : "this copy has no targets", 3, "warning", "Targets"); return; }
+    l.forEach(function (t) {
+        safe("target", function () {
+            var v = viewOf(t), key = t.handle.toString();
+            if (alive(v) && now - (tg.own[key] || 0) > 2000 && !opt(function () { return !!v.method("get_IsMine").invoke(); }, true)) { tg.own[key] = now; takeOwnership(v, t.method("get_gameObject").invoke()); }
+            if (what === "hit") {
+                if (t.class.tryField("hitCooldownTime")) t.field("hitCooldownTime").value = 0;
+                if (t.class.tryField("nextHittableTimestamp")) t.field("nextHittableTimestamp").value = 0;
+                var m = findM(t.class, "TargetHit");
+                if (!m) throw new Error("TargetHit not in this copy");
+                if (m.parameterCount === 2) { var at = pos3(t); m.bind(t).invoke(add3(at, [0, 0, 5]), at); }
+                else m.bind(t).invoke();
+            } else tgScore(t, what === "reset" ? 0 : what === "set" ? p.tgScore : Math.floor(Math.random() * 1000));
+        });
+    });
+    if (loud) notify(what + ": " + l.length + " target(s)" + (isMaster() ? "" : " (not master: others see it only if you got ownership)"), 2, "info", "Targets");
+}
+
+// ---- paint splats: GorillaGameManager.SpawnSlingshotPlayerImpactEffect (older copies), everyone sees them
+var spl = { hue: 0, side: 0 };
+function splatAt(at) {
+    var m = mgr(); if (!m || !hasM(m.class, "SpawnSlingshotPlayerImpactEffect")) throw new Error("this copy has no SpawnSlingshotPlayerImpactEffect RPC");
+    var c = p.splatCol;
+    if (p.splatRainbow) { spl.hue = (spl.hue + 0.07) % 1; c = hsv(spl.hue); }
+    proj.count++;
+    rpc(mgrView(), "SpawnSlingshotPlayerImpactEffect", RT.All, rpcArgs(m.class, "SpawnSlingshotPlayerImpactEffect", function (t, k) {
+        if (k === 0) return { v3: at };
+        if (k <= 3) return { f: c[k - 1] };
+        if (k === 4) return { f: 1 };
+        return { i: proj.count };
+    }));
+}
+function splatStep(now) {
+    var ms = Math.max(100, p.spamMs);
+    if (p.splatGun && input.grip(1) && !playerGunOn() && !p.grabGun) {
+        var to = aimRay().to, trig = input.trigger(1) > 0.6;
+        gunDraw(pos3(G.rightHand), to, trig ? 2 : 0);
+        if (trig && due2("splatgun", now, ms)) { GUN.fired(); splatAt(to); }
+    }
+    if (p.splatTrail !== "Off" && due2("splattrail", now, ms)) {
+        spl.side ^= 1;
+        var left = p.splatTrail === "Left" || (p.splatTrail === "Both" && spl.side);
+        splatAt(pos3(left ? G.leftHand : G.rightHand));
+    }
+}
+// ---- GorillaThrowable.PlaySurfaceHit(soundIndex, volume) on the map's throwables, everyone hears it
+var thr = { list: [], at: 0 };
+function thrStep(now) {
+    if (!p.thrHit || !due2("thrhit", now, Math.max(100, p.spamMs))) return;
+    var k = tryClass(["GorillaThrowable"]);
+    if (!k || !hasM(k, "PlaySurfaceHit")) throw new Error("this copy has no GorillaThrowable.PlaySurfaceHit RPC");
+    thr.list = thr.list.filter(alive);
+    if (!thr.list.length && now - thr.at > 5000) {
+        thr.at = now;
+        var a = findAll(k);
+        for (var i = 0; a && i < a.length; i++) { var v = viewOf(a.get(i)); if (v) thr.list.push(v); }
+    }
+    if (!thr.list.length) throw new Error("no throwables in this map");
+    var n = Math.max(1, opt(function () { return Number(G.player.field("materialData").value.field("_size").value); }, 20));
+    var idx = p.thrRandom ? Math.floor(Math.random() * n) : Math.min(p.thrIdx, n - 1);
+    rpc(thr.list[Math.floor(Math.random() * thr.list.length)], "PlaySurfaceHit", RT.All, [{ i: idx }, { f: p.thrVol }]);
+}
+
+// ---- player preview: a disabled camera rendered by hand into a small RenderTexture, 5 times a second, only while
+// the plugin tab is showing a picked player (PV.want is refreshed by the tab draw)
+var PV = { go: null, cam: null, rt: null, a: -1, want: 0, at: 0 };
+function pvMake() {
+    pvFree();
+    var R0 = core().class("UnityEngine.RenderTexture"), rt = R0.alloc(), ctor = null;
+    R0.methods.forEach(function (x) { if (!ctor && x.name === ".ctor" && x.parameterCount === 3 && x.parameters.every(function (q) { return q.type.name === "System.Int32"; })) ctor = x; });
+    if (!ctor) throw new Error("no RenderTexture(int, int, int)");
+    ctor.bind(rt).invoke(192, 192, 16);
+    rt.method("set_hideFlags").invoke(32); // DontUnloadUnusedAsset: survives map loads
+    rt.method("Create").invoke();
+    var go = C.GameObject.alloc(); go.method(".ctor", 1).invoke(Il2Cpp.string("gtc_preview"));
+    C.UObject.method("DontDestroyOnLoad").invoke(go);
+    var cam = go.method("AddComponent", 1).invoke(core().class("UnityEngine.Camera").type.object);
+    cam.method("set_enabled").invoke(false);
+    opt(function () { cam.method("set_stereoTargetEye").invoke(0); }, null); // None: never draws to the headset
+    cam.method("set_targetTexture").invoke(rt);
+    cam.method("set_fieldOfView").invoke(38);
+    cam.method("set_nearClipPlane").invoke(0.05);
+    cam.method("set_farClipPlane").invoke(25);
+    PV.go = go; PV.cam = cam; PV.rt = rt; PV.at = 0;
+}
+function pvFree() {
+    try { if (PV.go && alive(PV.go)) C.UObject.method("Destroy", 1).invoke(PV.go); } catch (e) {}
+    try { if (PV.rt && alive(PV.rt)) { PV.rt.method("Release").invoke(); C.UObject.method("Destroy", 1).invoke(PV.rt); } } catch (e) {}
+    PV.go = PV.cam = PV.rt = null; PV.at = 0;
+}
+function pvStep(now) {
+    if (!p.plPreview || now - PV.want > 400 || now - PV.at < 200) return;
+    var r = rigsNow().byActor[PV.a];
+    if (!r) return;
+    if (!PV.cam || !alive(PV.cam) || !alive(PV.rt)) pvMake();
+    var hd = opt(function () { return r.field("head").value.field("rigTarget").value; }, null) || tr(r);
+    var h = pos3(hd), f = fwd(hd);
+    f = [f[0], 0, f[2]]; f = len3(f) < 0.1 ? [0, 0, 1] : norm3(f);
+    var eye = add3(h, add3(mul3(f, 1.1), [0, 0.05, 0])), look = add3(h, [0, -0.25, 0]);
+    var t = tr(PV.go);
+    t.method("set_position").invoke(eye);
+    t.method("set_rotation").invoke(lookAt(sub3(look, eye)));
+    PV.cam.method("Render").invoke();
+    PV.at = now;
 }
 
 // ---- drums / self-only instruments
@@ -3377,9 +4576,6 @@ function extrasAnyStep(now, dt) {
     safe("surfaces", slipStep);
     safe("super jump", superJumpStep);
     safe("visuals", visualStep);
-    safe("recorder", function () { recStep(now); });
-    safe("auto rejoin", function () { rejoinStep(now); });
-    safe("lobby hop", function () { hopStep(now); });
 }
 // ------------------------------------------------------------------------------------------
 // watch HUD: the local rig's hunt watch (VRRig.huntComputer) kept on, its GorillaHuntComputer turned off so its
@@ -3454,11 +4650,16 @@ function extrasRoomStep(now, dt) {
     safe("alerts", alertsStep);
     safe("colour", function () { colorStep(now); });
     safe("skeleton", skeletonStep);
+    safe("esp", function () { espStep(now); });
     safe("never it", function () { neverItStep(now); });
     safe("grab gun", function () { grabStep(now); });
-    safe("doors", function () { doorStep(now); });
+    safe("bubbler", function () { bubblerStep(now); });
+    safe("target spam", function () { if (p.tgSpam !== "Off" && due2("target", now, Math.max(100, p.spamMs))) tgEach(p.tgSpam === "Hit" ? "hit" : p.tgSpam === "Reset" ? "reset" : "rand", false); });
     safe("music spam", function () { musicStep(now); });
+    safe("splats", function () { splatStep(now); });
+    safe("hit sounds", function () { thrStep(now); });
     safe("inspector", function () { inspectStep(now); });
+    safe("player preview", function () { pvStep(now); });
 }
 // every voice frame goes through POpusCodec.OpusEncoder.Encode(float[] | short[]) on the voice thread before it's sent,
 // so the samples are edited in place there. raw memory only on that thread (no bridge calls)
@@ -3694,17 +4895,46 @@ function pfUidHook() {
         } catch (e) { pfs.hookErr = m.name + ": " + e; }
     });
 }
-// the authenticator's own method that takes the LoginResult (RequestPhotonToken on StarSeed-era copies)
+// the authenticator's own method that takes the LoginResult (RequestPhotonToken on StarSeed-era copies). obfuscated
+// copies (PEPSI) keep it on a renamed parent next to same-signature decoys (bbs, bfc, ccpn...): several unnamed
+// candidates = no handler, pfLoginNow then gets the Photon token itself
 function pfGameHandler(auth) {
-    var best = null, score = -1;
-    auth.class.methods.forEach(function (m) {
+    var best = null, score = -1, n = 0;
+    for (var k = auth.class; k && k.name !== "MonoBehaviour"; k = k.parent) k.methods.forEach(function (m) {
         if (m.isStatic || m.parameterCount !== 1) return;
         var t = m.parameters[0].type.name;
         if (!/(^|\.)LoginResult$/.test(t)) return;
+        n++;
         var s = /photon/i.test(m.name) ? 3 : /success|onlogin|loggedin/i.test(m.name) ? 2 : /login/i.test(m.name) ? 1 : 0;
         if (s > score) { score = s; best = m; }
     });
-    return best;
+    return score === 0 && n > 1 ? null : best;
+}
+// no usable game handler: ask PlayFab for a Photon token on the custom-id session (same as bots), put it into the
+// main client's AuthValues and reconnect. needs the game to have logged in once (AuthValues from its own login)
+function pfSelfToken() {
+    var api = pfApi(), gt = api.method("GetPhotonAuthenticationToken", 5);
+    var K = tryClass(["PlayFab.ClientModels.GetPhotonAuthenticationTokenRequest"], [pfImg()]);
+    // the client's AppId stays empty until Photon has connected once: fall back to the PUN server settings
+    var app = opt(function () { return str(mainCli().method("get_AppId").invoke()); }, "") ||
+        opt(function () { return str(pn("get_PhotonServerSettings").field("AppSettings").value.field("AppIdRealtime").value); }, "");
+    if (!app) { pfs.msg += ", no Photon app id for the token"; log("playfab: no Photon app id (client or PhotonServerSettings)"); return; }
+    var req = K.new(); req.field("PhotonApplicationId").value = Il2Cpp.string(app);
+    log("playfab: asking for Photon token, app id " + app);
+    gt.invoke(req,
+        Il2Cpp.delegate(gt.parameters[1].type.class, function (r) {
+            try {
+                var av = botAuth({ token: str(r.field("PhotonCustomAuthenticationToken").value), pid: pfs.pid }, mainCli());
+                if (av) mainCli().method("set_AuthValues").invoke(av);
+                pfs.msg += ", Photon token set, reconnecting";
+                log("playfab: got Photon token for " + pfs.pid + (av ? "" : " (game had no AuthValues, user id only)") + ", reconnecting");
+                reconnect();
+            } catch (e) { pfs.msg = "photon token apply failed: " + e; log("playfab: " + pfs.msg); }
+        }),
+        Il2Cpp.delegate(gt.parameters[2].type.class, function (err) {
+            try { pfs.msg = "photon token failed: " + pfErrText(err).slice(0, 160); log("playfab: " + pfs.msg); notify(pfs.msg, 6, "error", "PlayFab"); } catch (e) {}
+        }),
+        NULL, NULL);
 }
 function pfLoginNow(force) {
     var api = pfApi();
@@ -3714,7 +4944,8 @@ function pfLoginNow(force) {
     var lw = api.method("LoginWithCustomID", 5);
     var auth = staticInstance(pfAuthClass());
     var handler = alive(auth) ? pfGameHandler(auth) : null;
-    if (force && C.PN && opt(function () { return !!pn("get_IsConnected"); }, false)) { try { markIntent(); pn("Disconnect", []); } catch (e) {} }
+    // with no handler the disconnect waits for pfSelfToken, so nothing reconnects on the old token meanwhile
+    if (force && handler && C.PN && opt(function () { return !!pn("get_IsConnected"); }, false)) { try { markIntent(); pn("Disconnect", []); } catch (e) {} }
     var okD = Il2Cpp.delegate(lw.parameters[1].type.class, function (result) {
         pfs.busy = false;
         try {
@@ -3724,7 +4955,7 @@ function pfLoginNow(force) {
             log("playfab: " + pfs.msg + " with custom id " + pfs.id);
             notify(pfs.msg, 4, "success", "PlayFab");
             if (handler) { handler.bind(auth).invoke(result); pfs.msg += ", passed to " + handler.name; log("playfab: login result passed to " + handler.name); }
-            else pfs.msg += " (no game login handler found: Photon may not connect)";
+            else { pfs.msg += " (no usable game login handler)"; pfSelfToken(); }
         } catch (e) { pfs.msg = "logged in, game handler failed: " + e; log("playfab: " + pfs.msg); }
     });
     var badD = Il2Cpp.delegate(lw.parameters[2].type.class, function (err) {
@@ -3748,6 +4979,9 @@ function pfTick() {
     // the menu injects a few seconds after launch, so most copies have already logged in their own way by now:
     // switch that session over (Photon disconnects, the game's handler reconnects it on the custom-id account)
     var was = pfLoggedIn();
+    // injected while the game's own login was in flight (sent before the hooks, no answer yet): let it land first,
+    // a second login on top of it leaves Photon with no AuthValues (PEPSI at a 20 s delay)
+    if (!was && now - pfs.startAt < 15000) return;
     if (!was) log("playfab: not logged in " + Math.round((now - pfs.startAt) / 1000) + " s after load, logging in");
     if (was) log("playfab: game already logged in with its own login, switching to custom id");
     pfLoginNow(was);
@@ -3967,8 +5201,10 @@ function botStep(b, now) {
     if (!b.fx) botFast(b);
     var fx = b.fx, c = b.cli;
     if (!b.stage) {
-        for (var k = 0; k < 8 && fx.send(); k++);
-        if (now - (b.dispAt || 0) >= BOT_DISPATCH_MS) { b.dispAt = now; for (var k2 = 0; k2 < 200 && fx.disp(); k2++); }
+        if (!(b.scout && trkPump(b))) {
+            for (var k = 0; k < 8 && fx.send(); k++);
+            if (now - (b.dispAt || 0) >= BOT_DISPATCH_MS) { b.dispAt = now; for (var k2 = 0; k2 < 200 && fx.disp(); k2++); }
+        }
         if (!b.cli || now - (b.chkAt || 0) < 500) return;
         b.chkAt = now;
         if (!fx.conn()) { botStop(b, "disconnected (" + botWhy(c) + ")"); return; }
@@ -4469,6 +5705,223 @@ function roomTrace(r) {
 }
 function gnStep(now) { if (now - GN.at < 250) return; GN.at = now; gnSync(false); }
 
+// ---- report log
+// GorillaNot.SendReport(reason, id, nick) is what a client calls when its own checks flag someone. this only listens:
+// the call runs unchanged. reports other players' clients send about you never reach this game, but the same checks run
+// here, so a line with your own id is what everyone else's GorillaNot sees you doing
+var REP = { tried: false, list: [], err: "", told: {} };
+function repHook() {
+    if (REP.tried) return;
+    REP.tried = true;
+    var K = tryClass(["GorillaNot"]), m = K ? findM(K, "SendReport", 3) : null;
+    if (!m) { REP.err = "no GorillaNot.SendReport in this copy"; return; }
+    var o = m.isStatic ? 0 : 1;
+    Interceptor.attach(m.virtualAddress, { onEnter: function (args) {
+        try {
+            var s = function (a) { return a.isNull() ? "" : str(new Il2Cpp.String(a)); };
+            var e = { at: new Date(), reason: s(args[o]), id: s(args[o + 1]), nick: s(args[o + 2]) };
+            e.me = !!e.id && e.id === opt(function () { return str(localP().method("get_UserId").invoke()); }, "");
+            REP.list.unshift(e); if (REP.list.length > 30) REP.list.pop();
+            log("report: " + e.reason + " -> " + (e.nick || "?") + " (" + (e.id || "no id") + ")" + (e.me ? "  [YOU]" : ""));
+            if (e.me && Date.now() - (REP.told[e.reason] || 0) > 10000) { REP.told[e.reason] = Date.now(); notify("GorillaNot flagged you: " + e.reason, 5, "warning", "Report Log"); }
+        } catch (err) { log("report log: " + err); }
+    } });
+    log("report log: listening on " + K.name + ".SendReport");
+}
+
+// ------------------------------------------------------------------------------------------
+// Server Info dump: everything this copy exposes about its back end
+// ------------------------------------------------------------------------------------------
+// Photon app ids / region / connected server, PlayFab title id, engine, GorillaNot presence + room size, the auth
+// method (mechanism only), and an optional scan for webhook / mothership urls in static strings.
+// Only the server identity anyone on this copy would read: no user id, PlayFab account id, session ticket, entity
+// token or auth token - those are your own session and left out on purpose, so the dump is safe to share. Each value
+// is read through opt() so a copy that lacks it just shows "(none)". Logged to console and shown as copy rows.
+// a row is [label, value, note?]. copy rows copy the raw value; the note only shows in the dump (e.g. the url's source
+// class, or an endpoint confirmation). repeated labels (several Auth URLs) print the label once, then blank-aligned
+var srv = { rows: [], at: 0, urls: 0 };
+function srvAppSettings() { return opt(function () { return pn("get_PhotonServerSettings").field("AppSettings").value; }, null); }
+function dumpServerInfo() {
+    var rows = [];
+    function add(label, val, note, kind) { val = (val === undefined || val === null) ? "" : String(val); rows.push([label, val, note || "", kind || ""]); }
+    function sec(name) { rows.push([name, "", "", "sec"]); }
+    function g(fn) { return opt(fn, ""); }
+
+    // scan first: used to confirm the PlayFab endpoint and to list every auth / webhook url at the bottom
+    var urls = p.srvScanUrls ? srvScanUrls() : [];
+    var PROTO = { 0: "UDP", 1: "TCP", 3: "RHTTP", 4: "WebSocket", 5: "WebSocket Secure" };
+    var App = opt(function () { return core().class("UnityEngine.Application"); }, null);
+    function appGet(m) { return App ? g(function () { return str(App.method(m, 0).invoke()); }) : ""; }
+
+    // ---- PlayFab
+    var pfSet = tryClass(["PlayFab.PlayFabSettings"], [pfImg()]);
+    sec("PLAYFAB");
+    var title = !pfSet ? "" : (g(function () { return str(pfSet.field("staticSettings").value.field("TitleId").value); })
+        || g(function () { return str(pfSet.field("TitleId").value); })
+        || g(function () { return str(pfSet.method("get_TitleId", 0).invoke()); }));
+    var pfUrl = urls.filter(function (u) { return /playfabapi\.com/i.test(u[1]); })[0];
+    var apiHost = g(function () { return str(pfSet.field("ProductionEnvironmentUrl").value); }) || g(function () { return str(pfSet.field("staticSettings").value.field("ProductionEnvironmentUrl").value); });
+    if (pfSet || title) {
+        add("Title ID", title, title ? "endpoint " + (pfUrl ? pfUrl[1].replace(/^https?:\/\//, "").split("/")[0] + " (confirmed)" : (title + (apiHost || ".playfabapi.com"))) : "(PlayFab present, title id not set yet)");
+        if (apiHost) add("API Host", apiHost);
+        var vert = g(function () { return str(pfSet.field("VerticalName").value); }); if (vert) add("Vertical", vert);
+        var sdk = g(function () { return str(pfSet.field("SdkVersionString").value); }) || g(function () { return str(pfSet.field("SdkVersion").value); }) || g(function () { return str(pfSet.method("get_SdkVersion", 0).invoke()); }); if (sdk) add("SDK Version", sdk);
+    } else add("PlayFab", "not in this copy");
+
+    // ---- Photon
+    sec("PHOTON");
+    var as = srvAppSettings(), AMAP = { AppIdRealtime: "AppId Photon", AppIdVoice: "AppId Voice", AppIdChat: "AppId Chat", AppVersion: "App Version", FixedRegion: "Fixed Region", Server: "Server (cfg)", Port: "Port", ProxyServer: "Proxy Server" };
+    if (as) Object.keys(AMAP).forEach(function (n) {
+        var v = opt(function () { return as.field(n).value; }, null);
+        if (v !== null && v !== undefined && String(v) !== "" && String(v) !== "0") add(AMAP[n], str(v) || String(v));
+    }); else add("AppSettings", "no PhotonServerSettings in this copy");
+    if (as) { var pr = opt(function () { return Number(as.field("Protocol").value); }, null); if (pr !== null) add("Protocol", PROTO[pr] || pr); }
+    if (as) { var am = opt(function () { return Number(as.field("AuthMode").value); }, null); if (am !== null) add("Auth Mode", am === 0 ? "AuthOnce" : am === 1 ? "AuthOnceWss" : am); }
+    add("AppId (live)", g(function () { return str(mainCli().method("get_AppId").invoke()); }));
+    add("Region (live)", g(function () { return str(pn("get_CloudRegion")); }), "connected region");
+    add("Photon Server (live)", g(function () { return str(mainCli().method("get_CurrentServerAddress").invoke()); }));
+    var ns = g(function () { return str(mainCli().method("get_NameServerHost", 0).invoke()); }); if (ns) add("Name Server", ns);
+    var pun = g(function () { return str(C.PN.field("PunVersion").value); }) || g(function () { return str(scall(C.PN, "get_PunVersion", [])); }); if (pun) add("PUN Version", pun);
+    var sr = opt(function () { return Number(pn("get_SendRate")); }, null), ser = opt(function () { return Number(pn("get_SerializationRate")); }, null);
+    if (sr !== null) add("Send Rate", sr + (ser !== null ? " / " + ser : "") + " Hz", "send / serialize per second");
+
+    // ---- Game build (identity of the apk, same for everyone on this version)
+    sec("GAME");
+    var gv = g(function () { return str(C.Computer.field("version").value); }) || appGet("get_version"); if (gv) add("Game Version", gv);
+    var pkg = appGet("get_identifier"); if (pkg) add("Package", pkg);
+    var guid = appGet("get_buildGUID"); if (guid) add("Build GUID", guid);
+    add("Engine", g(function () { return "Unity " + String(Il2Cpp.unityVersion); }));
+    var plat = g(function () { return String(App.method("get_platform", 0).invoke()); }); if (plat) add("Platform", plat);
+
+    // ---- GorillaNot (anti-cheat): in every real GT copy
+    sec("GORILLANOT");
+    var GNc = tryClass(["GorillaNot"]);
+    if (GNc) {
+        add("GorillaNot", "present", "class " + GNc.name);
+        add("Room Size", guardSizes());
+        add("SendReport", findM(GNc, "SendReport", 3) ? "yes" : "no", "report log can hook it");
+        var av = opt(function () { return mainCli().method("get_AuthValues").invoke(); }, null);
+        if (alive(av)) add("Auth Method", g(function () { return String(av.method("get_AuthType").invoke()); }), "0 = custom, 1 = custom id");
+    } else add("GorillaNot", "not in this copy");
+
+    // ---- every webhook / endpoint url: the static-field scan + any url field on GorillaNot's live instance.
+    // discord webhooks are split out under their own label, everything else goes under Auth URLs
+    sec("WEBHOOKS / URLS");
+    var gn = GNc ? staticInstance(GNc) : null, gnUrls = [];
+    if (alive(gn)) GNc.fields.forEach(function (fd) {
+        if (fd.isStatic || fd.type.name !== "System.String") return;
+        var v = opt(function () { return str(gn.field(fd.name).value); }, ""), c = srvClassify(v);
+        if (c) gnUrls.push([GNc.name + "." + fd.name, c[0], c[1]]);
+    });
+    var all = gnUrls.concat(urls), useen = {};
+    srv.urls = 0;
+    all.filter(function (r) { return r[2] === "discord"; }).forEach(function (r) { if (useen[r[1]]) return; useen[r[1]] = 1; srv.urls++; add("Discord Webhook", r[1], "src: " + r[0], "discord"); });
+    all.filter(function (r) { return r[2] !== "discord"; }).forEach(function (r) { if (useen[r[1]]) return; useen[r[1]] = 1; srv.urls++; add("Auth URLs", r[1], "src: " + r[0], "url"); });
+    if (p.srvScanUrls && !srv.urls) add("Auth URLs", "none found", "no http(s) / discord webhook in static strings (runtime-built, encoded or split urls won't show; obfuscated copy hides field names)");
+
+    srv.rows = rows; srv.at = Date.now();
+    var text = srvFormat(rows, p.srvFmt);
+    console.log("[server info] " + rows.length + " values" + (p.srvScanUrls ? ", " + srv.urls + " url(s)" : "") + "\n" + srvFormat(rows, "Plain"));
+    var copied = ui.setClipboard && ui.setClipboard(text);
+    notify("server info: " + rows.length + " values" + (copied ? " copied (" + p.srvFmt + ")" : " dumped to console (clipboard blocked)") + ", copy rows below", 5, copied ? "success" : "warning", "Server Info");
+}
+// reads static storage directly (fieldGetStaticValue), so it never runs a class's static constructor and can't crash
+// the game: it only misses a value whose class hasn't initialised yet. budget-capped so a huge obfuscated copy can't
+// hang. returns [source, url, kind] where kind is "discord" (a discord webhook) or "url". scans static string and
+// static string[] fields (webhooks are often held in a list). NOTE: a webhook assembled at runtime, base64-encoded or
+// split across fields (id and token apart) won't show as one url - this only finds it when the literal is in the code
+var DISCORD_RE = /(?:https?:\/\/)?(?:\w+\.)?discord(?:app)?\.com\/api\/(?:v\d+\/)?webhooks\/\d+\/[\w-]+/i;
+var URL_RE = /https?:\/\/[^\s"'<>\\]+/;
+function srvClassify(v) {
+    if (!v || v.length > 2000) return null;
+    var d = v.match(DISCORD_RE); if (d) return [d[0].indexOf("http") === 0 ? d[0] : "https://" + d[0], "discord"];
+    var u = v.match(URL_RE); if (u) return [u[0], "url"];
+    return null;
+}
+function srvScanUrls() {
+    var out = [], seen = {}, img0 = cs(), budget = 160000;
+    var classes = opt(function () { return img0 && img0.classes; }, null);
+    if (!classes) return out;
+    function take(src, v) { var c = srvClassify(v); if (c && !seen[c[0]]) { seen[c[0]] = 1; out.push([src, c[0], c[1]]); } }
+    for (var i = 0; i < classes.length && budget > 0 && out.length < 60; i++) {
+        var fs = opt(function () { return classes[i].fields; }, null);
+        if (!fs) continue;
+        for (var j = 0; j < fs.length && budget > 0; j++) {
+            var fd = fs[j], tn = fd.type.name;
+            if (!fd.isStatic) continue;
+            if (tn === "System.String") { budget--; take(classes[i].name + "." + fd.name, opt(function () { return str(fd.value); }, "")); }
+            else if (tn === "System.String[]") {
+                budget--;
+                var arr = opt(function () { return fd.value; }, null);
+                for (var a = 0; alive(arr) && a < arr.length && a < 64; a++) take(classes[i].name + "." + fd.name + "[" + a + "]", opt(function () { return str(arr.get(a)); }, ""));
+            }
+        }
+    }
+    return out;
+}
+// aligned label : value columns. Discord = ```ansi block, coloured (paste into Discord). Plain = text. Markdown = ### + bullets.
+// a note is dim after the value; a row whose label repeats the one above prints a blank label so values stack under it
+function srvPad(s, w) { s = String(s); while (s.length < w) s += " "; return s; }
+function srvIsSec(r) { return r[3] === "sec"; }
+function srvFormat(rows, fmt) {
+    var w = 0; rows.forEach(function (r) { if (!srvIsSec(r) && r[0].length > w) w = r[0].length; });
+    function lbl(r, i) { return (i > 0 && !srvIsSec(rows[i - 1]) && rows[i - 1][0] === r[0]) ? "" : r[0]; }
+    if (fmt === "Markdown") return "### GT Copy Server Info\n" + rows.map(function (r, i) {
+        if (srvIsSec(r)) return "\n**" + r[0] + "**";
+        var mark = r[3] === "discord" ? " (discord webhook)" : r[3] === "url" ? " (link)" : "";
+        var v = (r[1] ? "`" + r[1] + "`" : "(none)") + mark + (r[2] ? "  " + r[2] : "");
+        return lbl(r, i) ? "- **" + r[0] + "**: " + v : "  - " + v;
+    }).join("\n");
+    if (fmt === "Plain") return rows.map(function (r, i) {
+        if (srvIsSec(r)) return "\n== " + r[0] + " ==";
+        var mark = r[3] === "discord" ? " <<< WEBHOOK" : r[3] === "url" ? " <<<" : "";
+        return srvPad(lbl(r, i), w) + " : " + (r[1] || "(none)") + mark + (r[2] ? "   " + r[2] : "");
+    }).join("\n");
+    var E = "\u001b";
+    // found urls get a background: discord webhooks bold white on red (41), other urls bold black on orange (43)
+    var body = rows.map(function (r, i) {
+        if (srvIsSec(r)) return "\n" + E + "[1;4;33m" + r[0] + E + "[0m";
+        var hl = r[3] === "discord" || r[3] === "url";
+        var vcol = r[3] === "discord" ? "[1;37;41m" : r[3] === "url" ? "[1;30;43m" : "[0;37m";
+        var v = r[1] || "(none)"; var pv = hl ? " " + v + " " : v;
+        return E + "[1;36m" + srvPad(lbl(r, i), w) + E + "[0m : " + E + vcol + pv + E + "[0m" + (r[2] ? E + "[1;30m   " + r[2] + E + "[0m" : "");
+    }).join("\n");
+    return "```ansi\n" + E + "[1;32m===== GT Copy Server Info =====" + E + "[0m\n" + body + "\n```";
+}
+
+// ---- public player info
+// only in-game data: names this player used while you saw them, what they wear, and from PlayFab only the title display
+// name and the account's creation date. GetAccountInfo's PrivateInfo (email) and any location/IP data are never read
+var PUB = { by: {} };
+function pubOf(uid) { return PUB.by[uid] || (PUB.by[uid] = { names: [], fit: null, pf: null, busy: false, msg: "" }); }
+function pubSeen(uid, name) {
+    if (!uid) return;
+    var o = pubOf(uid);
+    if (name && o.names.indexOf(name) < 0) { o.names.push(name); if (o.names.length > 8) o.names.shift(); }
+}
+function pubLookup(e, uid) {
+    if (!uid) throw new Error(e.name + " has no user id in this room");
+    var o = pubOf(uid);
+    o.fit = opt(function () { return fitOfRig(rigOf(e.pl)).filter(function (n) { return n && n !== "null" && n !== "NOTHING"; }); }, null);
+    var api = pfApi(), m = api ? findM(api, "GetAccountInfo", 5) : null, K = tryClass(["PlayFab.ClientModels.GetAccountInfoRequest"], [pfImg()]);
+    if (!m || !K) { o.msg = "no PlayFab GetAccountInfo in this copy"; return; }
+    if (o.busy) return;
+    o.busy = true; o.msg = "asking PlayFab...";
+    var req = K.new(); req.field("PlayFabId").value = Il2Cpp.string(uid);
+    m.invoke(req,
+        Il2Cpp.delegate(m.parameters[1].type.class, function (r) {
+            o.busy = false;
+            try {
+                var ti = r.field("AccountInfo").value.field("TitleInfo").value;
+                o.pf = { name: opt(function () { return str(ti.field("DisplayName").value); }, ""),
+                         made: opt(function () { return str(ti.field("Created").value.box().method("ToString", 0).invoke()).split(" ")[0]; }, "") };
+                o.msg = "";
+            } catch (err) { o.msg = "PlayFab answer unreadable: " + err; }
+        }),
+        Il2Cpp.delegate(m.parameters[2].type.class, function (err) { o.busy = false; o.msg = "PlayFab: " + pfErrText(err).slice(0, 100); }),
+        NULL, NULL);
+}
+
 // ---- player tracker
 // a separate client (its own account: custom id + "_scout") waits on the master server and asks Photon's FindFriends
 // for the user ids you list: it answers online / offline and the room each one is in (private rooms too). Auto Join
@@ -4489,11 +5942,15 @@ function trkHook() {
     var LBC = tryClass(["Photon.Realtime.LoadBalancingClient"], [rtImg()]);
     var m = LBC && findM(LBC, "OnOperationResponse", 1); if (!m) throw new Error("no LoadBalancingClient.OnOperationResponse");
     var getItem = null;
+    log("tracker: hooked " + m.class.name + "." + m.name + " @ " + m.virtualAddress);
     Interceptor.attach(m.virtualAddress, { onEnter: function (args) {
         try {
+            if (!TRK.anyOp) { TRK.anyOp = 1; log("tracker: OnOperationResponse fires (first: " + (TRK.b && TRK.b.cli && args[0].equals(TRK.b.cli.handle) ? "scout" : "other client") + ")"); }
             if (!TRK.b || !TRK.b.cli || !args[0].equals(TRK.b.cli.handle)) return;
             var resp = new Il2Cpp.Object(args[1]);
-            if ((Number(resp.field("OperationCode").value) & 0xff) !== 222) return;
+            var opc = Number(resp.field("OperationCode").value) & 0xff;
+            if (!(TRK.ops || (TRK.ops = {}))[opc]) { TRK.ops[opc] = 1; log("tracker: scout got op " + opc + " rc=" + Number(resp.field("ReturnCode").value)); }
+            if (opc !== 222) return;
             var rc = Number(resp.field("ReturnCode").value);
             if (rc !== 0) { TRK.msg = "FindFriends error " + rc + ": " + str(resp.field("DebugMessage").value); log("tracker: " + TRK.msg); return; }
             var pars = resp.field("Parameters").value;
@@ -4508,8 +5965,9 @@ function trkHook() {
                 TRK.res[id] = { online: online, room: rn, at: now };
                 if (p.trackAuto && rn && rn !== trans.key && !TRK.join && now - TRK.joinedAt > 20000) TRK.join = { room: rn, who: nm };
             });
+            if (!TRK.okLogged) { TRK.okLogged = true; log("tracker: FindFriends works, first reply: " + JSON.stringify(TRK.res)); }
             TRK.msg = "checked " + TRK.asked.length + " id(s) at " + new Date(now).toTimeString().slice(0, 8);
-        } catch (e) { TRK.msg = "reading FindFriends failed: " + e; }
+        } catch (e) { TRK.msg = "reading FindFriends failed: " + e; if (!TRK.readErr) { TRK.readErr = 1; log("tracker: " + TRK.msg); } }
     } });
     TRK.hooked = true;
 }
@@ -4528,7 +5986,28 @@ function trkScoutStep(b, now) {
     var m = findM(b.cli.class, "OpFindFriends", 2); if (!m) throw new Error("no OpFindFriends in this copy");
     var S = Il2Cpp.corlib.class("System.String");
     TRK.asked = ids;
-    m.bind(b.cli).invoke(Il2Cpp.array(S, ids.map(function (x) { return Il2Cpp.string(x); })), NULL);
+    var sent = m.bind(b.cli).invoke(Il2Cpp.array(S, ids.map(function (x) { return Il2Cpp.string(x); })), NULL);
+    if (!TRK.sentLogged) { TRK.sentLogged = true; log("tracker: OpFindFriends sent=" + sent + " state=" + opt(function () { return String(b.cli.method("get_State").invoke()); }, "?")); }
+}
+// logs each new reason the tracker is idle once (the UI line alone left "it no work" undiagnosable)
+function trkWait(why) { if (TRK.msg === why) return; TRK.msg = why; log("tracker: " + why); }
+// the scout's replies have to be dispatched outside the menu's frame hook: Frida doesn't fire other hooks for calls
+// made inside one, so OnOperationResponse never saw a FindFriends reply. A script-thread timer does the scout's
+// send + dispatch once it is connected (Photon allows sending from another thread; the login stays on the main thread)
+function trkPump(b) {
+    if (TRK.iv && TRK.ivB === b) return true;
+    if (TRK.iv) clearInterval(TRK.iv);
+    TRK.ivB = b;
+    TRK.iv = setInterval(function () {
+        if (TRK.b !== b || !b.fx) { clearInterval(TRK.iv); TRK.iv = null; TRK.ivB = null; return; }
+        try {
+            if (!TRK.att) { Il2Cpp.domain.attach(); TRK.att = true; log("tracker: scout replies now dispatched on the script thread"); }
+            var fx = b.fx;
+            for (var k = 0; k < 8 && fx.send(); k++);
+            for (var k2 = 0; k2 < 50 && b.fx && fx.disp(); k2++);
+        } catch (e) { if (!TRK.pumpErr) { TRK.pumpErr = true; log("tracker: reply pump failed: " + e); } }
+    }, 100);
+    return true;
 }
 function trkTick(now) {
     if (!p.trackOn) { if (TRK.b) botStop(TRK.b, "off"); return; }
@@ -4537,9 +6016,12 @@ function trkTick(now) {
         if (j.room !== trans.key) { log("tracker: joining " + j.who + " in " + j.room); notify("joining " + j.who + " in " + j.room, 4, "info", "Tracker"); safe("tracker join", function () { joinCode(j.room); }); }
     }
     if (TRK.b) { try { botStep(TRK.b, now); } catch (e) { botStop(TRK.b, "tick: " + e); } return; }
-    if (now < TRK.retryAt || !trkIds().length) return;
-    if (!/Joined|ConnectedToMaster|JoinedLobby/.test(netState())) return;   // let the game's own connection come up first
+    if (now < TRK.retryAt) return;
+    if (!trkIds().length) { trkWait("no user ids to track"); return; }
+    var st = netState();
+    if (!/Joined|ConnectedToMaster|JoinedLobby/.test(st)) { trkWait("waiting for the game's Photon connection (" + st + ")"); return; }   // let the game's own connection come up first
     TRK.retryAt = now + 30000;
+    log("tracker: starting scout for " + trkIds().length + " id(s)");
     try { trkStart(); } catch (e) { TRK.msg = String(e); log("tracker: " + e); }
 }
 
@@ -5223,6 +6705,17 @@ function boardBtns(o, e) {
     }
     e.btns.forEach(function (b) { var t = b.t.target; if (alive(t)) t.method("set_localScale").invoke(mul3(b.s, p.boardBtnSize)); });
 }
+// master fight tracker for the board: samples who's master every 100 ms; a player who gains master 3+ times in 30 s
+// is running always master / master spam and gets a mark (master leaving hands it over once, that never counts)
+var MW = { at: 0, last: -1, gains: {} };
+function masterWatch(now) {
+    if (!p.boardInfo || !p.boardMaster || !inRoom()) { MW.last = -1; return; }
+    if (now - MW.at < 100) return; MW.at = now;
+    var mc = opt(function () { return Number(room().method("get_MasterClientId").invoke()); }, -1);
+    if (mc > 0 && MW.last > 0 && mc !== MW.last) (MW.gains[mc] = MW.gains[mc] || []).push(now);
+    MW.last = mc;
+}
+function masterFighter(a, now) { var g = MW.gains[a]; if (!g) return false; MW.gains[a] = g = g.filter(function (x) { return now - x < 30000; }); return g.length >= 3; }
 function boardStep(now) {
     if (!p.boardInfo) { if (Object.keys(BI.set).length) boardOff(); return; }
     if (now - BI.at < 500 || !sbfSetup()) return;
@@ -5240,6 +6733,7 @@ function boardStep(now) {
         var a = actor(pl), base = pname(pl), st = ins.by[a], tags = [];
         if (p.boardIt && opt(function () { return isTagged(pl); }, false)) tags.push("<color=#ff5a5a>IT</color>");
         if (p.boardMaster && opt(function () { return !!pl.method("get_IsMasterClient").invoke(); }, false)) tags.push("<color=#ffe45c>M</color>");
+        if (p.boardMaster && masterFighter(a, now)) tags.push("<color=#ff9a3c>M-FIGHT</color>");
         var fps = a === me ? CP.fps : st ? st.fps : null;
         if (p.boardFps && fps !== null && fps !== undefined) tags.push(Math.round(fps) + "fps");
         if (p.boardFlags && st && st.flags.length) tags.push("<color=#ff7ac8>!" + st.flags.length + " " + String(st.flags[0][0]).slice(0, 18) + "</color>");
@@ -5268,7 +6762,19 @@ function boardOff() {
     BI.set = {};
 }
 
+// every 30 s while the plugin's frame cost is noticeable: average ms per frame, player count and the heaviest steps
+var perfLogAt = 0;
+function perfLogStep() {
+    var now = Date.now(); if (now - perfLogAt < 30000 || perfHist.length < 60) return;
+    perfLogAt = now;
+    var avg = perfHist.reduce(function (a, b) { return a + b; }, 0) / perfHist.length;
+    if (avg < 2) return;
+    var top = Object.keys(perf).filter(function (k) { return k !== "perf log"; }).sort(function (a, b) { return perf[b].avg - perf[a].avg; }).slice(0, 8);
+    log("perf: " + avg.toFixed(1) + " ms/frame, " + opt(function () { return rigsNow().list.length; }, "?") + " other rigs; " + top.map(function (k) { return k + " " + perf[k].avg.toFixed(1) + " (max " + perf[k].max + ")"; }).join(", "));
+}
 onFrame(function () {
+    perfHist.push(perfTick); perfTick = 0; if (perfHist.length > 120) perfHist.shift();
+    safe("perf log", perfLogStep);
     safe("playfab", pfTick);
     if (!init()) return;
     if (BOT.list.length || BOT.pending) safe("bots", botsTick);
@@ -5286,9 +6792,16 @@ onFrame(function () {
         // the getter hands back an enum wrapper: compare it as text (Number() of it is NaN, which never equals itself
         // and kept the plugin paused forever in v2.6)
         var st = opt(function () { return String(pn("get_NetworkClientState")); }, "?");
-        if (st !== trans.st) { if (trans.st !== undefined) trans.quietUntil = Math.max(trans.quietUntil, now + 3000); trans.st = st; }
+        // only joining / being in a room pauses: out of a room Photon can cycle states for ages (reconnects, lobby)
+        if (st !== trans.st) { if (trans.st !== undefined && (rk !== "none" || /join/i.test(st))) trans.quietUntil = Math.max(trans.quietUntil, now + 3000); trans.st = st; }
     }
-    if (now < trans.quietUntil) { safe("silhouettes", ghostsHide); return; }
+    if (now < trans.quietUntil) {
+        // own-body movement is safe while the room tears down / spawns; network and scene scans wait
+        if (rk === "none") { safe("extras any", function () { extrasAnyStep(now, dt); }); safe("move+", function () { moveExtraStep(dt); }); safe("move", function () { movementStep(dt); }); }
+        safe("silhouettes", ghostsHide); return;
+    }
+    safe("auto rejoin", function () { rejoinStep(now); });
+    safe("lobby hop", function () { hopStep(now); });
     // not fully in a room (lobby, leaving, joining): only local stuff runs. Network spam during a join was the
     // second-join freeze (projectile spam kept firing at a game manager that was being torn down)
     safe("extras any", function () { extrasAnyStep(now, dt); });
@@ -5300,6 +6813,19 @@ onFrame(function () {
     safe("computer", function () { compStep(now, dt); });
     safe("board", function () { boardStep(now); });
     safe("watch hud", function () { watchStep(now); });
+    // local only (own rig / map / cosmetics): run in the lobby too, no room needed
+    safe("flood block", function () { fbStep(now); });
+    safe("rigmods", function () { rigModStep(now); });
+    safe("below", belowStep);
+    safe("tryon", function () { tryOnStep(now); });
+    safe("keepunl", function () { keepUnlockedStep(now); });
+    safe("season", function () { ssApply(false); });
+    safe("snowballs", function () { snowStep(now); });
+    safe("sky", function () { skyStep(now); });
+    safe("all maps", function () { allMapsStep(now); });
+    safe("collider view", function () { colStep(now); });
+    safe("wireframe", function () { wireStep(now); });
+    safe("heat map", function () { heatStep(now); });
     if (rk === "none") {
         safe("move+", function () { moveExtraStep(dt); });
         safe("move", function () { movementStep(dt); });
@@ -5309,22 +6835,21 @@ onFrame(function () {
     }
     safe("info", function () { infoStep(now); });
     safe("gorillanot", function () { gnStep(now); });
+    if (p.repLog) safe("report log", repHook);
     safe("record", function () { recTick(now); });
-    safe("clones", function () { cloneStep(now); });
     safe("extras room", function () { extrasRoomStep(now, dt); });
     safe("tagqueue", tagQueueStep);
     safe("spam", function () { spamStep(now); });
     safe("gun", function () { gunStep(now); });
     safe("proj", function () { projStep(now); });
     safe("modes", function () { modesStep(now); });
-    safe("rigmods", function () { rigModStep(now); });
-    safe("below", belowStep);
     safe("tracers", tracerStep);
-    safe("tryon", function () { tryOnStep(now); });
-    safe("keepunl", function () { keepUnlockedStep(now); });
     safe("name cycle", function () { nameStep(now); });
+    safe("master watch", function () { masterWatch(now); });
     safe("always master", function () { alwaysMasterStep(now); });
+    safe("shield", function () { shieldStep(now); });
     safe("protection", function () { guardStep(now); });
+    safe("lag detector", function () { lagDetStep(now); });
     safe("move+", function () { moveExtraStep(dt); });
     safe("move", function () { movementStep(dt); });
     safe("silhouettes", function () { ghostStep(now); });
@@ -5339,14 +6864,17 @@ onDisable(function () {
     try { sbfOff(); } catch (e) {}
     try { if (QL.applied) { p.quietLogs = false; quietLogsStep(); } } catch (e) {}
     try { guardOff(); } catch (e) {}
+    try { lagDetOff(); } catch (e) {}
+    try { fbOff(); } catch (e) {}
     try { unpark(); } catch (e) {}
     try { p.tracers = false; tracerStep(); } catch (e) {}
+    try { espClear(); heatOff(); colOff(); wireOff(); if (TRK.iv) { clearInterval(TRK.iv); TRK.iv = null; } } catch (e) {}
+    try { pvFree(); } catch (e) {}
     try { if (G.ok) { p.nameCycle = false; nameStep(Date.now()); } } catch (e) {}
     try { if (G.ok) { p.bigTryOn = false; tryOnStep(Date.now()); } } catch (e) {}
     try { if (G.ok) { p.headMod = "Off"; p.noHands = false; rigModStep(Date.now()); if (rg.below) modRigs().forEach(function (r) { r.method("set_enabled").invoke(true); }); } } catch (e) {}
     try { gunPlatsClear(); } catch (e) {}
     try { ghostsClear(); } catch (e) {}
-    try { if (G.ok && inRoom()) { cloneClear(); npcClear(); } } catch (e) {}
     try { if (G.ok) extrasOff(); } catch (e) {}
     if (!G.ok) return;
     try { if (SZ.on) sizeOff(); } catch (e) {}
@@ -5360,6 +6888,7 @@ onDisable(function () {
 });
 
 function rpcHas(klass, name) { return klass && hasM(klass, name) ? name : null; }
+var plPick = { a: -1, r: { v: 0 } };
 plugin.topBar(function (ui) {
     if (!G.ok || !inRoom()) return;
     if (ui.button("Disconnect##gtc_dc")) run(photonDisconnect);
@@ -5368,8 +6897,25 @@ tab(function (ui) {
     ui.separator();
     ui.text("PLAYERS");
     if (!info.players.length) ui.textDisabled(inRoom() ? "nobody else here" : "join a room to see players");
+    // one list with everyone (their in-game colour as the avatar), actions below for the picked player
+    if (info.players.length && ui.listBox) {
+        var pi = info.players.map(function (e) { return e.a; }).indexOf(plPick.a);
+        plPick.r.v = pi < 0 ? 0 : pi;
+        ui.listBox("Players##gtc_pl", plPick.r, info.players.map(function (e) {
+            var tags = [e.tagged ? "IT" : "", e.master ? "master" : "", mh.muted[e.a] ? "muted" : "", mh.hidden[e.a] ? "hidden" : "", stk.actor === e.a ? "stalking" : ""].filter(Boolean);
+            return { label: e.name, sub: "#" + e.a + (tags.length ? "   " + tags.join(", ") : ""), color: e.col ? [e.col[0], e.col[1], e.col[2], 1] : undefined };
+        }), { rows: Math.min(6, info.players.length) });
+        plPick.a = (info.players[plPick.r.v] || info.players[0]).a;
+        if (p.plPreview && ui.image) {
+            PV.want = Date.now();
+            if (PV.a !== plPick.a) { PV.a = plPick.a; PV.at = 0; }
+            if (PV.at && PV.rt && alive(PV.rt)) ui.image(PV.rt, 150, 150); else ui.textDisabled("preview loading...");
+        }
+    }
+    info.players.forEach(function (e) { var s1 = ins.by[e.a]; if (s1 && s1.uid) pubSeen(s1.uid, e.name); });
     info.players.forEach(function (e) {
-        ui.text((e.tagged ? "[IT] " : "") + (e.master ? "[M] " : "") + e.name + "  #" + e.a);
+        if (ui.listBox && e.a !== plPick.a) return;
+        if (!ui.listBox) ui.text((e.tagged ? "[IT] " : "") + (e.master ? "[M] " : "") + e.name + "  #" + e.a);
         var id = "##" + e.a;
         if (p.inspect) {
             var s0 = ins.by[e.a];
@@ -5377,9 +6923,16 @@ tab(function (ui) {
             if (s0 && s0.fing) ui.textDisabled("  " + fingerStr(s0.fing));
             if (s0 && s0.props.length) ui.textDisabled("  props: " + s0.props.map(function (kv) { return kv[0] + "=" + kv[1]; }).join(", ").slice(0, 120));
             if (s0 && s0.flags.length) ui.textDisabled("  " + s0.flags.map(function (f) { return f[0]; }).join("; "));
+            var pu = s0 && s0.uid ? PUB.by[s0.uid] : null;
+            if (pu && pu.names.length > 1) ui.textDisabled("  names seen: " + pu.names.join(", ").slice(0, 120));
+            if (pu && pu.pf) ui.textDisabled("  playfab name: " + (pu.pf.name || "(none)") + (pu.pf.made ? "   account made " + pu.pf.made : ""));
+            if (pu && pu.fit) ui.textDisabled("  wearing: " + (pu.fit.join(", ") || "nothing").slice(0, 140));
+            if (pu && pu.msg) ui.textDisabled("  " + pu.msg);
             if (ui.button("Mod Check" + id)) run(function () { notify(modReport(e).join("\n"), 8, "info", "Mod Check"); });
+            ui.sameLine(); if (ui.button("Public Info" + id)) run(function () { pubLookup(e, (ins.by[e.a] || {}).uid || opt(function () { return str(e.pl.method("get_UserId").invoke()); }, "")); });
             if (isMaster() && mgr() && fieldOf(mgr(), ["currentTarget"])) { ui.sameLine(); if (ui.button("Make My Target" + id)) run(function () { huntSetTarget(e.pl); }); }
         }
+        if (ui.copyText) ui.copyText("User ID" + id, opt(function () { return str(e.pl.method("get_UserId").invoke()); }, ""));
         if (ui.button("Tag" + id)) run(function () { if (isMaster()) masterTag(e.pl); else tagStart([e.pl]); });
         ui.sameLine(); if (ui.button("Vibrate" + id)) run(function () { vibrate(e.pl); });
         ui.sameLine(); if (ui.button("Slow" + id)) run(function () { slow(e.pl); });
@@ -5387,12 +6940,14 @@ tab(function (ui) {
         ui.sameLine(); if (ui.button("TP" + id)) run(function () { var r = rigOf(e.pl); if (!r) throw new Error("no rig"); teleportHeadTo(add3(rigBody(r), [0, 0.5, 0])); });
         ui.sameLine(); if (ui.button("Give Master" + id)) run(function () { setMaster(e.pl); });
         ui.sameLine(); if (ui.button("Track" + id)) run(function () { trkAdd(opt(function () { return str(e.pl.method("get_UserId").invoke()); }, ""), e.name); });
-        ui.sameLine(); if (ui.button("ID" + id)) run(function () { var uid = opt(function () { return str(e.pl.method("get_UserId").invoke()); }, "?"); console.log("[id] " + e.name + "  actor " + e.a + "  user " + uid); notify(e.name + ": " + uid, 6, "info", "Player ID"); });
+        if (!ui.copyText) { ui.sameLine(); if (ui.button("ID" + id)) run(function () { var uid = opt(function () { return str(e.pl.method("get_UserId").invoke()); }, "?"); console.log("[id] " + e.name + "  actor " + e.a + "  user " + uid); notify(e.name + ": " + uid, 6, "info", "Player ID"); }); }
         if (isMaster()) { ui.sameLine(); if (ui.button("Untag" + id)) run(function () { untag(e.pl); }); }
         if (ui.button("Orbit" + id)) run(function () { rideStart(e.pl, "Orbit"); });
         ui.sameLine(); if (ui.button("Ride" + id)) run(function () { rideStart(e.pl, "Ride"); });
         ui.sameLine(); if (ui.button("Copy" + id)) run(function () { rideStart(e.pl, "Copy"); });
         if (isMaster()) { ui.sameLine(); if (ui.button("Try Kick" + id)) run(function () { kick(e.pl); }); }
+        ui.sameLine(); if (ui.button("Rename" + id)) run(function () { renamePlayer(e.pl, p.forceName); });
+        if (isMaster()) { ui.sameLine(); if (ui.button("Remove Rig" + id)) run(function () { removeRig(e.pl); }); }
         if (ui.button((stk.actor === e.a ? "Unstalk" : "Stalk") + id)) run(function () { if (stk.actor === e.a) stk.actor = -1; else { stk.actor = e.a; stk.name = e.name; notify("stalking " + e.name, 3, "info", "Stalk"); } });
         ui.sameLine(); if (ui.button("Steal Name" + id)) run(function () { stealName(e.pl); });
         ui.sameLine(); if (ui.button("Steal Colour" + id)) run(function () { stealColor(e.pl); });
@@ -5401,6 +6956,15 @@ tab(function (ui) {
         ui.sameLine(); if (ui.button((mh.muted[e.a] ? "Unmute" : "Mute") + id)) run(function () { if (mh.muted[e.a]) delete mh.muted[e.a]; else mh.muted[e.a] = 1; mh.at = 0; });
         ui.sameLine(); if (ui.button((mh.hidden[e.a] ? "Unhide" : "Hide") + id)) run(function () { if (mh.hidden[e.a]) delete mh.hidden[e.a]; else mh.hidden[e.a] = 1; mh.at = 0; });
     });
+    if (p.repLog && (REP.list.length || REP.err)) {
+        ui.separator();
+        ui.text("REPORT LOG" + (REP.err ? "   " + REP.err : ""));
+        REP.list.slice(0, 10).forEach(function (r) {
+            var t = ("0" + r.at.getHours()).slice(-2) + ":" + ("0" + r.at.getMinutes()).slice(-2) + ":" + ("0" + r.at.getSeconds()).slice(-2);
+            ui.text((r.me ? "[YOU] " : "") + t + "  " + r.reason + "  ->  " + (r.nick || "?"));
+        });
+        if (REP.list.length && ui.button("Clear##gtc_rep")) REP.list = [];
+    }
     if (rbz.scanning || Object.keys(rbz.map).length) {
         ui.separator();
         var rl = Object.keys(rbz.map).map(function (k) { return rbz.map[k]; }).sort(function (x, y) { return y.n - x.n; });
@@ -5422,14 +6986,29 @@ tab(function (ui) {
     }
     ui.separator();
     ui.text("STATUS");
+    if (ui.copyText && trans.key && trans.key !== "none") ui.copyText("Room code##gtc_room", trans.key);
+    if (srv.rows.length) {
+        ui.separator();
+        ui.text("SERVER INFO  (" + srv.rows.length + " values" + (p.srvScanUrls ? ", " + srv.urls + " url" + (srv.urls === 1 ? "" : "s") : "") + ")");
+        if (ui.setClipboard && ui.button("Copy All (" + p.srvFmt + ")##gtc_srvall")) run(function () { var ok = ui.setClipboard(srvFormat(srv.rows, p.srvFmt)); notify(ok ? "copied " + srv.rows.length + " values (" + p.srvFmt + ")" : "clipboard blocked in this copy (see console)", 3, ok ? "success" : "warning", "Server Info"); });
+        srv.rows.forEach(function (r, i) {
+            if (r[3] === "sec") { ui.textDisabled(r[0]); return; }
+            var lab = (i > 0 && srv.rows[i - 1][3] !== "sec" && srv.rows[i - 1][0] === r[0]) ? "" : r[0];
+            var shown = (r[1] ? r[1].slice(0, 44) + (r[1].length > 44 ? "..." : "") : "(none)") + (r[2] ? "  " + r[2] : "");
+            if (ui.copyText) ui.copyText(lab + (lab ? ": " : "  ") + shown + "##srv" + i, r[1] || "");
+            else ui.text(lab + (lab ? ": " : "  ") + shown);
+        });
+    }
     if (p.pfLogin || pfs.msg) ui.text("playfab: " + (pfs.msg || (pfs.hooked ? "waiting for login" : "PlayFab not loaded yet")) + (pfs.redirected ? "   redirected " + pfs.redirected + "x" : "") + (pfs.hookErr ? "   hook error: " + pfs.hookErr.slice(0, 60) : ""));
+    if (ui.copyText) ui.copyText("My user ID##gtc_me", opt(function () { return str(pn("get_LocalPlayer").method("get_UserId").invoke()); }, ""));
     if (pfs.uid) ui.text("photon user id: set " + pfs.uid + ", room sees " + opt(function () { return str(pn("get_LocalPlayer").method("get_UserId").invoke()); }, "(not connected)"));
     if (BOT.list.length || BOT.pending) { ui.text("bots: " + BOT.list.length + (BOT.pending ? " (+" + BOT.pending + " waiting)" : "") + "   " + BOT.msg); BOT.list.forEach(function (b) { ui.text("  " + botName(b) + ": " + b.msg); }); }
     if (p.trackOn || trkIds().length) {
         ui.separator(); ui.text("TRACKER  " + (TRK.b ? TRK.b.msg : p.trackOn ? "starting..." : "off") + (TRK.msg ? "   " + TRK.msg : ""));
         trkIds().forEach(function (uid, i) {
             var r0 = TRK.res[uid], nm = (TRK.names && TRK.names[uid]) || uid;
-            ui.text(nm + "   " + (!r0 ? "?" : r0.room ? "in " + r0.room : r0.online ? "online (not in a room)" : "offline"));
+            if (ui.copyText) ui.copyText(nm + " (" + (!r0 ? "?" : r0.room ? "in " + r0.room : r0.online ? "online" : "offline") + ")##trk" + i, uid);
+            else ui.text(nm + "   " + (!r0 ? "?" : r0.room ? "in " + r0.room : r0.online ? "online (not in a room)" : "offline"));
             if (r0 && r0.room && r0.room !== trans.key) { ui.sameLine(); if (ui.button("Join##trk" + i)) run(function () { joinCode(r0.room); }); }
         });
     }
@@ -5448,13 +7027,13 @@ tab(function (ui) {
     ui.text("slowest steps (last 5 s): " + (slowSteps.length ? slowSteps.map(function (x) { return x[0] + " " + x[1].max + "ms (avg " + x[1].avg.toFixed(1) + ")"; }).join(", ") : "all under 3 ms"));
     var blocked = Object.keys(pg.blockUntil).filter(function (k) { return pg.blockUntil[k] > Date.now(); }).map(nameOfActor);
     if (Date.now() < trans.quietUntil) ui.text("room changing: plugin paused");
-    else if (trans.key === "none") ui.text("not in a room: network mods wait until you join");
+    else if (trans.key === "none") ui.text("not in a room: movement / visual / map mods run, network mods wait until you join");
     ui.text("protection: " + (pg.on ? (Date.now() < pg.graceUntil ? "on (join grace)" : "on") : (pg.failed ? "unavailable" : "off")) + "   events dropped " + pg.dropped + (pg.evErr ? "   game OnEvent errors " + pg.evErr : "") + (blocked.length ? "   blocking " + blocked.join(", ") : ""));
+    if (p.rigShield || p.punish !== "Off") ui.text("shield: " + (SH.err ? "unavailable (" + SH.err.slice(0, 80) + ")" : SH.hook ? "on" : "off") + "   rig destroys blocked " + SH.rigHits + "   punished " + SH.punished);
     if (p.alwaysMaster) ui.text("always master: " + (isMaster() ? "you are master" : "taking it back") + "   got it " + am.wins + "x, lost it " + am.lost + "x, " + am.tries + " requests");
     ui.text("copy era: " + G.era + "   materials: " + matCount() + "   RPCs sent: " + rpcCount);
     ui.text("RPCs this copy has: " + (rpcs.join(", ") || "none found yet (join a room)"));
     if (tq.list.length) ui.text("tagging " + (tq.i + 1) + "/" + tq.list.length);
-    if (cl.list.length || cl.npcs.length || cl.prefab) ui.text("clones: " + cl.list.length + "/" + p.cloneCap + "  NPCs: " + cl.npcs.length + (cl.prefab ? "  rig prefab: " + cl.prefab : ""));
     if (pf.list.length || p.prefabName) ui.text("prefab: " + opt(prefabName, "?") + "  (" + pf.list.length + " scanned, " + pf.alive.length + " alive)");
     if (proj.sent) ui.text("projectiles sent: " + proj.sent + "   last: " + proj.lastName + " " + ((Date.now() - proj.lastAt) / 1000).toFixed(1) + " s ago");
     if (proj.list) ui.text("projectile: " + (proj.list.length ? (p.projRainbow ? "random" : proj.list[Math.min(p.projIdx, proj.list.length - 1)].name) + "  (" + proj.list.length + " in pool)" : "no pool in this copy"));
@@ -5464,4 +7043,4 @@ tab(function (ui) {
     else ui.text("errors: none so far");
 });
 
-log("gtag copies plugin v3.9 loaded");
+log("gtag copies plugin v3.20 loaded");

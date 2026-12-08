@@ -19,6 +19,8 @@
      "desc": "gorilla_tag.js v3.3 - Gorilla Tag (com.AnotherAxiom.GorillaTag) plugin for the universal menu: self-only movement, rig poses, ESP styles, visuals and projectile tools, ported from the J0ker / Seralyth / hamburbur sources."},
     {"id": "gtag-copies", "name": "Gorilla Tag Copies", "files": ["gtag_copies.js"],
      "desc": null},
+    {"id": "gtag-anticheat", "name": "Gorilla Tag Copies: Anti-Cheat", "files": ["gtag_anticheat.js"],
+     "desc": "Anti-cheat neutralizer for Gorilla Tag copies (split out of Gorilla Tag Copies). Finds PEPSI-style anti-cheats (AntiModders, CokesAntiCheat, VEXX, integrity / APK-modified checks) and turns their kicks + reports into log lines. Stays idle on copies that have none. Works next to Gorilla Tag Copies."},
     {"id": "gtag-pcbots", "name": "Gorilla Tag Copies: PC Bots", "files": ["gtag_pcbots.js"],
      "desc": "PC-hosted bots for Gorilla Tag copies, controlled from the headset. Needs the pcbots program running on your PC (connects to it through adb reverse on port 8791, or a LAN address). Each bot is its own Photon client and PlayFab account on the PC, so the headset pays nothing: spawn, formations, dance moves, looks, replay, soundboard, tracker; they follow you between rooms. Works next to Gorilla Tag Copies."},
     {"id": "gtag-horror", "name": "Gorilla Tag Horror", "files": ["gtag_horror.js"],

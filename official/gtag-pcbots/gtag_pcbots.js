@@ -19,7 +19,16 @@
 var X = ui.read3;
 var DANCE_MOVES = ["Bounce", "Spin", "Sway", "Stadium Wave", "Conga", "Hop Spin", "Shuffle", "Pogo", "Wobble", "Random"];
 var NAMES_FORM = ["Orbit", "Ring", "Line Behind", "In Front", "Side", "Wall", "Tower", "Swarm", "Follow Path", "On Me"];
-var p = props([
+// short selects become radio rows, small int ranges become - / + steppers (menus before v1.12 ignore style)
+function autoStyle(defs) {
+    defs.forEach(function (d) {
+        if (!d || d.style) return;
+        if (d.type === "select" && d.options && d.options.length >= 2 && d.options.length <= 4 && d.options.join("").length <= 24) d.style = "radio";
+        else if (d.type === "int" && d.max - d.min <= 64) d.style = "input";
+    });
+    return defs;
+}
+var p = props(autoStyle([
     { type: "label", label: "More Settings (you can ignore these)", section: true },
     { type: "label", label: "PC Link" },
     { type: "bool", key: "pcOn", label: "Connect To PC", default: true, desc: "connects to the pcbots program (~/Mods/pcbots/run.sh) through adb reverse. bots already in the room stay there if the link drops" },
@@ -52,10 +61,8 @@ var p = props([
     { type: "label", label: "Bot Looks" },
     { type: "bool", key: "lookOnJoin", label: "Copy My Look On Join", default: true, desc: "your colour, fit and properties a few seconds after each bot joins" },
     { type: "button", label: "Bots Copy My Colour", onClick: function () { run(function () { botsColor(myColor(), -1); }); } },
-    { type: "float", key: "bR", label: "Bot Red", min: 0, max: 1, default: 0.2, decimals: 2 },
-    { type: "float", key: "bG", label: "Bot Green", min: 0, max: 1, default: 0.6, decimals: 2 },
-    { type: "float", key: "bB", label: "Bot Blue", min: 0, max: 1, default: 1, decimals: 2 },
-    { type: "button", label: "Set Bot Colour", onClick: function () { run(function () { botsColor([p.bR, p.bG, p.bB], -1); }); } },
+    { type: "color", key: "bCol", label: "Bot Colour", default: [0.2, 0.6, 1, 1], alpha: false },
+    { type: "button", label: "Set Bot Colour", onClick: function () { run(function () { botsColor([p.bCol[0], p.bCol[1], p.bCol[2]], -1); }); } },
     { type: "bool", key: "rainbow", label: "Rainbow Bots", default: false, desc: "the bots stay at the colour stump and cycle colours" },
     { type: "button", label: "Bots Copy My Fit", onClick: function () { run(function () { botsFit(myFit()); }); } },
     { type: "button", label: "Copy My Properties To Bots", onClick: function () { run(function () { send({ t: "props", bot: -1, props: myProps() }); }); } },
@@ -84,7 +91,7 @@ var p = props([
     { type: "text", key: "trackIds", label: "User IDs (comma separated)", default: "" },
     { type: "int", key: "trackSec", label: "Check Every (s)", min: 5, max: 120, default: 20 },
     { type: "bool", key: "trackAuto", label: "Auto Join Them", default: false },
-]);
+]));
 
 // ------------------------------------------------------------------------------------------
 // basics
@@ -207,7 +214,7 @@ function walkable(a, b) {
     }
     for (var k = 1; k * 0.75 < len; k++) {
         var f = k * 0.75 / len, at = [a[0] + dx * f, a[1] + (b[1] - a[1]) * f, a[2] + dz * f], y = groundY(at);
-        if (y === null || at[1] - y > 1.5) return false;
+        if (y === null || at[1] - y > 1.0) return false;   // points are at body height (ground + 0.5): no drop over 0.5 m, so no shortcuts off a ramp's edge
     }
     return true;
 }
@@ -582,14 +589,19 @@ function myProps() {
     return { t: "h", v: out };
 }
 // where the ghosts live, by the map's own object names. an area that isn't loaded is found once you go there
-var SPOT = { names: { bridge: "bridge", mirror: "mirrors2 (1)", mines: "Reflection Probe Cave Mines" }, at: {}, sent: {}, t: 0 };
+var SPOT = { names: { bridge: "bridge", mirror: "mirrors2 (1)", mines: "Reflection Probe Cave Mines" }, parents: { bridge: "ForestObjects" }, at: {}, sent: {}, t: 0 };
 var LIVES = { PBBV: "the forest bridge", DAISY09: "the top of the stump", J3VU: "the stump", BANSHEE: "the forest treehouse", TIPTOE: "the forest", RUN: "the forest", ENDISHERE: "the city mirror", STATUE: "the mines" };
 function spotStep(now) {
     if (now - SPOT.t < 5000) return;
     SPOT.t = now;
     var out = {}, any = false;
     Object.keys(SPOT.names).forEach(function (k) {
-        if (!SPOT.at[k]) { var go = C.GO.method("Find", 1).invoke(Il2Cpp.string(SPOT.names[k])); if (alive(go)) SPOT.at[k] = pos3(go); }
+        if (!SPOT.at[k]) {
+            var go = C.GO.method("Find", 1).invoke(Il2Cpp.string(SPOT.names[k]));
+            // GameObject.Find skips inactive objects; some copies (PEPSI) disable the bridge mesh but keep the forest layout
+            if (!alive(go) && SPOT.parents[k]) go = opt(function () { var par = C.GO.method("Find", 1).invoke(Il2Cpp.string(SPOT.parents[k])); return alive(par) ? tr(par).method("Find", 1).invoke(Il2Cpp.string(SPOT.names[k])) : null; }, null);
+            if (alive(go)) SPOT.at[k] = pos3(go);
+        }
         if (SPOT.at[k] && !SPOT.sent[k]) { SPOT.sent[k] = true; out[k] = SPOT.at[k]; any = true; }
     });
     if (any) send({ t: "spots", at: out });
@@ -648,6 +660,31 @@ function rigOfActor(a) {
         if (pv && opt(function () { return Number(pv.method("get_OwnerActorNr").invoke()); }, -1) === a) return { r: r, pv: pv };
     }
     return null;
+}
+// debug for the PEPSI "ghost sticks to me" bug: where this game actually draws each ghost's views, sent to the PC log
+var PROBE = { at: 0 };
+function probeStep(now) {
+    if (now - PROBE.at < 1000 || !L.status || !inRoom()) return;
+    PROBE.at = now;
+    var ghosts = L.status.bots.filter(function (x) { return x.ghost && x.actor > 0; }).map(function (x) { return x.actor; });
+    if (!ghosts.length) return;
+    var pvs = C.UObj.method("FindObjectsOfType", 1).invoke(C.PView.type.object), r = [];
+    for (var i = 0; pvs && i < pvs.length; i++) {
+        var pv = new Il2Cpp.Object(pvs.get(i).handle), a = opt(function () { return Number(pv.method("get_OwnerActorNr").invoke()); }, -1);
+        if (ghosts.indexOf(a) < 0) continue;
+        var go = pv.method("get_gameObject").invoke();
+        // rig state: why a ghost sits at 0,0,0 (2nd summon on PEPSI)
+        var rs = opt(function () {
+            var rig = goComp(go, C.VRRig); if (!rig) return " rig=none";
+            var sp = rig.field("syncPos").value;
+            return " active=" + go.method("get_activeInHierarchy").invoke() + " enabled=" + rig.method("get_enabled").invoke() +
+                " syncPos=" + [sp.field("x").value, sp.field("y").value, sp.field("z").value].map(function (v) { return Number(v).toFixed(1); }).join(",") +
+                " myPlayer=" + (rig.field("myPlayer").value.isNull() ? "null" : "set");
+        }, " rig=?");
+        r.push([a, opt(function () { return Number(pv.method("get_ViewID").invoke()); }, -1), opt(function () { return String(go.method("get_name").invoke()).replace(/"/g, ""); }, "?") + rs].concat(pos3(pv)));
+    }
+    var me = opt(function () { return pos3(C.Tagger.method("get_Instance").invoke()); }, null);
+    if (r.length) linkWrite({ t: "probe", r: r, me: me });
 }
 function targetStep(now) {
     if (TGT.actor < 0 || now - TGT.at < 100 || !inRoom()) return;
@@ -980,6 +1017,7 @@ onFrame(function () {
     safe("colour", function () { colorStep(now); });
     safe("looks", function () { lookStep(now); });
     safe("target", function () { targetStep(now); });
+    safe("probe", function () { probeStep(now); });
 });
 onDisable(function () { try { if (L.conn) linkDrop("plugin off"); } catch (e) {} });
 

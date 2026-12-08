@@ -31,7 +31,16 @@ var X = ui.read3;
 var PAL = { "Red": [1, 0.2, 0.2], "Orange": [1, 0.55, 0.15], "Yellow": [1, 0.9, 0.3], "Green": [0.35, 1, 0.45], "Cyan": [0.3, 0.85, 1], "Purple": [0.7, 0.45, 1], "Pink": [1, 0.45, 0.8], "White": [0.95, 0.95, 0.95] };
 var PAL_NAMES = Object.keys(PAL);
 
-var p = props([
+// short selects become radio rows, small int ranges become - / + steppers (menus before v1.12 ignore style)
+function autoStyle(defs) {
+    defs.forEach(function (d) {
+        if (!d || d.style) return;
+        if (d.type === "select" && d.options && d.options.length >= 2 && d.options.length <= 4 && d.options.join("").length <= 24) d.style = "radio";
+        else if (d.type === "int" && d.max - d.min <= 64) d.style = "input";
+    });
+    return defs;
+}
+var p = props(autoStyle([
     { type: "label", label: "Monster ESP" },
     { type: "bool", key: "esp", label: "Monster ESP", default: true, desc: "boxes on every monster, through walls" },
     { type: "bool", key: "tracers", label: "Monster Tracers", default: false },
@@ -79,7 +88,7 @@ var p = props([
     { type: "float", key: "flashAngle", label: "Flashlight Width", min: 20, max: 120, default: 60, decimals: 0 },
     { type: "bool", key: "noFog", label: "No Fog", default: false, desc: "turns fog off and disables the copy's own fog volume scripts that keep turning it back on" },
     { type: "button", label: "Rescan Monsters", onClick: function () { run(function () { S.scanned = false; scanClasses(); refresh(true); notify(mons.length + " monster(s) found", 3, "info", "Horror"); }); } },
-]);
+]));
 
 // ------------------------------------------------------------------------------------------
 // basics

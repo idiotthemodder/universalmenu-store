@@ -1,43 +1,31 @@
 // game: com.armoredpigstudios.beathimup
-// ╔══════════════════════════════════════════════════════════════════╗
-// ║  ⚡ THOOMS BUDDY BEATDOWN  ·  LITE  ⚡                            ║
-// ║  🥊 Buddy Beatdown plugin for the universal Frida menu (Quest 3) ║
-// ╚══════════════════════════════════════════════════════════════════╝
+// thooms buddy beatdown lite - a cut-down port of the THOOMS V34 menu for Buddy Beatdown.
 //
-//  ✦ WHAT IT IS
-//    A cut-down, freeze-safe port of the THOOMS V34 menu. It installs NO native hooks at
-//    load. Everything works by reading and writing game fields or calling game methods,
-//    either from a button or from throttled onFrame code (🧠 checked against the il2cpp dump).
+// no native hooks at load. everything reads / writes game fields or calls game methods, from a button or from
+// throttled onFrame code (checked against the il2cpp dump). the two hooks it has (name bypass, safezone damage) only
+// go in when you turn them on, and they're forced off at every launch so a saved setting can't crash the game on start.
+// scene scans (abilities, cooldowns, name tags) run at most once a second.
 //
-//  ✦ WHAT YOU GET
-//    🕊️  Player       fly (hold B), speed hack, networked head size (others see it)
-//    🔫  Combat       one-shot guns, no ability cooldown
-//    🌐  Net fun      gorilla mode, doors, trebuchet, explosion, npc rings (all synced)
-//    😀  Faces        force buddy emotions (EmotionManager), be-nice button
-//    🎩  Hats & cape  free hats via the networked SetHat, cape wave boost
-//    🧟  Zombies      size / health / speed / damage, fast fire, zero recoil & spread,
-//                      zombie armies, UltimateZombie
-//    📏  Item size    scale held items (owned items only)
-//    🎨  Name & skin  name bypass, rainbow name/skin, color tags, anime skin, saved names
-//    🛡️  OP tools     kill gun, noclip, damage in safezones (kill anywhere), unlock abilities
-//    📈  Progression  set level / prestige
-//    📦  Spawn        any item, truck, UFO
-//    💰  Economy      add money, 500 SP
-//    🧹  Wipes        level / prestige / money / SP resets (⚠ touches your save)
+// what's in it:
+//   player       fly (hold B), speed, networked head size (others see it)
+//   combat       one-shot guns, no ability cooldown
+//   net fun      gorilla mode, doors, trebuchet, explosion, npc rings (all synced)
+//   faces        force buddy emotions (EmotionManager), be-nice button
+//   hats / cape  free hats through the networked SetHat, cape wave boost
+//   zombies      size / health / speed / damage, fast fire, zero recoil and spread, zombie armies, UltimateZombie
+//   item size    scale held items (only ones you own)
+//   name / skin  name bypass, rainbow name and skin, color tags, anime skin, saved names
+//   op tools     kill gun, noclip, damage in safezones, unlock abilities
+//   progression  set level / prestige
+//   spawn        any item, truck, UFO
+//   economy      add money, 500 SP
+//   wipes        level / prestige / money / SP resets (these touch your save)
 //
-//  ✦ HOW IT STAYS SAFE
-//    ● Hooks only exist when you ask for them (name bypass, safezone damage) and are
-//      forced OFF at every launch, so a saved setting can't crash the game on startup.
-//    ● Scene scans (abilities, cooldowns, name tags) run at most once per second.
+// left out on purpose: infinite ammo, god mode, no recoil, unlock everything, aimbot and the rest that
+// buddy_beatdown.js already does.
 //
-//  ✦ NOT HERE ON PURPOSE
-//    ✖ infinite ammo / damage / no recoil / unlock everything / OP stats /
-//      aimbot / fast lasers / infinite beam / thumbstick scaling / unlimited zombies
-//      → buddy_beatdown.js covers ammo, recoil, unlocks, god mode and kills.
-//
-//  ✦ USE IT RIGHT
-//    ⚠ Kill gun and safezone damage hit real players. Private rooms only.
-//    ℹ Names and skin colors change live (synced model) and are also saved to PlayerPrefs for the next launch.
+// kill gun and safezone damage hit real players, so private rooms only. names and skin colors change live (synced
+// model) and are also saved to PlayerPrefs for the next launch.
 //
 "use strict";
 
@@ -125,7 +113,7 @@ CUSTOM_NAMES = CUSTOM_NAMES.concat([
         nmC("FFFFFF", "★ lights off, leds on ★") + "\n" +
         nmC("66AAFF", "✧ playing since the sun went down ✧")],
     ["Bio: fire (red to yellow)", "PLAYERNAME",
-        nmGrad("🔥 B U R N 🔥", "FF0000", "FFFF00") + "\n" +
+        nmGrad("B U R N", "FF0000", "FFFF00") + "\n" +
         nmGrad("▲ ▲ ▲ ▲ ▲ ▲ ▲ ▲ ▲", "FF3131", "FFD000") + "\n" +
         nmC("FF7A00", "⚔ hands are weapons ⚔")],
     ["Bio: ice (cyan to white)", "PLAYERNAME",
@@ -185,29 +173,27 @@ var SPAWN_NAMES = [
 var ITEM_SIZES = ["0.01x", "0.1x", "0.2x", "0.25x", "0.5x", "1x", "5x", "10x", "20x", "25x", "50x", "75x", "100x"];
 
 var defs = [
-    { type: "label", label: "☼ THOOMS BUDDY BEATDOWN  ● LITE ●" },
-    { type: "label", label: "► no startup hooks, so it can't freeze the game on load" },
-    { type: "label", label: "► ammo / recoil / unlocks / god mode live in buddy_beatdown" },
-    { type: "label", label: "► ● = on-demand hook (name bypass, safezones), off at launch" },
-    { type: "label", label: "► ▲ = touches your save or other players, use private rooms" },
-    { type: "label", label: "► if something misbehaves: turn it off, then check the log" },
+    { type: "label", label: "THOOMS BUDDY BEATDOWN LITE" },
+    { type: "label", label: "no startup hooks, so it can't freeze the game on load" },
+    { type: "label", label: "ammo / recoil / unlocks / god mode live in buddy_beatdown" },
+    { type: "label", label: "if something misbehaves: turn it off, then check the log" },
     { type: "label", label: "" },
-    { type: "label", label: "♦ PLAYER  ► movement" },
+    { type: "label", label: "PLAYER: movement" },
     { type: "bool", key: "fly", label: "Fly (hold B)", default: false, desc: "hold B / right secondary to thrust in the right hand's forward direction" },
     { type: "float", key: "flyForce", label: "Fly Force", min: 50, max: 2000, default: 500, decimals: 0 },
     { type: "bool", key: "speedHack", label: "Speed Hack", default: false, desc: "sets moveSpeed to the value below, original restored when off" },
     { type: "float", key: "speedValue", label: "Speed Value", min: 5, max: 100, default: 50, decimals: 0 },
-    { type: "bool", key: "playerSize", label: "Networked Head Size", default: false, desc: "► scales your synced neck, so everyone sees a bigger or smaller head (whole body is not syncable)" },
+    { type: "bool", key: "playerSize", label: "Networked Head Size", default: false, desc: "scales your synced neck, so everyone sees a bigger or smaller head (whole body is not syncable)" },
     { type: "float", key: "playerSizeMul", label: "Head Size (x)", min: 0.1, max: 10, default: 2, decimals: 2 },
 
-    { type: "label", label: "♦ COMBAT  ► guns & abilities" },
+    { type: "label", label: "COMBAT: guns & abilities" },
     { type: "bool", key: "oneShot", label: "One-Shot Guns", default: false, desc: "sets every gun's WeaponInfo Damage/HitDamage to 99999 (restored when off)" },
     { type: "bool", key: "quickFire", label: "Quick Fire", default: false, desc: "weapons fire again right away with full ammo (hooks every gun's TriggerPressed the first time you turn it on)" },
     { type: "bool", key: "noAbilityCooldown", label: "No Ability Cooldown", default: false },
     { type: "button", label: "Weapon Info (log)", onClick: function () { thWeaponInfo(); } },
 
 
-    { type: "label", label: "♦ ZOMBIES  ► rifle zombie tuning & armies" },
+    { type: "label", label: "ZOMBIES: rifle zombie tuning & armies" },
     { type: "float", key: "zSize", label: "Zombie Size x", min: 0.01, max: 100, default: 1, decimals: 2 },
     { type: "float", key: "zHealth", label: "Zombie Health x", min: 0.01, max: 100, default: 1, decimals: 2 },
     { type: "float", key: "zSpeed", label: "Zombie Speed x", min: 0.01, max: 100, default: 1, decimals: 2 },
@@ -222,12 +208,12 @@ var defs = [
     { type: "button", label: "Spawn Rifle Zombie Army", onClick: function () { thZombieArmy("ZombieRifle", p.armyCount); } },
     { type: "bool", key: "ultimateZombie", label: "UltimateZombie", default: false, desc: "spawns one rifle zombie and buffs it 900x HP / 10x speed / 1500 dmg" },
 
-    { type: "label", label: "♦ ITEM SIZE  ► only items you own (Normcore)" },
+    { type: "label", label: "ITEM SIZE: only items you own (Normcore)" },
     { type: "select", key: "itemScale", label: "Held Item Scale", options: ITEM_SIZES, default: "1x" },
     { type: "button", label: "Apply Held Item Size", onClick: function () { thHeldItemSize(parseFloat(p.itemScale)); } },
 
 
-    { type: "label", label: "♦ NAME & SKIN  ► changes apply live (and are saved for next launch)" },
+    { type: "label", label: "NAME & SKIN: changes apply live (and are saved for next launch)" },
     { type: "bool", key: "animeSkin", label: "Anime Skin V2 (index 4)", default: false },
     { type: "bool", key: "nameBypass", label: "Name Bypass V34", default: false },
     { type: "bool", key: "rgbSkin", label: "RGB Skin (live)", default: false },
@@ -255,8 +241,8 @@ NAME_COLORS.forEach(function (c) {
     defs.push({ type: "button", label: "Skin " + c[0], onClick: function () { buddySkin(c[1]); say(thLastLive ? "Skin " + c[0] + " applied live" : "Skin " + c[0] + " saved; restart game"); } });
 });
 defs.push(
-    { type: "label", label: "► NAME PRESETS: pick one and press Apply, it changes live for everyone" },
-    { type: "select", key: "namePreset", label: "Name Preset", options: CUSTOM_NAMES.map(function (n) { return n[0]; }), default: CUSTOM_NAMES[0][0], desc: "► multi-line names with colors, gradients and symbols (TextMeshPro rich text)" },
+    { type: "label", label: "Name presets: pick one and press Apply, it changes live for everyone" },
+    { type: "select", key: "namePreset", label: "Name Preset", options: CUSTOM_NAMES.map(function (n) { return n[0]; }), default: CUSTOM_NAMES[0][0], desc: "multi-line names with colors, gradients and symbols (TextMeshPro rich text)" },
     { type: "button", label: "Apply Name Preset", onClick: function () {
         for (var i = 0; i < CUSTOM_NAMES.length; i++) {
             if (CUSTOM_NAMES[i][0] === p.namePreset) { buddyName(CUSTOM_NAMES[i][1], CUSTOM_NAMES[i][2]); say(thLastLive ? "Name changed live: " + CUSTOM_NAMES[i][0] : "Name saved: " + CUSTOM_NAMES[i][0] + ", restart game (live change failed, see log)"); return; }
@@ -266,41 +252,41 @@ defs.push(
 );
 
 defs.push(
-    { type: "label", label: "♦ FACES  ► buddy emotions" },
-    { type: "select", key: "faceEmotion", label: "Face", options: TH_EMOTIONS, default: "Angry", desc: "► emotion to force on every buddy (EmotionManager)" },
-    { type: "bool", key: "faceLock", label: "Lock Face On All Buddies", default: false, desc: "► keeps the chosen emotion on, stops it from fading, re-applied twice a second" },
+    { type: "label", label: "FACES: buddy emotions" },
+    { type: "select", key: "faceEmotion", label: "Face", options: TH_EMOTIONS, default: "Angry", desc: "emotion to force on every buddy (EmotionManager)" },
+    { type: "bool", key: "faceLock", label: "Lock Face On All Buddies", default: false, desc: "keeps the chosen emotion on, stops it from fading, re-applied twice a second" },
     { type: "button", label: "Apply Face Once", onClick: function () { say("Face applied to " + thSetEmotion(TH_EMOTIONS.indexOf(p.faceEmotion)) + " buddies"); } },
     { type: "button", label: "Be Nice To Everyone", onClick: function () { say("Nice interaction sent to " + thNiceToAll() + " buddies"); } },
-    { type: "label", label: "♦ HATS & CAPE  ► hats are networked, cape wave is local" },
+    { type: "label", label: "HATS & CAPE: hats are networked, cape wave is local" },
     { type: "button", label: "Refresh Hat List", onClick: function () { say(thRefreshHats() + " hats found, see log"); } },
     { type: "button", label: "Next Hat (free)", onClick: function () { thStepHat(1); } },
     { type: "button", label: "Previous Hat (free)", onClick: function () { thStepHat(-1); } },
     { type: "button", label: "Remove Hat", onClick: function () { if (thEquipHat("")) say("Hat removed"); } },
-    { type: "bool", key: "capeBoost", label: "Cape Wave Boost", default: false, desc: "► scales every cape's wave strength and speed by the sliders (only you see it)" },
+    { type: "bool", key: "capeBoost", label: "Cape Wave Boost", default: false, desc: "scales every cape's wave strength and speed by the sliders (only you see it)" },
     { type: "float", key: "capeStrength", label: "Cape Strength (x)", min: 0, max: 10, default: 3, decimals: 2 },
     { type: "float", key: "capeSpeed", label: "Cape Speed (x)", min: 0, max: 10, default: 2, decimals: 2 },
-    { type: "label", label: "♦ NETWORKED FUN  ► everyone in the lobby sees these" },
-    { type: "bool", key: "gorillaMode", label: "Gorilla Mode", default: false, desc: "► gorilla-tag arm movement (sets the locomotion, player and synced flags), others see the avatar change" },
+    { type: "label", label: "NETWORKED FUN: everyone in the lobby sees these" },
+    { type: "bool", key: "gorillaMode", label: "Gorilla Mode", default: false, desc: "gorilla-tag arm movement (sets the locomotion, player and synced flags), others see the avatar change" },
     { type: "int", key: "armSkin", label: "Arm Skin Index", min: 0, max: 12, default: 0 },
     { type: "button", label: "Apply Arm Skin", onClick: function () { thSetArmSkin(p.armSkin); } },
     { type: "button", label: "Open All Doors", onClick: function () { thDoors(true); } },
     { type: "button", label: "Close All Doors", onClick: function () { thDoors(false); } },
     { type: "button", label: "Fire Trebuchet (everyone sees it)", onClick: function () { thFireTrebuchet(); } },
     { type: "float", key: "explosionScale", label: "Explosion Size", min: 0.5, max: 6, default: 1.5, decimals: 2 },
-    { type: "button", label: "Explosion In Front Of You  ▲ can hurt players", onClick: function () { thExplode(); } },
-    { type: "select", key: "ringNpc", label: "Ring NPC", options: ["Zombie", "ZombieFriend", "ZombieRifle", "ZombiePistol"], default: "ZombieFriend", desc: "► ZombieFriend is the safe one for fun" },
+    { type: "button", label: "Explosion In Front Of You (can hurt players)", onClick: function () { thExplode(); } },
+    { type: "select", key: "ringNpc", label: "Ring NPC", options: ["Zombie", "ZombieFriend", "ZombieRifle", "ZombiePistol"], default: "ZombieFriend", desc: "ZombieFriend is the safe one for fun" },
     { type: "int", key: "ringCount", label: "Ring Count", min: 1, max: 24, default: 8 },
     { type: "float", key: "ringRadius", label: "Ring Radius", min: 1, max: 15, default: 4, decimals: 1 },
     { type: "float", key: "ringHeight", label: "Ring Height (0 = on the ground, more = rain)", min: 0, max: 20, default: 0, decimals: 1 },
     { type: "button", label: "Spawn NPC Ring", onClick: function () { thNpcRing(); } },
-    { type: "label", label: "♦ WIPES  ▲ these change your save, careful" },
+    { type: "label", label: "WIPES: these change your save, careful" },
     { type: "button", label: "Level Wipe", onClick: function () { thProgressWipe("Level Wipe"); } },
     { type: "button", label: "Prestige Wipe", onClick: function () { thProgressWipe("Prestige Wipe"); } },
     { type: "button", label: "All Resets (money, SP, stats, leaderboards)", onClick: function () { thAllResetsWipe(); } },
     { type: "button", label: "SP Wipe (local)", onClick: function () { thSPWipe(); } },
     { type: "button", label: "Money Wipe (local + cloud attempt)", onClick: function () { thMoneyWipeAll(); } },
 
-    { type: "label", label: "♦ OP TOOLS  ► kill gun, noclip, safezones" },
+    { type: "label", label: "OP TOOLS: kill gun, noclip, safezones" },
     { type: "bool", key: "killGun", label: "Kill Gun", default: false, desc: "right grip aims, right trigger kills the player under the beam" },
     { type: "bool", key: "noclip", label: "Noclip", default: false, desc: "disables every collider, originals restored when off" },
     { type: "bool", key: "safezoneDamage", label: "Damage in Safezones (install)", default: false, desc: "lets your hits land inside safezones (patches IsInSafeZone + DamagePlayer)" },
@@ -313,24 +299,24 @@ defs.push(
     { type: "button", label: "Give 500 SP", onClick: function () { thGiveSP(500); } },
     { type: "bool", key: "abilities", label: "Unlock Abilities", default: false },
 
-    { type: "label", label: "♦ PROGRESSION  ► level & prestige" },
+    { type: "label", label: "PROGRESSION: level & prestige" },
     { type: "int", key: "level", label: "Level", min: 1, max: 100, default: 50 },
     { type: "button", label: "Set Level", onClick: function () { thSetLevel(p.level); } },
     { type: "int", key: "prestige", label: "Prestige", min: 0, max: 100, default: 100 },
     { type: "button", label: "Set Prestige", onClick: function () { thSetPrestige(p.prestige); } },
 
-    { type: "label", label: "♦ SPAWN  ► items, weapons, vehicles" },
+    { type: "label", label: "SPAWN: items, weapons, vehicles" },
     { type: "select", key: "spawnName", label: "Spawn Item", options: SPAWN_NAMES, default: "Pistol" },
     { type: "button", label: "Spawn Selected", onClick: function () { thSpawn(p.spawnName); } },
 
-    { type: "label", label: "♦ DEV TOOLS  ► log dumps for debugging" },
+    { type: "label", label: "DEV TOOLS: log dumps for debugging" },
     { type: "button", label: "Scan XP / Level classes (log)", onClick: function () { thDevScanProgression(); } },
     { type: "button", label: "Dump LaserPower (log)", onClick: function () { thDevDumpClass("LaserPower"); } },
     { type: "button", label: "Dump ZombieRifle (log)", onClick: function () { thDevDumpClass("ZombieRifle"); } },
     { type: "button", label: "Dump LocalGameManager (log)", onClick: function () { thDevDumpClass("LocalGameManager"); } },
     { type: "button", label: "Log My Networked Transforms (player size probe)", onClick: function () { thLogMyTransforms(); } },
 
-    { type: "label", label: "♦ ECONOMY  ► money" },
+    { type: "label", label: "ECONOMY: money" },
     { type: "int", key: "moneyAmount", label: "Money Amount", min: 100, max: 100000000, default: 10000 },
     { type: "button", label: "Add Money", onClick: function () { addMoneyLocal(p.moneyAmount); } },
     { type: "button", label: "Add 100M", onClick: function () { addMoneyLocal(100000000); } }
@@ -339,25 +325,25 @@ defs.push(
 
 // longer descriptions (symbols limited to what the menu font draws)
 var THOOMS_DESCS = {
-    fly: "► hold B (right secondary) to thrust where your right hand points, let go to drift",
-    playerSize: "► ♦ everyone sees your head scaled by the slider (the neck is the only synced bone scale)",
-    speedHack: "► overrides your move speed with the value below, your real speed returns when off",
-    oneShot: "► every gun's damage becomes 99999, originals are saved and put back when off",
-    quickFire: "► every trigger pull resets the gun's fire timers and refills its ammo, hooks install the first time you turn it on",
-    noAbilityCooldown: "► dash and other powers recharge instantly (checked about once a second)",
-    zRapid: "► rifle zombies shoot much faster",
-    zRecoil: "► rifle zombie guns stop kicking, shots land more accurately",
-    zSpread: "► rifle zombie shots fly dead straight",
-    ultimateZombie: "► ♦ spawns one rifle zombie with 900x health, 10x speed and 1500 damage",
-    animeSkin: "► picks the anime skin (index 4), saved to prefs so restart the game",
-    nameBypass: "● lets any name through the name filter, hook only installs while this is on",
-    rgbSkin: "► your skin slowly cycles through rainbow colors, live for everyone",
-    rgbName: "► rainbow letters on your name, everyone sees it",
-    richName: "► keeps rich text on for nameplates so <color> tags in a saved name render",
-    killGun: "▲ hold left grip to aim the beam, left trigger kills the player it points at",
-    noclip: "► turns off every collider so you walk through walls, originals put back when off",
-    safezoneDamage: "● lets your hits land inside safezones, kill anywhere. installs once, stays until restart",
-    abilities: "► unlocks fly-fist, laser, smash, kamehameha, dash, grapple and teleport powers"
+    fly: "hold B (right secondary) to thrust where your right hand points, let go to drift",
+    playerSize: "everyone sees your head scaled by the slider (the neck is the only synced bone scale)",
+    speedHack: "overrides your move speed with the value below, your real speed returns when off",
+    oneShot: "every gun's damage becomes 99999, originals are saved and put back when off",
+    quickFire: "every trigger pull resets the gun's fire timers and refills its ammo, hooks install the first time you turn it on",
+    noAbilityCooldown: "dash and other powers recharge instantly (checked about once a second)",
+    zRapid: "rifle zombies shoot much faster",
+    zRecoil: "rifle zombie guns stop kicking, shots land more accurately",
+    zSpread: "rifle zombie shots fly dead straight",
+    ultimateZombie: "spawns one rifle zombie with 900x health, 10x speed and 1500 damage",
+    animeSkin: "picks the anime skin (index 4), saved to prefs so restart the game",
+    nameBypass: "lets any name through the name filter, hook only installs while this is on",
+    rgbSkin: "your skin slowly cycles through rainbow colors, live for everyone",
+    rgbName: "rainbow letters on your name, everyone sees it",
+    richName: "keeps rich text on for nameplates so <color> tags in a saved name render",
+    killGun: "hits real players. hold left grip to aim the beam, left trigger kills the player it points at",
+    noclip: "turns off every collider so you walk through walls, originals put back when off",
+    safezoneDamage: "lets your hits land inside safezones, kill anywhere. installs once, stays until restart",
+    abilities: "unlocks fly-fist, laser, smash, kamehameha, dash, grapple and teleport powers"
 };
 defs.forEach(function (d) { if (d.key && THOOMS_DESCS[d.key]) d.desc = THOOMS_DESCS[d.key]; });
 
@@ -379,13 +365,13 @@ var p = (function (defs, ns, engine) {
     if (B.engines.indexOf(engine) >= 0) for (var c in B.cats) B.cats[c] = B.cats[c].filter(function (d) { return d.__eng !== engine; });
     else B.engines.push(engine);
     var CATS = [
-        [/^(Player\b|Movement|Stat Tweaker|Player\+|Powers\+|♦ PLAYER)/, "player"],
-        [/^(Combat|Enemies|Weapons\+|Grab Anything|Vacuum|♦ COMBAT|♦ ZOMBIES|♦ OP TOOLS)/, "combat"],
+        [/^(Player\b|Movement|Stat Tweaker|Player\+|Powers\+|PLAYER)/, "player"],
+        [/^(Combat|Enemies|Weapons\+|Grab Anything|Vacuum|COMBAT|ZOMBIES|OP TOOLS)/, "combat"],
         [/^(ESP|Camera)/, "visuals"],
-        [/^(Lobby|Maps|Rooms|Vehicles\+|Bulk Spawner|♦ SPAWN|♦ NETWORKED FUN)/, "world"],
-        [/^(Clone Rigs|Mic Soundboard|Soundboard|♦ NAME|♦ FACES|♦ HATS|♦ ITEM SIZE)/, "fun"],
-        [/^(Unlocks|Economy|Rain Money|Score Changer|♦ WIPES|♦ PROGRESSION|♦ ECONOMY)/, "account"],
-        [/^♦ DEV TOOLS/, "dev"],
+        [/^(Lobby|Maps|Rooms|Vehicles\+|Bulk Spawner|SPAWN|NETWORKED FUN)/, "world"],
+        [/^(Clone Rigs|Mic Soundboard|Soundboard|NAME|FACES|HATS|ITEM SIZE)/, "fun"],
+        [/^(Unlocks|Economy|Rain Money|Score Changer|WIPES|PROGRESSION|ECONOMY)/, "account"],
+        [/^DEV TOOLS/, "dev"],
     ];
     var cat = null;
     defs.forEach(function (d) {
