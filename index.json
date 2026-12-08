@@ -1,6 +1,6 @@
 {
  "v": 1,
- "generated": "2026-12-05T15:10:04Z",
+ "generated": "2026-12-08T02:11:39Z",
  "plugins": [
   {
    "id": "buddy-beatdown",
@@ -465,6 +465,31 @@
     "high": 0,
     "medium": 0,
     "low": 0
+   }
+  },
+  {
+   "id": "natural-disaster-survival",
+   "name": "Natural Disaster Survival",
+   "trusted": true,
+   "author": "juniorg + idiotthemodder",
+   "desc": "Natural Disaster Survival (Armored Pig Studios), original by juniorg: god mode, no fall / drown damage, hazards miss, revive me / everyone, fly / speed / noclip / teleports, fling / zap / explode / pull other players, powerup tuning + infinite ammo, spawn any disaster or weather, force map / disaster / second disaster, auto host, solo start, round times, all passes + hats + free purchases, wins + arcade scores (kept / everyone), fake bots, visuals.",
+   "game": [
+    "com.armoredpigstudios.naturaldisastersurvival"
+   ],
+   "version": "fac74dd8cdf1",
+   "updated": "2026-12-08",
+   "files": [
+    {
+     "name": "natural_disaster_survival.js",
+     "path": "official/natural-disaster-survival/natural_disaster_survival.js",
+     "sha256": "43f53e89e3c372194c27db0cdb729fd560ee77b4b86311edce68e2c2fdf0c860",
+     "size": 54929
+    }
+   ],
+   "scan": {
+    "high": 0,
+    "medium": 0,
+    "low": 1
    }
   },
   {
