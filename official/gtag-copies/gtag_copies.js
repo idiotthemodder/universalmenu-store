@@ -463,6 +463,7 @@ var DEFS = [
     { type: "bool", key: "projFeedback", label: "Shot Feedback", default: true, desc: "buzzes your right controller on every shot (where the game has it) and shows a 'sent' count so you know it fired" },
     { type: "bool", key: "projRain", label: "Projectile Rain (all)", default: false, desc: "drops the chosen projectile on every player" },
     { type: "bool", key: "snowRain", label: "Snowball Rain", default: false, desc: "snowballs fall around you every Projectile Delay (copies whose projectile pool has a snowball)" },
+    { type: "select", key: "projTeam", label: "Projectile Colour (master, Battle)", options: ["Off", "Orange", "Blue", "Flash"], default: "Off", desc: "everyone colours a shot from your team in Battle, so this keeps you on that team: your shots (and skin) go orange / blue for everyone. Flash swaps every shot-ish 0.3 s. other modes have no shot colour to set" },
     { type: "bool", key: "projRainbow", label: "Random Projectile", default: false, desc: "picks a random projectile from the pool every shot" },
     { type: "select", key: "projPattern", label: "Spam Pattern", options: ["Single", "Burst", "Ring", "Spread", "Sphere"], default: "Single", desc: "shape of each [G] spam shot: Single = one, Burst = Count straight ahead, Ring = Count in a circle around your aim, Spread = Count fanned out, Sphere = Count in every direction. same Projectile Delay between shots" },
     { type: "int", key: "projCount", label: "Pattern Count", min: 1, max: 30, default: 8, desc: "how many projectiles each spam shot fires (Burst / Ring / Spread / Sphere)" },
@@ -1311,6 +1312,15 @@ function modeSpamStep(now) {
         mspam.mode = now;
         var cur = curModeSel(), k = MODE_CYCLE.indexOf(cur);
         safe("mode spam", function () { switchMode(MODE_CYCLE[(k + 1) % MODE_CYCLE.length]); });
+    }
+    if (p.projTeam !== "Off" && !modeSw.busy && now - (mspam.team || 0) > 300) {
+        mspam.team = now; mspam.flip = !mspam.flip;
+        var bm = mgr(), sdm = bm ? fieldOf(bm, ["playerStatusDict"]) : null;
+        if (alive(sdm)) safe("proj team", function () {
+            var blue = p.projTeam === "Blue" || (p.projTeam === "Flash" && mspam.flip);
+            sdm.method("set_Item").invoke(actor(localP()), (blue ? 2 : 1) | 4);
+            if (hasM(bm.class, "CopyBattleDictToArray")) call(bm, "CopyBattleDictToArray", []);
+        });
     }
     if (p.modeMatSpam && !modeSw.busy && now - mspam.skin > Math.max(100, p.spamMs)) {
         mspam.skin = now;
