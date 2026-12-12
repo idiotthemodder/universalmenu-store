@@ -1,6 +1,6 @@
 {
  "v": 1,
- "generated": "2026-12-08T02:27:41Z",
+ "generated": "2026-12-12T01:52:55Z",
  "plugins": [
   {
    "id": "buddy-beatdown",
@@ -352,16 +352,17 @@
     "com.Milk.CCL.IresTag",
     "com.prismtag",
     "com.FreakyRat.ogcloudy",
-    "com.ogtaggersv2"
+    "com.ogtaggersv2",
+    "com.givemecredslikeagoodboy.yooahhbettagivemecreds"
    ],
-   "version": "97ae4fb817d3",
-   "updated": "2026-12-08",
+   "version": "418cb2cb5ea1",
+   "updated": "2026-12-12",
    "files": [
     {
      "name": "gtag_copies.js",
      "path": "official/gtag-copies/gtag_copies.js",
-     "sha256": "13a773821fd0d9372ca5d61498e2a4c43048baf6943909d24572d8cf4b55c524",
-     "size": 496780
+     "sha256": "58f8268e18513f1ce5cef38dc0291b867874656674a48ebba19b2d69f13e34db",
+     "size": 527962
     }
    ],
    "scan": {
