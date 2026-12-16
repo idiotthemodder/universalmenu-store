@@ -28,6 +28,8 @@
     {"id": "murder-mystery", "name": "Murder Mystery", "files": ["murder_mystery.js"],
      "desc": "Murder Mystery (Armored Pig Studios): role ESP + who has the gun, kill all / kill aura / kill gun, set roles, god mode, round control (skip phase, end round, timer, force map, restart), host tools (become host, give host, exile), launch / vacuum players, frame a player, fake gunshots, clone rigs (formations + mic visualizer), stats + arcade scores, fly / speed / noclip / teleport, cosmetics you own. Paid store items are not unlocked."},
     {"id": "natural-disaster-survival", "name": "Natural Disaster Survival", "files": ["natural_disaster_survival.js"], "author": "juniorg + idiotthemodder",
-     "desc": "Natural Disaster Survival (Armored Pig Studios), original by juniorg: god mode, no fall / drown damage, hazards miss, revive me / everyone, fly / speed / noclip / teleports, fling / zap / explode / pull other players, powerup tuning + infinite ammo, spawn any disaster or weather, force map / disaster / second disaster, auto host, solo start, round times, all passes + hats + free purchases, wins + arcade scores (kept / everyone), fake bots, visuals."}
+     "desc": "Natural Disaster Survival (Armored Pig Studios), original by juniorg: god mode, no fall / drown damage, hazards miss, revive me / everyone, fly / speed / noclip / teleports, fling / zap / explode / pull other players, powerup tuning + infinite ammo, spawn any disaster or weather, force map / disaster / second disaster, auto host, solo start, round times, all passes + hats + free purchases, wins + arcade scores (kept / everyone), fake bots, visuals."},
+    {"id": "monkrot", "name": "Monk Rot", "files": ["monkrot.js"],
+     "desc": "Monk Rot (ShiftWorks VR) plugin for the Universal Menu. Movement, player and monster ESP, survival and QoL options, event tools, networked features, owner tools, shop experiments, and class dumping."}
   ]
 }
