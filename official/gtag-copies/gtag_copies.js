@@ -2637,6 +2637,7 @@ function qMul(a, b) {
         a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]];
 }
 function qConj(a) { return [-a[0], -a[1], -a[2], a[3]]; }
+function qVec(q, v) { var r = qMul(qMul(q, [v[0], v[1], v[2], 0]), qConj(q)); return [r[0], r[1], r[2]]; }
 function qYaw(deg) { var h = deg * Math.PI / 360; return [0, Math.sin(h), 0, Math.cos(h)]; }
 function rotY(deg, v) { var a = deg * Math.PI / 180, c = Math.cos(a), s0 = Math.sin(a); return [v[0] * c + v[2] * s0, v[1], -v[0] * s0 + v[2] * c]; }
 function yawOf(f) { return Math.atan2(f[0], f[2]) * 180 / Math.PI; }
@@ -2721,13 +2722,15 @@ function ghostPlace(kind, sk, srcPt, dst, q, colName, now) {
     var c = GUN.color(colName), col = [c[0], c[1], c[2], p.ghostAlpha];
     var ck = col.map(function (x) { return x.toFixed(2); }).join(",");
     if (g.ck !== ck) { g.ck = ck; g.mat.method("set_color").invoke(col); }
-    g.ptr.method("set_position").invoke(srcPt); g.ptr.method("set_rotation").invoke([0, 0, 0, 1]);
+    // Keep the container at identity. Some copies (notably Starseed) resolve a
+    // skinned rig's root bones in a different transform space; moving the parent
+    // after assigning world-space root poses can collapse the rendered copy to 0,0.
+    g.ptr.method("set_position").invoke([0, 0, 0]); g.ptr.method("set_rotation").invoke([0, 0, 0, 1]);
     for (var i = 0; i < pose.length; i++) {
         var ps = pose[i], m = g.mir[i]; if (!ps) continue;
-        if (ps.w) { m.method("set_position").invoke(ps.p); m.method("set_rotation").invoke(ps.r); m.method("set_localScale").invoke(ps.s); }
+        if (ps.w) { m.method("set_position").invoke(add3(dst, qVec(q, sub3(X(ps.p), srcPt)))); m.method("set_rotation").invoke(qMul(q, Q4(ps.r))); m.method("set_localScale").invoke(ps.s); }
         else { m.method("set_localPosition").invoke(ps.p); m.method("set_localRotation").invoke(ps.r); }
     }
-    g.ptr.method("set_rotation").invoke(q); g.ptr.method("set_position").invoke(dst);
     ghostShow(g, true);
 }
 function ghostStep(now) {
