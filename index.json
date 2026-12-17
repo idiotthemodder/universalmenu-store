@@ -1,6 +1,6 @@
 {
  "v": 1,
- "generated": "2026-12-16T22:45:37Z",
+ "generated": "2026-12-17T23:11:10Z",
  "plugins": [
   {
    "id": "buddy-beatdown",
@@ -355,14 +355,14 @@
     "com.ogtaggersv2",
     "com.givemecredslikeagoodboy.yooahhbettagivemecreds"
    ],
-   "version": "9498d52901e8",
-   "updated": "2026-12-12",
+   "version": "18a364d184d7",
+   "updated": "2026-12-17",
    "files": [
     {
      "name": "gtag_copies.js",
      "path": "official/gtag-copies/gtag_copies.js",
-     "sha256": "723dba30c6384f3e8c4ce123996591ec73d524ebe8303ea6a52fdcd2ecf8cfe0",
-     "size": 528874
+     "sha256": "bd28c0d799266bbec8da986795baca52b6f842a9da7e6399282e07ec55a6d264",
+     "size": 529195
     }
    ],
    "scan": {
@@ -534,6 +534,56 @@
    }
   },
   {
+   "id": "monkrot",
+   "name": "Monk Rot",
+   "trusted": true,
+   "author": "idiotthemodder",
+   "desc": "Monk Rot (ShiftWorks VR) plugin for the Universal Menu. Movement, player and monster ESP, survival and QoL options, event tools, networked features, owner tools, shop experiments, and class dumping.",
+   "game": [
+    "com.shiftworksvr.monkrot"
+   ],
+   "version": "4945e0ce2374",
+   "updated": "2026-12-16",
+   "files": [
+    {
+     "name": "monkrot.js",
+     "path": "official/monkrot/monkrot.js",
+     "sha256": "8e3bf17c8223f70577e42bc73cb41e793d578d77dc980428837f5471fcc76018",
+     "size": 71245
+    }
+   ],
+   "scan": {
+    "high": 0,
+    "medium": 1,
+    "low": 2
+   }
+  },
+  {
+   "id": "prison-break",
+   "name": "Prison Break",
+   "trusted": true,
+   "author": "SKIDD / Iam + idiotthemodder",
+   "desc": "Prison Break VR (Armored Pig Studios), from SKID MENU by SKIDD / Iam: unlock everything + perks + coins, speed / jump / always sprint / launch / teleports, god mode + heal, kill gun + kill all players, kill / despawn NPCs, set role / job / cell, clear wanted, can't be arrested, no demote, cop kit, open keycard doors + main gate, spawn / give items, infinite ammo, quick fire, no recoil, rainbow skin, fly, noclip, zombie army, clock shift.",
+   "game": [
+    "com.armoredpigstudios.prisonbreak"
+   ],
+   "version": "0ca468c08bcd",
+   "updated": "2026-12-17",
+   "files": [
+    {
+     "name": "prison_break.js",
+     "path": "official/prison-break/prison_break.js",
+     "sha256": "cae7a9134b7799e0c42db324c28b0bef26ebf06f2f1ebc92e0347b2b80277ebe",
+     "size": 60205
+    }
+   ],
+   "scan": {
+    "high": 0,
+    "medium": 0,
+    "low": 1
+   }
+  },
+  {
    "id": "dont-blink",
    "name": "dont blink",
    "trusted": false,
@@ -581,31 +631,6 @@
     "high": 0,
     "medium": 0,
     "low": 0
-   }
-  },
-  {
-   "id": "monkrot",
-   "name": "Monk Rot",
-   "trusted": true,
-   "author": "idiotthemodder",
-   "desc": "Monk Rot (ShiftWorks VR) plugin for the Universal Menu. Movement, player and monster ESP, survival and QoL options, event tools, networked features, owner tools, shop experiments, and class dumping.",
-   "game": [
-    "com.shiftworksvr.monkrot"
-   ],
-   "version": "4945e0ce2374",
-   "updated": "2026-12-16",
-   "files": [
-    {
-     "name": "monkrot.js",
-     "path": "official/monkrot/monkrot.js",
-     "sha256": "8e3bf17c8223f70577e42bc73cb41e793d578d77dc980428837f5471fcc76018",
-     "size": 71245
-    }
-   ],
-   "scan": {
-    "high": 0,
-    "medium": 1,
-    "low": 2
    }
   }
  ]

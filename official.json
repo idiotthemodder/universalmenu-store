@@ -30,6 +30,8 @@
     {"id": "natural-disaster-survival", "name": "Natural Disaster Survival", "files": ["natural_disaster_survival.js"], "author": "juniorg + idiotthemodder",
      "desc": "Natural Disaster Survival (Armored Pig Studios), original by juniorg: god mode, no fall / drown damage, hazards miss, revive me / everyone, fly / speed / noclip / teleports, fling / zap / explode / pull other players, powerup tuning + infinite ammo, spawn any disaster or weather, force map / disaster / second disaster, auto host, solo start, round times, all passes + hats + free purchases, wins + arcade scores (kept / everyone), fake bots, visuals."},
     {"id": "monkrot", "name": "Monk Rot", "files": ["monkrot.js"],
-     "desc": "Monk Rot (ShiftWorks VR) plugin for the Universal Menu. Movement, player and monster ESP, survival and QoL options, event tools, networked features, owner tools, shop experiments, and class dumping."}
+     "desc": "Monk Rot (ShiftWorks VR) plugin for the Universal Menu. Movement, player and monster ESP, survival and QoL options, event tools, networked features, owner tools, shop experiments, and class dumping."},
+    {"id": "prison-break", "name": "Prison Break", "files": ["prison_break.js"], "author": "SKIDD / Iam + idiotthemodder",
+     "desc": "Prison Break VR (Armored Pig Studios), from SKID MENU by SKIDD / Iam: unlock everything + perks + coins, speed / jump / always sprint / launch / teleports, god mode + heal, kill gun + kill all players, kill / despawn NPCs, set role / job / cell, clear wanted, can't be arrested, no demote, cop kit, open keycard doors + main gate, spawn / give items, infinite ammo, quick fire, no recoil, rainbow skin, fly, noclip, zombie army, clock shift."}
   ]
 }
