@@ -11,7 +11,8 @@
 // Inputs: [G] = right grip, [G + T] = aim with right grip and fire with right trigger.
 //
 // What is in here:
-//   PlayFab    LoginWithCustomID on startup (device id or custom text), swaps the game's own PlayFab login
+//   PlayFab    login on startup (custom id / android id / email / username), swaps the game's own PlayFab login
+//   Mothership insecure-provider login (account id + username) for copies on a Mothership clone back end
 //   Bots       extra Photon clients (each its own PlayFab custom-id login, + "_bot", "_bot2", ...) that join your
 //              room and move around you in formations (orbit, ring, line, wall, tower, swarm, follow path); live
 //              names, colour (stump trick, rainbow), your fit or a player's, your properties, PlayFab display name
@@ -152,10 +153,19 @@ var DEFS = [
 
     { type: "label", label: "Account / Name", section: true },
     { type: "label", label: "PlayFab Login" },
-    { type: "bool", key: "pfLogin", label: "Login With Custom ID On Startup", default: true, desc: "logs into the copy's PlayFab with LoginWithCustomID (CreateAccount on). the game's own PlayFab login (Oculus / Steam / device) is swapped for it. if the game already logged in before the menu loaded, Photon is disconnected and the session switched to the custom id (the game's own login handler reconnects it)" },
-    { type: "select", key: "pfIdMode", label: "Custom ID", options: ["Device ID", "Custom"], default: "Device ID", desc: "device id = PlayFab's device id for this headset (same account every launch). custom = the text below. either way this id is also your Photon user id in rooms" },
+    { type: "bool", key: "pfLogin", label: "Replace Login On Startup", default: true, desc: "logs into the copy's PlayFab with the login method below. the game's own PlayFab login (Oculus / Steam / device) is swapped for it. if the game already logged in before the menu loaded, Photon is disconnected and the session switched over (the game's own login handler reconnects it)" },
+    { type: "select", key: "pfMethod", label: "Login Method", options: ["Custom ID", "Android Device ID", "Email + Password", "Username + Password"], default: "Custom ID", desc: "custom id / android device id make the account if it doesn't exist (the two are separate PlayFab accounts even with the same id). email / username log into an existing PlayFab account of this copy: they don't make one" },
+    { type: "select", key: "pfIdMode", label: "ID", options: ["Device ID", "Custom"], default: "Device ID", desc: "for Custom ID / Android Device ID. device id = PlayFab's device id for this headset (same account every launch). custom = the text below. either way this id is also your Photon user id in rooms" },
     { type: "text", key: "pfCustomId", label: "Custom ID Text", default: "" },
-    { type: "button", label: "Login With Custom ID Now", onClick: function () { run(function () { pfLoginNow(true); }); }, desc: "logs in again with the custom id, disconnecting Photon first so the game reconnects with the new account" },
+    { type: "text", key: "pfUser", label: "Email / Username", default: "", desc: "for Email + Password / Username + Password" },
+    { type: "text", key: "pfPass", label: "Password", default: "", desc: "saved in plain text in this plugin's settings file: only use a throwaway account's password" },
+    { type: "button", label: "Login Now", onClick: function () { run(function () { pfLoginNow(true); }); }, desc: "logs in again with the method above, disconnecting Photon first so the game reconnects with the new account" },
+    { type: "label", label: "Mothership Login" },
+    { type: "bool", key: "msLogin", label: "Replace Mothership Login", default: false, desc: "for copies on a Mothership back end instead of PlayFab (MothershipClientApiUnity). every Quest / Rift / Steam / Google / Apple login the game makes is swapped for the insecure provider below with your account id, and if nobody is logged in 15 s after load the menu logs in itself and hands the result to the game's MothershipAuthenticator. the back end must have that insecure provider on (clones usually do, real Another Axiom servers don't): if the login fails, turn this off and restart the game" },
+    { type: "select", key: "msProvider", label: "Provider", options: ["Insecure1", "Insecure2"], default: "Insecure1" },
+    { type: "text", key: "msAccountId", label: "Account ID", default: "", desc: "empty = this headset's device id (same account every launch). a new id = a new account" },
+    { type: "text", key: "msUsername", label: "Username", default: "", desc: "empty = your nickname, or the account id" },
+    { type: "button", label: "Mothership Login Now", onClick: function () { run(msLoginNow); }, desc: "logs in with the insecure provider now and passes the result to the game's login handler" },
     { type: "label", label: "Nickname" },
     { type: "text", key: "nick", label: "Nickname", default: "" },
     { type: "button", label: "Set Nickname", onClick: function () { run(function () { setNick(p.nick); }); } },
@@ -5240,13 +5250,32 @@ function pfSetTrue(req, name) {
     var f = req.class.field(name);
     req.handle.add(f.offset).writeU8(1); req.handle.add(f.offset + 1).writeU8(1);
 }
+// login method -> [PlayFabClientAPI method, request class, id / login field]. these four are never replaced by the
+// hooks (a replaced method can't be called from inside a replacement), so the redirect can always reach them
+var PF_METHODS = {
+    "Custom ID": ["LoginWithCustomID", "LoginWithCustomIDRequest", "CustomId"],
+    "Android Device ID": ["LoginWithAndroidDeviceID", "LoginWithAndroidDeviceIDRequest", "AndroidDeviceId"],
+    "Email + Password": ["LoginWithEmailAddress", "LoginWithEmailAddressRequest", "Email"],
+    "Username + Password": ["LoginWithPlayFab", "LoginWithPlayFabRequest", "Username"]
+};
+function pfMethod(idOverride) { return (!idOverride && PF_METHODS[p.pfMethod]) || PF_METHODS["Custom ID"]; }
+// id-based methods (custom id / android id) put the id into Photon's user id; email / username never go there
+function pfIdBased() { return !/Password/.test(p.pfMethod || ""); }
 function pfRequest(from, idOverride) {
-    var k = tryClass(["PlayFab.ClientModels.LoginWithCustomIDRequest"], [pfImg()]);
-    if (!k) throw new Error("no LoginWithCustomIDRequest in this copy");
-    var req = k.new();
-    var id = idOverride || pfCustomId();
-    req.field("CustomId").value = Il2Cpp.string(id);
-    pfSetTrue(req, "CreateAccount");
+    var mm = pfMethod(idOverride);
+    var k = tryClass(["PlayFab.ClientModels." + mm[1]], [pfImg()]);
+    if (!k) throw new Error("no " + mm[1] + " in this copy");
+    var req = k.new(), id;
+    if (pfIdBased() || idOverride) {
+        id = idOverride || pfCustomId();
+        req.field(mm[2]).value = Il2Cpp.string(id);
+        pfSetTrue(req, "CreateAccount");
+    } else {
+        id = String(p.pfUser || "").trim();
+        if (!id || !p.pfPass) throw new Error("set Email / Username and Password first");
+        req.field(mm[2]).value = Il2Cpp.string(id);
+        req.field("Password").value = Il2Cpp.string(String(p.pfPass));
+    }
     if (idOverride) return req;
     if (from) ["TitleId", "InfoRequestParameters"].forEach(function (n) {
         try { var v = from.field(n).value; if (alive(v)) req.field(n).value = v; } catch (e) {}
@@ -5263,16 +5292,21 @@ function pfInstallHooks() {
     var done = [];
     api.methods.forEach(function (m) {
         if (!m.isStatic || m.name.indexOf("LoginWith") !== 0 || m.parameterCount !== 5) return;
-        if (m.name === "LoginWithCustomID") {
+        var target = null;
+        Object.keys(PF_METHODS).forEach(function (k) { if (PF_METHODS[k][0] === m.name) target = PF_METHODS[k]; });
+        if (target) {
+            if (target[2] === "Email" || target[2] === "Username") return;   // copies don't log in this way themselves
+            // game logs in by custom / android id itself: swap in our id. with email / username picked it can't be
+            // redirected from here, so it's left alone and pfTick switches the session once it's logged in
             try {
                 Interceptor.attach(m.virtualAddress, { onEnter: function (args) {
                     try {
-                        if (!p.pfLogin) return;
+                        if (!p.pfLogin || !pfIdBased()) return;
                         var req = new Il2Cpp.Object(args[0]), id = pfCustomId();
-                        req.field("CustomId").value = Il2Cpp.string(id); pfSetTrue(req, "CreateAccount");
-                        if (pfs.id !== id || !pfs.tried) log("playfab: game called LoginWithCustomID, custom id set to " + id);
+                        req.field(target[2]).value = Il2Cpp.string(id); pfSetTrue(req, "CreateAccount");
+                        if (pfs.id !== id || !pfs.tried) log("playfab: game called " + m.name + ", id set to " + id);
                         pfs.id = id; pfs.tried = true;
-                    } catch (e) { pfs.msg = "custom id swap failed: " + e; }
+                    } catch (e) { pfs.msg = "id swap failed: " + e; }
                 } });
                 done.push(m.name);
             } catch (e) { pfs.hookErr = m.name + ": " + e; }
@@ -5283,10 +5317,11 @@ function pfInstallHooks() {
             m.implementation = function (request, ok, bad, customData, headers) {
                 try {
                     if (p.pfLogin) {
+                        var to = pfMethod()[0];
                         pfs.redirected++; pfs.tried = true;
-                        pfs.msg = name + " -> LoginWithCustomID";
-                        log("playfab: game called " + name + ", logging in with custom id instead");
-                        api.method("LoginWithCustomID", 5).invoke(pfRequest(request), ok, bad, customData, headers);
+                        pfs.msg = name + " -> " + to;
+                        log("playfab: game called " + name + ", logging in with " + to + " instead");
+                        api.method(to, 5).invoke(pfRequest(request), ok, bad, customData, headers);
                         return;
                     }
                 } catch (e) { pfs.msg = "redirect failed, game login dropped: " + e; log("playfab: " + pfs.msg); return; }
@@ -5313,7 +5348,7 @@ function pfUidHook() {
         try {
             Interceptor.attach(m.virtualAddress, { onEnter: function (args) {
                 try {
-                    if (!p.pfLogin) return;
+                    if (!p.pfLogin || !pfIdBased()) return;
                     var id = pfs.id || pfCustomId();
                     var cli = new Il2Cpp.Object(args[0]);
                     if (!cli.handle.equals(mainCli().handle)) return;
@@ -5372,7 +5407,7 @@ function pfLoginNow(force) {
     if (!api) throw new Error("no PlayFabClientAPI in this copy");
     if (p.pfLogin) pfInstallHooks();
     if (pfs.busy) throw new Error("a login is already running");
-    var lw = api.method("LoginWithCustomID", 5);
+    var lw = api.method(pfMethod()[0], 5);
     var auth = staticInstance(pfAuthClass());
     var handler = alive(auth) ? pfGameHandler(auth) : null;
     // with no handler the disconnect waits for pfSelfToken, so nothing reconnects on the old token meanwhile
@@ -5383,7 +5418,7 @@ function pfLoginNow(force) {
             pfs.pid = opt(function () { return str(result.field("PlayFabId").value); }, "");
             var isNew = opt(function () { return !!result.field("NewlyCreated").value; }, false);
             pfs.msg = "logged in as " + (pfs.pid || "?") + (isNew ? " (new account)" : "");
-            log("playfab: " + pfs.msg + " with custom id " + pfs.id);
+            log("playfab: " + pfs.msg + " with " + p.pfMethod + (pfIdBased() ? " " + pfs.id : ""));
             notify(pfs.msg, 4, "success", "PlayFab");
             if (handler) { handler.bind(auth).invoke(result); pfs.msg += ", passed to " + handler.name; log("playfab: login result passed to " + handler.name); }
             else { pfs.msg += " (no usable game login handler)"; pfSelfToken(); }
@@ -5395,7 +5430,7 @@ function pfLoginNow(force) {
     });
     pfs.busy = true; pfs.tried = true;
     pfs.msg = "logging in...";
-    log("playfab: LoginWithCustomID (" + p.pfIdMode + ")" + (force ? " after disconnecting Photon" : "") + ", game handler: " + (handler ? handler.name : alive(auth) ? "none found" : "no PlayFabAuthenticator"));
+    log("playfab: " + pfMethod()[0] + (pfIdBased() ? " (" + p.pfIdMode + ")" : "") + (force ? " after disconnecting Photon" : "") + ", game handler: " + (handler ? handler.name : alive(auth) ? "none found" : "no PlayFabAuthenticator"));
     lw.invoke(pfRequest(null), okD, badD, NULL, NULL);
 }
 // once a second from onFrame: hooks go in as soon as PlayFab is loaded; the startup login waits 4 s so a login the
@@ -5414,8 +5449,130 @@ function pfTick() {
     // a second login on top of it leaves Photon with no AuthValues (PEPSI at a 20 s delay)
     if (!was && now - pfs.startAt < 15000) return;
     if (!was) log("playfab: not logged in " + Math.round((now - pfs.startAt) / 1000) + " s after load, logging in");
-    if (was) log("playfab: game already logged in with its own login, switching to custom id");
+    if (was) log("playfab: game already logged in with its own login, switching to " + p.pfMethod);
     pfLoginNow(was);
+}
+
+// ------------------------------------------------------------------------------------------
+// Mothership: insecure-provider login (copies on a Mothership clone back end instead of PlayFab)
+// ------------------------------------------------------------------------------------------
+// MothershipClientApiUnity (AA.Mothership) has static LogInWith<Quest/Rift/Google/Apple/...>(..., Action<LoginResponse>,
+// Action<MothershipError,int>) plus two-step Start*/Complete* (Meta attestation, Steam ticket). Every one but the
+// insecure ones is replaced by LogInWithInsecure1/2(username, accountId) with the game's own callbacks; a Start*
+// step gets our own success callback that hands the LoginResponse to MothershipAuthenticator's handler. A game
+// that calls LogInWithInsecure* itself (TestAccountId) just gets its arguments swapped.
+var mss = { hooked: false, hookErr: "", redirected: 0, nextAt: 0, tried: false, busy: false, msg: "", pid: "" };
+function msApi() { return tryClass(["MothershipClientApiUnity"], [img("AA.Mothership"), cs()]); }
+function msIds() {
+    var acc = String(p.msAccountId || "").trim() ||
+        opt(function () { return str(core().class("UnityEngine.SystemInfo").method("get_deviceUniqueIdentifier", 0).invoke()); }, "");
+    if (!acc) throw new Error("no device id: set the Mothership Account ID");
+    return { acc: acc, user: String(p.msUsername || "").trim() || String(p.nick || "").trim() || acc };
+}
+function msLoginM(api) { return findM(api, "LogInWith" + p.msProvider, 4) || findM(api, "LogInWithInsecure1", 4); }
+function msErrText(err, code) { return opt(function () { return str(err.method("get_Message").invoke()); }, "unknown error") + (code !== undefined ? " (" + code + ")" : ""); }
+// MothershipAuthenticator's own LoginResponse handler (the LogInWithInsecure lambda on GT-era builds), else its
+// OnLoginSuccess action
+function msHandOff(resp) {
+    var auth = staticInstance(tryClass(["MothershipAuthenticator"]));
+    if (!alive(auth)) { mss.msg += " (no MothershipAuthenticator to pass it to)"; return; }
+    var best = null, score = -1;
+    auth.class.methods.forEach(function (m) {
+        if (m.isStatic || m.parameterCount !== 1 || !/(^|\.)LoginResponse$/.test(m.parameters[0].type.name)) return;
+        var s = /insecure/i.test(m.name) ? 3 : /complete/i.test(m.name) ? 2 : 1;
+        if (s > score) { score = s; best = m; }
+    });
+    if (best) { best.bind(auth).invoke(resp); mss.msg += ", passed to " + best.name; return; }
+    var cb = opt(function () { return auth.field("OnLoginSuccess").value; }, null);
+    if (alive(cb)) { cb.method("Invoke").invoke(); mss.msg += ", OnLoginSuccess called"; }
+    else mss.msg += " (no game login handler found)";
+}
+function msOkDelegate(klass) {
+    return Il2Cpp.delegate(klass, function (r) {
+        mss.busy = false;
+        try {
+            mss.pid = opt(function () { return str(r.method("get_MothershipPlayerId").invoke()); }, "");
+            mss.msg = "logged in as " + (mss.pid || "?");
+            log("mothership: " + mss.msg); notify(mss.msg, 4, "success", "Mothership");
+            msHandOff(r);
+        } catch (e) { mss.msg = "logged in, game handler failed: " + e; log("mothership: " + mss.msg); }
+    });
+}
+function msInstallHooks(api) {
+    if (mss.hooked) return;
+    mss.hooked = true;
+    var done = [];
+    api.methods.forEach(function (m) {
+        if (!m.isStatic || !/^(Start|Complete)?Log[Ii]nWith/.test(m.name)) return;
+        var ps = m.parameters, okI = -1, badI = -1;
+        ps.forEach(function (q, i) { if (/[<.]LoginResponse>$/.test(q.type.name)) okI = i; else if (/MothershipError/.test(q.type.name)) badI = i; });
+        if (badI < 0) return;
+        var name = m.name;
+        if (/Insecure/.test(name)) {
+            try {
+                Interceptor.attach(m.virtualAddress, { onEnter: function (args) {
+                    try {
+                        if (!p.msLogin) return;
+                        var id = msIds();
+                        args[0] = Il2Cpp.string(id.user).handle; args[1] = Il2Cpp.string(id.acc).handle;
+                        mss.tried = true;
+                    } catch (e) { mss.msg = "insecure id swap failed: " + e; }
+                } });
+                done.push(name);
+            } catch (e) { mss.hookErr = name + ": " + e; }
+            return;
+        }
+        try {
+            m.implementation = function () {
+                var a = arguments;
+                try {
+                    if (!p.msLogin) { mss.msg = name + " dropped (Mothership login was turned off: restart the game)"; return false; }
+                    var lm = msLoginM(api), id = msIds();
+                    if (!lm) throw new Error("no LogInWithInsecure1 in this copy");
+                    mss.redirected++; mss.tried = true; mss.msg = name + " -> " + lm.name;
+                    log("mothership: game called " + name + ", logging in with " + lm.name + " instead");
+                    // Start* success is a begin-login response, not a LoginResponse: use our own and hand off
+                    var ok = okI >= 0 ? a[okI] : msOkDelegate(lm.parameters[2].type.class);
+                    return !!lm.invoke(Il2Cpp.string(id.user), Il2Cpp.string(id.acc), ok, a[badI]);
+                } catch (e) { mss.msg = "redirect failed, game login dropped: " + e; log("mothership: " + mss.msg); return false; }
+            };
+            done.push(name);
+        } catch (e) { mss.hookErr = name + ": " + e; }
+    });
+    log("mothership: hooked " + (done.join(", ") || "nothing") + (mss.hookErr ? "  (failed: " + mss.hookErr + ")" : ""));
+}
+function msLoginNow() {
+    var api = msApi();
+    if (!api) throw new Error("no Mothership in this copy");
+    if (p.msLogin) msInstallHooks(api);
+    if (mss.busy) throw new Error("a Mothership login is already running");
+    var lm = msLoginM(api), id = msIds();
+    if (!lm) throw new Error("no LogInWithInsecure1 in this copy");
+    var bad = Il2Cpp.delegate(lm.parameters[3].type.class, function (err, code) {
+        mss.busy = false;
+        try { mss.msg = "login failed: " + msErrText(err, code).slice(0, 160); log("mothership: " + mss.msg); notify(mss.msg, 6, "error", "Mothership"); } catch (e) {}
+    });
+    mss.busy = true; mss.tried = true; mss.msg = "logging in...";
+    log("mothership: " + lm.name + " as " + id.user);
+    if (!lm.invoke(Il2Cpp.string(id.user), Il2Cpp.string(id.acc), msOkDelegate(lm.parameters[2].type.class), bad)) {
+        mss.busy = false;
+        throw new Error(lm.name + " refused (Mothership client not ready yet)");
+    }
+}
+// once a second from onFrame: hooks as soon as Mothership is loaded; logs in itself only if nobody has 15 s in
+function msTick() {
+    var now = Date.now();
+    if (!p.msLogin || now < mss.nextAt) return;
+    mss.nextAt = now + 1000;
+    var api = msApi();
+    if (!api) return;
+    msInstallHooks(api);
+    if (mss.tried || mss.busy || now - pfs.startAt < 15000) return;
+    mss.tried = true;
+    if (!opt(function () { return !!api.method("IsEnabled", 0).invoke(); }, true)) { mss.msg = "Mothership is off in this copy"; return; }
+    if (opt(function () { return !!api.method("IsClientLoggedIn", 0).invoke(); }, false)) { mss.msg = "game logged in before the hooks: press Mothership Login Now to switch"; return; }
+    log("mothership: not logged in 15 s after load, logging in");
+    msLoginNow();
 }
 
 // ------------------------------------------------------------------------------------------
@@ -7230,6 +7387,7 @@ onFrame(function () {
     perfHist.push(perfTick); perfTick = 0; if (perfHist.length > 120) perfHist.shift();
     safe("perf log", perfLogStep);
     safe("playfab", pfTick);
+    safe("mothership", msTick);
     if (!init()) return;
     if (BOT.list.length || BOT.pending) safe("bots", botsTick);
     safe("tracker", function () { trkTick(Date.now()); });
@@ -7464,6 +7622,7 @@ tab(function (ui) {
         });
     }
     if (p.pfLogin || pfs.msg) ui.text("playfab: " + (pfs.msg || (pfs.hooked ? "waiting for login" : "PlayFab not loaded yet")) + (pfs.redirected ? "   redirected " + pfs.redirected + "x" : "") + (pfs.hookErr ? "   hook error: " + pfs.hookErr.slice(0, 60) : ""));
+    if (p.msLogin || mss.msg) ui.text("mothership: " + (mss.msg || (mss.hooked ? "waiting for login" : "Mothership not loaded yet")) + (mss.redirected ? "   redirected " + mss.redirected + "x" : "") + (mss.hookErr ? "   hook error: " + mss.hookErr.slice(0, 60) : ""));
     if (ui.copyText) ui.copyText("My user ID##gtc_me", opt(function () { return str(pn("get_LocalPlayer").method("get_UserId").invoke()); }, ""));
     if (pfs.uid) ui.text("photon user id: set " + pfs.uid + ", room sees " + opt(function () { return str(pn("get_LocalPlayer").method("get_UserId").invoke()); }, "(not connected)"));
     if (BOT.list.length || BOT.pending) { ui.text("bots: " + BOT.list.length + (BOT.pending ? " (+" + BOT.pending + " waiting)" : "") + "   " + BOT.msg); BOT.list.forEach(function (b) { ui.text("  " + botName(b) + ": " + b.msg); }); }
