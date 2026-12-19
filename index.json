@@ -1,6 +1,6 @@
 {
  "v": 1,
- "generated": "2026-12-17T23:30:08Z",
+ "generated": "2026-12-19T05:41:14Z",
  "plugins": [
   {
    "id": "buddy-beatdown",
@@ -337,6 +337,8 @@
     "com.Leo.Agora",
     "com.Hollowc.ttg",
     "ORIGINAL.GTAG",
+    "ORIGINAL.GTAG.MOD",
+    "ORIGINAL.GTAG.COMP",
     "com.MobyStudios.StarSeedTag",
     "com.karma.funmonkehorror",
     "com.jukeboystudios.bananataggersv1",
@@ -355,14 +357,14 @@
     "com.ogtaggersv2",
     "com.givemecredslikeagoodboy.yooahhbettagivemecreds"
    ],
-   "version": "a98204a1862b",
-   "updated": "2026-12-17",
+   "version": "498fc4b09198",
+   "updated": "2026-12-19",
    "files": [
     {
      "name": "gtag_copies.js",
      "path": "official/gtag-copies/gtag_copies.js",
-     "sha256": "cb4bbb11405f2aa3e232dad2b2819138a1a9abadb8dfea45474da82ce7b93d3c",
-     "size": 540698
+     "sha256": "ec017f2084135840bb14abe973ebf96fbf195840b3c28ab8b1a8199b34c401ae",
+     "size": 540737
     }
    ],
    "scan": {
