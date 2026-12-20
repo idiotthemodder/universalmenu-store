@@ -237,10 +237,11 @@ var DEFS = [
     { type: "button", label: "Play Tag Sound [master]", desc: "plays the chosen game sound for the whole room, the game only accepts it from the master client", onClick: function () { run(playTagSound); } },
     { type: "bool", key: "rockGun", label: "Rock Gun [G + T] [master]", default: false, desc: "aim at a player and pull the trigger to make them it, works when you are the master client in infection" },
 
-    { type: "label", label: "Projectiles (client side, only you see them)" },
+    { type: "label", label: "Projectiles (only you, and other players running this plugin, see them)" },
     { type: "select", key: "projType", label: "Projectile [G]", options: ["Off"].concat(Object.keys(PROJ)), default: "Off", desc: "hold right grip to fire from your right hand" },
     { type: "float", key: "projSpeed", label: "Launch Speed", min: 5, max: 60, default: 15.3, decimals: 1 },
     { type: "float", key: "projRate", label: "Seconds Between Shots", min: 0.05, max: 1, default: 0.15, decimals: 2 },
+    { type: "bool", key: "projSync", label: "Share With Mod Users", default: true, desc: "sends your shots to players who also run this plugin and shows theirs to you. players without it still see nothing" },
 
     { type: "label", label: "Throwables (networked, everyone sees them)" },
     { type: "button", label: "Preload Throwables", onClick: function () { run(preloadThrowables); } },
@@ -252,7 +253,7 @@ var DEFS = [
     { type: "float", key: "throwSpeed", label: "Throw Speed", min: 5, max: 40, default: 20, decimals: 1 },
     { type: "float", key: "throwRate", label: "Seconds Between Throws", min: 0.2, max: 2, default: 0.3, decimals: 2 },
 
-    { type: "label", label: "Cosmetics (client side, only you see them)" },
+    { type: "label", label: "Cosmetics (only you, and other players running this plugin, see them)" },
     { type: "button", label: "Unlock All Cosmetics", onClick: function () { run(startUnlock); } },
     { type: "button", label: "Fix Cosmetics Not Showing", desc: "run this if an equipped cosmetic doesn't appear on you", onClick: function () { run(function () {
         var ctrl = cosmeticsCtrl(); if (!ctrl) throw new Error("cosmetics not loaded");
@@ -261,6 +262,7 @@ var DEFS = [
         showCosmetics(names); notify("Re-applied " + names.length + " cosmetics to your rig");
     }); } },
     { type: "bool", key: "keepUnlocked", label: "Re-apply Every 15s", default: false, desc: "the game can reset the list when it refreshes your inventory" },
+    { type: "bool", key: "cosSync", label: "Share With Mod Users", default: true, desc: "players who also run this plugin see what you wear, and you see what they wear. everyone else still sees only owned cosmetics" },
 
     { type: "label", label: "World" },
     { type: "button", label: "Cycle Time of Day", onClick: function () { run(cycleTime); } },
@@ -598,18 +600,18 @@ function stepUnlock() {
 // the local rig only draws cosmetics it thinks you own, so after unlocking:
 // 1) add every item to the rig's owned set, 2) make VRRig.IsItemAllowed say yes for the local rig only,
 // 3) re-run the rig's cosmetic update so the worn set shows up.
-var allowHook = null, allowNames = [];
+var allowHook = null, allowNames = [], allowRigs = {};   // rig handle -> true: wears anything (you after unlock, plugin users)
 function allowHookOn() {
     if (allowHook) return;
     var addr = cs().class("VRRig").method("IsItemAllowed").virtualAddress;
-    var local = G.localRig.handle;
     allowHook = Interceptor.attach(addr, {
-        onEnter: function (args) { this.mine = args[0].equals(local); },
-        onLeave: function (ret) { if (this.mine) ret.replace(ptr(1)); },
+        onEnter: function (args) { this.ok = allowRigs[args[0].toString()] === true; },
+        onLeave: function (ret) { if (this.ok) ret.replace(ptr(1)); },
     });
 }
 function allowHookOff() { if (allowHook) { try { allowHook.detach(); } catch (e) {} allowHook = null; } }
 function showCosmetics(names) {
+    allowRigs[G.localRig.handle.toString()] = true;
     safe("allow hook", allowHookOn);
     safe("owned set", function () {
         var set = G.localRig.field("_playerOwnedCosmetics").value;
@@ -1072,16 +1074,14 @@ function chamsStep() {
 // ------------------------------------------------------------------------------------------
 // tag
 // ------------------------------------------------------------------------------------------
-var gunLine = null, gunDot = null, gunMats = null, lastGunTag = 0, lastGunWarn = 0, gunRigMoved = false;
+// guns draw through the menu's shared gun (plugin.gun, look in Settings > Gun); it hides itself on frames nobody draws
+var GUN = plugin.gun || { draw: function () {}, fired: function () {} };
+var lastGunTag = 0, lastGunWarn = 0, gunRigMoved = false;
 var auraAt = 0, auraHit = {}, selfMoved = false, reachOn = false, coolOn = false;
 
-function gunHide() { if (gunLine) setActive(gunLine, false); if (gunDot) setActive(gunDot, false); }
 function gunRigBack() { if (gunRigMoved) { G.localRig.method("set_enabled").invoke(true); gunRigMoved = false; } }
 function gunStep(now) {
-    if (!p.tagGun || !input.grip(1)) { gunHide(); gunRigBack(); return; }
-    if (!gunMats) gunMats = { idle: overlayMat([1, 1, 1, 1]), hit: overlayMat([1, 0.2, 0.2, 1]) };
-    if (!gunLine) gunLine = mkEspObj(gunMats.idle);
-    if (!gunDot) gunDot = mkEspObj(gunMats.hit, 0);
+    if (!p.tagGun || !input.grip(1)) { gunRigBack(); return; }
 
     var from = pos3(G.rightHand);
     var fwd = X(tr(G.rightHand).method("get_forward").invoke());
@@ -1095,15 +1095,7 @@ function gunStep(now) {
         if (dt > bestDot) { bestDot = dt; best = rigs[i]; bestPos = bp; }
     }
     var to = bestPos ? bestPos : add3(from, mul3(fwd, 30));
-    setLine(gunLine, from, to);
-    var want = best ? gunMats.hit : gunMats.idle;
-    if (want && gunLine.mat !== want) { try { getComp(gunLine.go, G.Renderer).method("set_sharedMaterial").invoke(want); gunLine.mat = want; } catch (e) {} }
-    setActive(gunLine, true);
-    if (best) {
-        tr(gunDot.go).method("set_position").invoke(bestPos);
-        tr(gunDot.go).method("set_localScale").invoke([0.22, 0.22, 0.22]);
-        setActive(gunDot, true);
-    } else setActive(gunDot, false);
+    GUN.draw(from, to, best ? (input.trigger(1) > 0.6 ? 2 : 1) : 0, fwd);
 
     if (best && input.trigger(1) > 0.6) {
         var net = best.field("OwningNetPlayer").value;
@@ -1119,13 +1111,10 @@ function gunStep(now) {
         G.localRig.method("set_enabled").invoke(false);
         tr(G.localRig).method("set_position").invoke(bestPos);
         gunRigMoved = true;
-        if (now - lastGunTag > 150) { lastGunTag = now; reportTag(net, 4); }
+        if (now - lastGunTag > 150) { lastGunTag = now; reportTag(net, 4); GUN.fired(); }
     } else gunRigBack();
 }
 function gunClear() {
-    try { if (gunLine) G.UObject.method("Destroy", 1).invoke(gunLine.go); } catch (e) {}
-    try { if (gunDot) G.UObject.method("Destroy", 1).invoke(gunDot.go); } catch (e) {}
-    gunLine = null; gunDot = null;
     try { gunRigBack(); } catch (e) {}
 }
 
@@ -1177,7 +1166,9 @@ function tagSelfStep() {
 // projectiles (client side, pooled prefabs)
 // ------------------------------------------------------------------------------------------
 var projCache = {}, lastProj = 0;
-function fireProj(def) {
+// mod-user sync: a custom Photon event other copies of this plugin turn into the same local projectile
+var PROJ_EV = 171, ps = { ro: null, so: null, q: [], win: 0, n: 0 };
+function fireProj(def, at, vel, owner) {
     var pf = poolPrefab(def.n);
     if (!pf) throw new Error("pool prefab not found: " + def.n + " (not in the scene or the object pools)");
     var OP = cs().class("ObjectPools");
@@ -1186,31 +1177,100 @@ function fireProj(def) {
     if (!go || go.isNull()) throw new Error("pool returned nothing");
     var sc = Math.abs(X(tr(go).method("get_lossyScale").invoke())[0]);
     tr(go).method("set_localScale").invoke([sc, sc, sc]);
-    var hand = G.localRig.field("rightHandTransform").value;
-    var at = pos(hand);
-    var rot = tr(hand).method("get_rotation").invoke();
-    var vel = mul3(X(tr(hand).method("get_up").invoke()), p.projSpeed);
-    var comp;
-    if (def.k === "sling") {
-        comp = getComp(go, cs().class("SlingshotProjectile"));
-        comp.method("Launch").invoke(at, vel, localNet(), false, false, -1, 1.0, true, def.c);
-    } else if (def.k === "plane") {
-        comp = getComp(go, cs().class("PaperPlaneProjectile"));
-        comp.method("Launch").invoke(at, rot, vel);
-    } else if (def.k === "crack") {
-        comp = getComp(go, cs().class("GorillaTag.Shared.Scripts.FirecrackerProjectile"));
-        comp.method("Launch").invoke(at, rot, vel, 0.0, G.localRig, 0);
-        G.UObject.method("Destroy", 2).invoke(go, 3.0);
-    } else {
-        comp = getComp(go, cs().class("StickyProjectile"));
-        comp.method("Launch").invoke(at, rot, vel, 0.0, G.localRig, 0);
-    }
-    if (!comp) throw new Error("spawned object has no " + def.k + " component");
+    var rot = lookRot(vel);
+    var cls = cs().class({ sling: "SlingshotProjectile", plane: "PaperPlaneProjectile", crack: "GorillaTag.Shared.Scripts.FirecrackerProjectile", sticky: "StickyProjectile" }[def.k]);
+    // some prefabs keep the projectile script on a child
+    var comp = getComp(go, cls) || opt(function () { return go.method("GetComponentInChildren", 2).invoke(cls.type.object, true); }, null);
+    if (!comp || comp.isNull()) throw new Error(def.n + " has no " + cls.name + " component");
+    if (def.k === "sling") comp.method("Launch").invoke(at, vel, owner || localNet(), false, false, -1, 1.0, true, def.c);
+    else if (def.k === "plane") comp.method("Launch").invoke(at, rot, vel);
+    else comp.method("Launch").invoke(at, rot, vel, 0.0, G.localRig, 0);
+    if (def.k === "crack") G.UObject.method("Destroy", 2).invoke(go, 3.0);
 }
 function projStep(now) {
     if (p.projType === "Off" || !input.grip(1) || now - lastProj < p.projRate * 1000) return;
     lastProj = now;
-    fireProj(PROJ[p.projType]);
+    // same as the copies plugin: out of the hand's forward, starting a bit in front of it
+    var d = fwdOf(tr(G.rightHand)), at = add3(pos3(G.rightHand), mul3(d, 0.2)), vel = mul3(d, p.projSpeed);
+    var def = PROJ[p.projType];
+    safe("projectile " + p.projType, function () { fireProj(def, at, vel); });
+    if (p.projSync) safe("projectile send", function () { projSend(p.projType, at, vel); });
+}
+// a string event to the other players in the room; only copies of this plugin read it
+function modRaise(code, text) {
+    if (!opt(function () { return !!netSys().method("get_InRoom").invoke(); }, false)) return;
+    var m = photonNet().method("RaiseEvent", 4);
+    if (!ps.ro) { ps.ro = m.parameters[2].type.class.new(); ps.ro.ref(true); ps.so = m.parameters[3].type.class.field("SendUnreliable").value; }
+    m.invoke(code, Il2Cpp.string(text), ps.ro, ps.so);
+}
+function evText(ev) {
+    var o = ev.method("get_CustomData").invoke();
+    return (o && !o.isNull() && o.class.type.name === "System.String") ? new Il2Cpp.String(o.handle).content : null;
+}
+function projSend(name, at, vel) {
+    var r = function (v) { return Math.round(v * 1000) / 1000; };
+    modRaise(PROJ_EV, "gtp1|" + name + "|" + at.map(r).join(",") + "|" + vel.map(r).join(","));
+}
+
+// ---- cosmetics for plugin users: send what you wear every few seconds, put what they wear on their rig ----
+var COS_EV = 172, cz = { sentAt: 0, q: {}, applied: {} };
+function wornNames(rig) {
+    var items = rig.field("cosmeticSet").value.field("items").value, out = [];
+    for (var i = 0; i < items.length; i++) {
+        var nm = opt(function () { return str(items.get(i).field("itemName").value); }, "");
+        if (nm && nm !== "null" && nm !== "NOTHING") out.push(nm);
+    }
+    return out;
+}
+function cosRecv(ev, sender) {
+    var t = evText(ev);
+    if (!t || t.length > 4000 || t.indexOf("gtc1|") !== 0) return;
+    var names = t.slice(5).split(",").filter(function (n) { return /^[A-Za-z0-9._ -]{1,40}$/.test(n); }).slice(0, 64);
+    cz.q[sender] = names;
+}
+function cosSyncStep(now) {
+    if (!p.cosSync) return;
+    if (now - cz.sentAt > 5000) { cz.sentAt = now; safe("cosmetics send", function () { modRaise(COS_EV, "gtc1|" + wornNames(G.localRig).join(",")); }); }
+    for (var k in cz.q) {
+        var names = cz.q[k], actor = Number(k); delete cz.q[k];
+        var key = names.join(",");
+        var rig = null, rigs = otherRigs();
+        for (var i = 0; i < rigs.length && !rig; i++) if (actorOf(rigNet(rigs[i])) === actor) rig = rigs[i];
+        if (!rig) continue;
+        var h = rig.handle.toString();
+        if (cz.applied[h] === key && allowRigs[h]) continue;   // already wearing it; the game resets it on rig reuse, which changes the handle key
+        cz.applied[h] = key; allowRigs[h] = true;
+        safe("allow hook", allowHookOn);
+        safe("cosmetics apply", function () {
+            var set = rig.field("_playerOwnedCosmetics").value;
+            if (set && !set.isNull()) names.forEach(function (n) { set.method("Add").invoke(Il2Cpp.string(n)); });
+            var CS = cs().class("GorillaNetworking.CosmeticsController").nested("CosmeticSet"), ctor = null;
+            CS.methods.forEach(function (m) { if (!ctor && m.name === ".ctor" && m.parameterCount === 2 && m.parameters[0].type.name === "System.String[]") ctor = m; });
+            var arr = Il2Cpp.array(Il2Cpp.corlib.class("System.String"), names.length);
+            names.forEach(function (n, j) { arr.set(j, Il2Cpp.string(n)); });
+            var nset = CS.alloc(); ctor.bind(nset).invoke(arr, cosmeticsCtrl());
+            rig.method("LocalUpdateCosmeticsWithTryon").invoke(nset, CS.method("get_EmptySet").invoke(), false);
+        });
+    }
+}
+// runs inside the OnEvent hook: only parse + queue, spawning happens in projSyncStep
+function projRecv(ev, sender) {
+    if (!p.projSync || ps.q.length >= 20) return;
+    var t = evText(ev);
+    if (!t) return;
+    var parts = t.split("|");
+    if (parts.length !== 4 || parts[0] !== "gtp1" || !PROJ.hasOwnProperty(parts[1])) return;
+    var at = parts[2].split(",").map(Number), vel = parts[3].split(",").map(Number);
+    if (at.length !== 3 || vel.length !== 3 || !at.concat(vel).every(isFinite) || len3(vel) > 100) return;
+    ps.q.push({ def: PROJ[parts[1]], at: at, vel: vel, sender: sender });
+}
+function projSyncStep(now) {
+    if (now - ps.win > 1000) { ps.win = now; ps.n = 0; }
+    while (ps.q.length) {
+        var e = ps.q.shift();
+        if (++ps.n > 30) continue;   // shortcut: one 30 spawns/s cap shared by all senders, add a per-sender cap if one player floods it
+        safe("projectile recv", function () { fireProj(e.def, e.at, e.vel, opt(function () { return netSys().method("GetNetPlayerByID").invoke(e.sender); }, null)); });
+    }
 }
 
 // ------------------------------------------------------------------------------------------
@@ -1590,7 +1650,7 @@ function tpRandom(up) {
     if (!rigs.length) { notify("Nobody else here"); return; }
     teleportTo(add3(rigPos(rigs[Math.floor(Math.random() * rigs.length)]), [0, up, 0]));
 }
-var aim = null, aimRigMoved = false, prevTeleTrig = false;
+var aimRigMoved = false, prevTeleTrig = false;
 function rayPoint() {
     var P = physics().class("UnityEngine.Physics");
     var start = pos3(G.rightHand), dir = X(tr(G.rightHand).method("get_forward").invoke());
@@ -1603,36 +1663,26 @@ function rayPoint() {
     }
     return best;
 }
-function aimShow(from, to) {
-    if (!aim) aim = { line: mkEspObj(overlayMat([1, 1, 1, 1])), dot: mkEspObj(overlayMat([0.1, 0.4, 0.9, 1]), 0) };
-    setLine(aim.line, from, to); setActive(aim.line, true);
-    tr(aim.dot.go).method("set_position").invoke(to);
-    tr(aim.dot.go).method("set_localScale").invoke([0.12, 0.12, 0.12]);
-    setActive(aim.dot, true);
-}
-function aimHide() { if (aim) { setActive(aim.line, false); setActive(aim.dot, false); } }
 function aimClear() {
-    try { if (aim) { G.UObject.method("Destroy", 1).invoke(aim.line.go); G.UObject.method("Destroy", 1).invoke(aim.dot.go); } } catch (e) {}
-    aim = null;
     try { if (aimRigMoved) { G.localRig.method("set_enabled").invoke(true); aimRigMoved = false; } } catch (e) {}
 }
 function gunsStep() {
     var any = (p.teleGun !== "Off" || p.rigGun) && input.grip(1);
     if (!any) {
-        aimHide(); prevTeleTrig = false;
+        prevTeleTrig = false;
         if (aimRigMoved) { G.localRig.method("set_enabled").invoke(true); aimRigMoved = false; }
         return;
     }
     var pt = rayPoint();
-    if (!pt) { aimHide(); return; }
-    aimShow(pos3(G.rightHand), pt);
+    if (!pt) return;
     var tg = input.trigger(1) > 0.6;
+    GUN.draw(pos3(G.rightHand), pt, tg ? 2 : 0, fwdOf(tr(G.rightHand)));
     if (p.teleGun === "Fly Towards") {
         if (tg) {
             var fd = sub3(pt, bodyPos());
             if (len3(fd) > 0.4) { tr(G.player).method("set_position").invoke(add3(pos3(G.player), mul3(norm3(fd), p.flySpeed * lastDt))); G.rb.method("set_velocity").invoke([0, 0, 0]); }
         }
-    } else if (p.teleGun !== "Off" && tg && !prevTeleTrig) teleportTo(add3(pt, [0, p.teleGun === "Airstrike" ? 30 : 1, 0]));
+    } else if (p.teleGun !== "Off" && tg && !prevTeleTrig) { teleportTo(add3(pt, [0, p.teleGun === "Airstrike" ? 30 : 1, 0])); GUN.fired(); }
     prevTeleTrig = tg;
     if (p.rigGun) {
         if (tg) {
@@ -2349,12 +2399,10 @@ function ghostAnim(dt) {
 // ------------------------------------------------------------------------------------------
 // player gun: orbit / follow / piggyback a player you aim at
 // ------------------------------------------------------------------------------------------
-var pg = { target: null, line: null, dot: null, mats: null, moved: false };
-function pgHide() { if (pg.line) setActive(pg.line, false); if (pg.dot) setActive(pg.dot, false); }
+var pg = { target: null, moved: false };
 function pgRelease() { if (pg.moved) { G.localRig.method("set_enabled").invoke(true); pg.moved = false; } }
 function pgClear() {
-    try { if (pg.line) destroyNow(pg.line.go); if (pg.dot) destroyNow(pg.dot.go); } catch (e) {}
-    pg.line = null; pg.dot = null; pg.target = null;
+    pg.target = null;
     try { pgRelease(); } catch (e) {}
 }
 function aimPick(rigs) {
@@ -2369,17 +2417,10 @@ function aimPick(rigs) {
     return { rig: best, pos: bestPos, from: from, dir: dir };
 }
 function playerGunStep(now, dt) {
-    if (p.playerGun === "Off" || !input.grip(1)) { pgHide(); pgRelease(); pg.target = null; return; }
-    if (!pg.mats) pg.mats = { idle: overlayMat([1, 1, 1, 1]), hit: overlayMat([0.3, 1, 0.4, 1]) };
-    if (!pg.line) pg.line = mkEspObj(pg.mats.idle);
-    if (!pg.dot) pg.dot = mkEspObj(pg.mats.hit, 0);
-    var rigs = otherRigs(), a = aimPick(rigs);
-    setLine(pg.line, a.from, a.pos ? a.pos : add3(a.from, mul3(a.dir, 30)));
-    espMatFor(pg.line, a.rig ? pg.mats.hit : pg.mats.idle);
-    setActive(pg.line, true);
-    if (a.rig) { tr(pg.dot.go).method("set_position").invoke(a.pos); tr(pg.dot.go).method("set_localScale").invoke([0.22, 0.22, 0.22]); setActive(pg.dot, true); }
-    else setActive(pg.dot, false);
-    if (a.rig && input.trigger(1) > 0.6) pg.target = a.rig;
+    if (p.playerGun === "Off" || !input.grip(1)) { pgRelease(); pg.target = null; return; }
+    var rigs = otherRigs(), a = aimPick(rigs), pull = !!a.rig && input.trigger(1) > 0.6;
+    GUN.draw(a.from, a.pos ? a.pos : add3(a.from, mul3(a.dir, 30)), a.rig ? (pull ? 2 : 1) : 0, a.dir);
+    if (pull) { if (!pg.target) GUN.fired(); pg.target = a.rig; }
     if (!pg.target) return;
     var still = false;
     for (var i = 0; i < rigs.length; i++) if (rigs[i].handle.equals(pg.target.handle)) still = true;
@@ -3055,16 +3096,7 @@ function impactStep(now) {
 }
 
 // ---- aim guns that share one picker: rock gun, revive gun, critter gun, GR gun ----
-var jg = { line: null, dot: null, mats: null, prev: false };
-function jgHide() { if (jg.line) setActive(jg.line, false); if (jg.dot) setActive(jg.dot, false); }
-function jgClear() { try { if (jg.line) destroyNow(jg.line.go); if (jg.dot) destroyNow(jg.dot.go); } catch (e) {} jg.line = null; jg.dot = null; }
-function jgShow(from, to, hot) {
-    if (!jg.mats) jg.mats = { idle: overlayMat([1, 1, 1, 1]), hit: overlayMat([1, 0.8, 0.2, 1]) };
-    if (!jg.line) jg.line = mkEspObj(jg.mats.idle);
-    if (!jg.dot) jg.dot = mkEspObj(jg.mats.hit, 0);
-    setLine(jg.line, from, to); espMatFor(jg.line, hot ? jg.mats.hit : jg.mats.idle); setActive(jg.line, true);
-    tr(jg.dot.go).method("set_position").invoke(to); tr(jg.dot.go).method("set_localScale").invoke([0.15, 0.15, 0.15]); setActive(jg.dot, true);
-}
+var jg = { prev: false };
 function paintbrawlMgr() {
     var m = opt(function () { return cs().class("GorillaGameModes.GameMode").method("get_ActiveGameMode").invoke(); }, null);
     return (m && !m.isNull() && m.class.name.indexOf("GorillaPaintbrawlManager") >= 0) ? m : null;
@@ -3082,13 +3114,14 @@ function reviveAll() {
 function playerGunsStep(now) {
     var any = p.rockGun || p.reviveGun;
     var grGun = p.grGun !== "Off", critter = p.critterGun !== "Off";
-    if (!(any || grGun || critter) || !input.grip(1)) { jgHide(); jg.prev = false; return; }
+    if (!(any || grGun || critter) || !input.grip(1)) { jg.prev = false; return; }
     var trig = input.trigger(1) > 0.6, fired = trig && !jg.prev;
     jg.prev = trig;
     if (any) {
         var rigs = otherRigs(), a = aimPick(rigs);
-        jgShow(a.from, a.pos ? a.pos : add3(a.from, mul3(a.dir, 30)), !!a.rig);
+        GUN.draw(a.from, a.pos ? a.pos : add3(a.from, mul3(a.dir, 30)), a.rig ? (trig ? 2 : 1) : 0, a.dir);
         if (a.rig && fired) {
+            GUN.fired();
             var net = rigNet(a.rig);
             if (p.rockGun) {   // J0ker RockGun
                 if (!needMaster()) return;
@@ -3108,9 +3141,10 @@ function playerGunsStep(now) {
         return;
     }
     var pt = rayPoint();
-    if (!pt) { jgHide(); return; }
-    jgShow(pos3(G.rightHand), pt, trig);
+    if (!pt) return;
+    GUN.draw(pos3(G.rightHand), pt, trig ? 2 : 0, fwdOf(tr(G.rightHand)));
     if (!trig) return;
+    if (fired) GUN.fired();
     if (critter && now - jk.spawnAt > 150) {
         jk.spawnAt = now;
         if (p.critterGun === "Beach Ball") moveBall(pt);
@@ -3315,7 +3349,6 @@ function jokerStep(dt, now) {
     critterStep(now);
 }
 function jokerClear() {
-    jgClear();
     if (jk.ride) { try { setColliders(true); } catch (e) {} jk.ride = false; }
     if (jk.bugSpeed !== "Game" && jk.bugOrig) {
         var all = (jk.bugs || []).slice(); if (jk.bat) all.push(jk.bat);
@@ -3414,6 +3447,7 @@ function rpcHookInstall(m) {
         try {
             var code = Number(ev.field("Code").value), sender = Number(ev.field("sender").value), now = Date.now();
             if (p.crashWatch) { rl.ring[rl.ringN % 16] = { c: code, s: sender, t: now }; rl.ringN++; }
+            if (code === PROJ_EV || code === COS_EV) { if (sender > 0 && sender !== rl.me) (code === PROJ_EV ? projRecv : cosRecv)(ev, sender); return; }
             // 201 / 206 are rig serialization and >= 220 are Photon's own room events: never touch those
             if (p.rpcLimit && sender > 0 && sender !== rl.me && code !== 201 && code !== 206 && code < 220) {
                 if (now - rl.win > 1000) { rl.win = now; rl.cnt = {}; }
@@ -3433,7 +3467,7 @@ function actorName(actor) {
 var wd = { lastNow: 0 };
 var at = { last: null, selfAt: 0, inRoom: false, joinAt: 0 };
 function defenseStep(dt, now) {
-    var want = !!(p.rpcLimit || p.crashWatch);
+    var want = !!(p.rpcLimit || p.crashWatch || p.projSync || p.cosSync);
     if (want !== rl.on) { if (want) rpcHookOn(); else rpcHookOff(); }
     if (rl.on && now - d4.at > 1000) { d4.at = now; rl.me = opt(function () { return Number(netSys().method("get_LocalPlayerID").invoke()); }, -1); }
     if (p.rpcLimit && rl.dropped > rl.told && now - rl.lastTold > 5000) {
@@ -3752,6 +3786,8 @@ onFrame(function () {
     safe("taggun", function () { gunStep(now); });
     safe("tagself", tagSelfStep);
     safe("projectile", function () { projStep(now); });
+    safe("projectile sync", function () { projSyncStep(now); });
+    safe("cosmetics sync", function () { cosSyncStep(now); });
     safe("throwable", function () { throwStep(now); });
     safe("guns", gunsStep);
     safe("extra", function () { extraStep(dt); });
