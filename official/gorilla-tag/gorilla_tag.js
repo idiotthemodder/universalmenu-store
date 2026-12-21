@@ -241,7 +241,7 @@ var DEFS = [
     { type: "select", key: "projType", label: "Projectile [G]", options: ["Off"].concat(Object.keys(PROJ)), default: "Off", desc: "hold right grip to fire from your right hand" },
     { type: "float", key: "projSpeed", label: "Launch Speed", min: 5, max: 60, default: 15.3, decimals: 1 },
     { type: "float", key: "projRate", label: "Seconds Between Shots", min: 0.05, max: 1, default: 0.15, decimals: 2 },
-    { type: "bool", key: "projSync", label: "Share With Mod Users", default: true, desc: "sends your shots to players who also run this plugin and shows theirs to you. players without it still see nothing" },
+    { type: "bool", key: "projSync", label: "Share Projectiles With Mod Users", default: true, desc: "sends your shots to players who also run this plugin and shows theirs to you. players without it still see nothing" },
 
     { type: "label", label: "Throwables (networked, everyone sees them)" },
     { type: "button", label: "Preload Throwables", onClick: function () { run(preloadThrowables); } },
@@ -262,7 +262,7 @@ var DEFS = [
         showCosmetics(names); notify("Re-applied " + names.length + " cosmetics to your rig");
     }); } },
     { type: "bool", key: "keepUnlocked", label: "Re-apply Every 15s", default: false, desc: "the game can reset the list when it refreshes your inventory" },
-    { type: "bool", key: "cosSync", label: "Share With Mod Users", default: true, desc: "players who also run this plugin see what you wear, and you see what they wear. everyone else still sees only owned cosmetics" },
+    { type: "bool", key: "cosSync", label: "Share Cosmetics With Mod Users", default: true, desc: "players who also run this plugin see what you wear, and you see what they wear. everyone else still sees only owned cosmetics" },
 
     { type: "label", label: "World" },
     { type: "button", label: "Cycle Time of Day", onClick: function () { run(cycleTime); } },
@@ -1220,8 +1220,9 @@ function projSend(name, at, vel) {
 
 // ---- cosmetics for plugin users: send what you wear every few seconds, put what they wear on their rig ----
 var COS_EV = 172, cz = { sentAt: 0, q: {}, applied: {}, got: {}, sent: false };
-function wornNames(rig) {
-    var items = rig.field("cosmeticSet").value.field("items").value, out = [];
+function wornNames(rig) { return setNames(rig.field("cosmeticSet").value); }
+function setNames(set) {
+    var items = set.field("items").value, out = [];
     for (var i = 0; i < items.length; i++) {
         var nm = opt(function () { return str(items.get(i).field("itemName").value); }, "");
         if (nm && nm !== "null" && nm !== "NOTHING") out.push(nm);
@@ -1240,7 +1241,8 @@ function cosSyncStep(now) {
     if (now - cz.sentAt > 5000) {
         cz.sentAt = now;
         safe("cosmetics send", function () {
-            var w = wornNames(G.localRig);
+            var ctrl = cosmeticsCtrl(), w = ctrl ? setNames(ctrl.field("currentWornSet").value) : [];
+            if (!w.length) w = wornNames(G.localRig);
             if (modRaise(COS_EV, "gtc1|" + w.join(","), true) && !cz.sent) { cz.sent = true; log("cosmetics sync: sending " + w.length + " worn items (" + w.join(",") + ")"); }
         });
     }
