@@ -145,7 +145,7 @@ function hsv(h, s, v) { return anyCls("UnityEngine.Color").method("HSVToRGB", 3)
 function setColor(c, quiet) {
     var nc = own("MonkeyX.Networking.Player.Customization.PlayerColor.NetworkPlayerColor");
     if (!nc) { if (!quiet) notify("join a lobby first"); return false; }
-    try { nc.method("SetColor").invoke(c); return true; } catch (e) { log("set color: " + e); _own["MonkeyX.Networking.Player.Customization.PlayerColor.NetworkPlayerColor"] = null; return false; }
+    try { nc.method("set_PlayerColor").invoke(c); try { nc.method("RefreshColor").invoke(); } catch (e) { } return true; } catch (e) { log("set color: " + e); _own["MonkeyX.Networking.Player.Customization.PlayerColor.NetworkPlayerColor"] = null; return false; }
 }
 
 function spam(cls, fire) {

@@ -1,6 +1,6 @@
 {
  "v": 1,
- "generated": "2026-12-21T02:10:54Z",
+ "generated": "2026-12-21T02:23:51Z",
  "plugins": [
   {
    "id": "buddy-beatdown",
@@ -594,14 +594,14 @@
    "game": [
     "com.Enver.BrickTag2"
    ],
-   "version": "3406bb488bda",
+   "version": "d14c8e4dccbe",
    "updated": "2026-12-21",
    "files": [
     {
      "name": "brick_tag.js",
      "path": "official/brick-tag/brick_tag.js",
-     "sha256": "c3fd9cf8165006198291319635b41033fe8b8249e581cb98885474b1ffa2588b",
-     "size": 12446
+     "sha256": "e8dd44ddf1614b4ef5813371b36d1b8becbf50bd603204c8026e20a7d7938566",
+     "size": 12511
     }
    ],
    "scan": {
