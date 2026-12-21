@@ -1585,13 +1585,12 @@ function cosUnlockAll(quiet) {
         if (lo && !lo.have[name]) { safe("cos list", function () { lo.L.method("Add").invoke(it); }); lo.have[name] = 1; }
     }
     c.field("concatStringCosmeticsAllowed").value = Il2Cpp.string(allowed);
-    cosx.allowed = allowed;
     modRigs().forEach(function (r) { safe("rig allowed", function () { r.field("concatStringOfCosmeticsAllowed").value = Il2Cpp.string(allowed); }); });
     ["UpdateWardrobeModelsAndButtons", "UpdateShoppingCart"].forEach(function (m) { if (hasM(c.class, m)) safe("cos refresh", function () { call(c, m, []); }); });
     cosx.done = listNames(unl).n;
     if (!quiet) {
         log("cosmetics by category: " + JSON.stringify(cats));
-        notify(added + " new cosmetics unlocked, " + cosx.done + " total (other plugin users see them, and you see theirs)", 5, "success", "CosmeticX");
+        notify(added + " new cosmetics unlocked, " + cosx.done + " total (your client; others see them only if the server allows)", 5, "success", "CosmeticX");
     }
     return added;
 }
@@ -1604,24 +1603,6 @@ function keepUnlockedStep(now) {
     var cnt = opt(function () { return c.field("unlockedCosmetics").value.method("get_Count").invoke(); }, -1);
     if (cnt >= 0 && cnt < cosx.done) { var a = cosUnlockAll(true); if (a) log("keep unlocked: re-added " + a); }
     else if (!cosx.done) cosUnlockAll(true);
-}
-// mod sided: remote rigs only show what their owner's server inventory allows (concatStringOfCosmeticsAllowed,
-// filled by a PlayFab fetch that can land late and overwrite), so after an unlock give every rig the full list
-// and re-run SetCosmeticsActive: anyone wearing unlocked items through this plugin shows up for you, and you for them
-function modSidedStep(now) {
-    if (!cosx.allowed || now - (cosx.sideAt || 0) < 2000) return;
-    cosx.sideAt = now;
-    var want = cosx.allowed;
-    rigsNow().list.forEach(function (e) {
-        var r = e.rig;
-        if (str(fieldOf(r, ["concatStringOfCosmeticsAllowed"])) === want) return;
-        safe("mod sided", function () {
-            r.field("concatStringOfCosmeticsAllowed").value = Il2Cpp.string(want);
-            opt(function () { r.field("initializedCosmetics").value = true; }, null);
-            var m = findM(r.class, "SetCosmeticsActive", 0) || findM(r.class, "SetCosmeticsActive", 1);
-            if (m) m.bind(r).invoke.apply(m.bind(r), m.parameterCount ? [false] : []);
-        });
-    });
 }
 function tryOnStep(now) {
     if (p.bigTryOn) {
@@ -7450,7 +7431,6 @@ onFrame(function () {
     safe("below", belowStep);
     safe("tryon", function () { tryOnStep(now); });
     safe("keepunl", function () { keepUnlockedStep(now); });
-    safe("mod sided", function () { modSidedStep(now); });
     safe("season", function () { ssApply(false); });
     safe("snowballs", function () { snowStep(now); });
     safe("sky", function () { skyStep(now); });
