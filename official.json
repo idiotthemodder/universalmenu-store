@@ -9,6 +9,7 @@
     {"id": "animal-rails", "name": "Animal Rails", "files": ["animal_rails.js"]},
     {"id": "animal-rails-identity", "name": "Animal Rails: Identity", "files": ["animal_rails_identity.js"]},
     {"id": "animal-rails-nametags", "name": "Animal Rails: Nametags", "files": ["animal_rails_nametags.js"]},
+    {"id": "animal-company", "name": "Animal Company", "files": ["animal_company.js"]},
     {"id": "animal-rivals", "name": "Animal Rivals", "files": ["animal_rivals.js"]},
     {"id": "big-scary", "name": "Big Scary", "files": ["big_scary.js"]},
     {"id": "gandys-nextbots", "name": "Gandalf's Nextbots", "files": ["gandys_nextbots.js"]},

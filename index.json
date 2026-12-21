@@ -1,6 +1,6 @@
 {
  "v": 1,
- "generated": "2026-12-21T06:29:52Z",
+ "generated": "2026-12-21T08:07:38Z",
  "plugins": [
   {
    "id": "buddy-beatdown",
@@ -148,6 +148,31 @@
     "high": 0,
     "medium": 0,
     "low": 0
+   }
+  },
+  {
+   "id": "animal-company",
+   "name": "Animal Company",
+   "trusted": true,
+   "author": "idiotthemodder",
+   "desc": "animal_company.js - Animal Company (woosterGames.animalCompany) plugin for the universal Frida menu",
+   "game": [
+    "woosterGames.animalCompany"
+   ],
+   "version": "3033eb76c0bc",
+   "updated": "2026-12-21",
+   "files": [
+    {
+     "name": "animal_company.js",
+     "path": "official/animal-company/animal_company.js",
+     "sha256": "9016dafdf635598eb847a007d0dd7934fe6a993cdeb88b2ae4cbd7e7cb8ae50a",
+     "size": 745992
+    }
+   ],
+   "scan": {
+    "high": 0,
+    "medium": 3,
+    "low": 2
    }
   },
   {
