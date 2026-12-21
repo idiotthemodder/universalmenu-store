@@ -1253,7 +1253,12 @@ function cosSyncStep(now) {
         for (var i = 0; i < rigs.length && !rig; i++) if (actorOf(rigNet(rigs[i])) === actor) rig = rigs[i];
         if (!rig) { safe("cosmetics rig", function () { throw new Error("no rig found for actor " + actor); }); continue; }
         var h = rig.handle.toString();
-        if (cz.applied[h] === key && allowRigs[h]) continue;   // already wearing it; the game resets it on rig reuse, which changes the handle key
+        // the game refills _playerOwnedCosmetics from their real inventory when its fetch lands (often after our first
+        // apply, and again on rejoins), which hid their items for good: reapply whenever any sent item is missing again
+        var owned = opt(function () { return rig.field("_playerOwnedCosmetics").value; }, null);
+        var lost = !owned || owned.isNull() || names.some(function (n) { return !owned.method("Contains").invoke(Il2Cpp.string(n)); });
+        if (cz.applied[h] === key && allowRigs[h] && !lost) continue;
+        var fresh = cz.applied[h] !== key;
         cz.applied[h] = key; allowRigs[h] = true;
         safe("allow hook", allowHookOn);
         safe("cosmetics apply", function () {
@@ -1266,8 +1271,8 @@ function cosSyncStep(now) {
             var nset = CS.alloc(); ctor.bind(nset).invoke(arr, cosmeticsCtrl());
             rig.method("LocalUpdateCosmeticsWithTryon").invoke(nset, CS.method("get_EmptySet").invoke(), false);
             var on = wornNames(rig).filter(function (n) { return names.indexOf(n) >= 0; }).length;
-            log("cosmetics sync: " + actorName(actor) + " wears " + on + "/" + names.length + " of their items on your screen");
-            notify(actorName(actor) + ": showing " + on + "/" + names.length + " cosmetics", 3, on ? "success" : "warning", "Cosmetics Sync");
+            log("cosmetics sync: " + actorName(actor) + " wears " + on + "/" + names.length + " of their items on your screen" + (fresh ? "" : " (reapplied after the game reset them)"));
+            if (fresh) notify(actorName(actor) + ": showing " + on + "/" + names.length + " cosmetics", 3, on ? "success" : "warning", "Cosmetics Sync");
         });
     }
 }
