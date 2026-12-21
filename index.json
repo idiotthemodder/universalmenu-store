@@ -1,6 +1,6 @@
 {
  "v": 1,
- "generated": "2026-12-21T02:10:52Z",
+ "generated": "2026-12-21T02:10:54Z",
  "plugins": [
   {
    "id": "buddy-beatdown",
@@ -583,6 +583,31 @@
     "high": 0,
     "medium": 0,
     "low": 1
+   }
+  },
+  {
+   "id": "brick-tag",
+   "name": "Brick Tag",
+   "trusted": true,
+   "author": "idiotthemodder",
+   "desc": "Brick Tag 2 (Enver): unlock every wrist mod menu + cosmetic, the game's dev tools tab, mods anywhere / while knocked or monster, no tag freeze, name changer (no filter), RGB / set color, tennis ball gun + bow spam, no-cooldown throwables with throw power. Unity 6: needs bridges/com.Enver.BrickTag2/il2cpp_patch.js for the menu to load.",
+   "game": [
+    "com.Enver.BrickTag2"
+   ],
+   "version": "3406bb488bda",
+   "updated": "2026-12-21",
+   "files": [
+    {
+     "name": "brick_tag.js",
+     "path": "official/brick-tag/brick_tag.js",
+     "sha256": "c3fd9cf8165006198291319635b41033fe8b8249e581cb98885474b1ffa2588b",
+     "size": 12446
+    }
+   ],
+   "scan": {
+    "high": 0,
+    "medium": 0,
+    "low": 0
    }
   },
   {

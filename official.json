@@ -32,6 +32,8 @@
     {"id": "monkrot", "name": "Monk Rot", "files": ["monkrot.js"],
      "desc": "Monk Rot (ShiftWorks VR) plugin for the Universal Menu. Movement, player and monster ESP, survival and QoL options, event tools, networked features, owner tools, shop experiments, and class dumping."},
     {"id": "prison-break", "name": "Prison Break", "files": ["prison_break.js"], "author": "SKIDD / Iam + idiotthemodder",
-     "desc": "Prison Break VR (Armored Pig Studios), from SKID MENU by SKIDD / Iam: unlock everything + perks + coins, speed / jump / always sprint / launch / teleports, god mode + heal, kill gun + kill all players, kill / despawn NPCs, set role / job / cell, clear wanted, can't be arrested, no demote, cop kit, open keycard doors + main gate, spawn / give items, infinite ammo, quick fire, no recoil, rainbow skin, fly, noclip, zombie army, clock shift."}
+     "desc": "Prison Break VR (Armored Pig Studios), from SKID MENU by SKIDD / Iam: unlock everything + perks + coins, speed / jump / always sprint / launch / teleports, god mode + heal, kill gun + kill all players, kill / despawn NPCs, set role / job / cell, clear wanted, can't be arrested, no demote, cop kit, open keycard doors + main gate, spawn / give items, infinite ammo, quick fire, no recoil, rainbow skin, fly, noclip, zombie army, clock shift."},
+    {"id": "brick-tag", "name": "Brick Tag", "files": ["brick_tag.js"],
+     "desc": "Brick Tag 2 (Enver): unlock every wrist mod menu + cosmetic, the game's dev tools tab, mods anywhere / while knocked or monster, no tag freeze, name changer (no filter), RGB / set color, tennis ball gun + bow spam, no-cooldown throwables with throw power. Unity 6: needs bridges/com.Enver.BrickTag2/il2cpp_patch.js for the menu to load."}
   ]
 }
