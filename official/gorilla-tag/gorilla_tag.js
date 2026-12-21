@@ -1167,7 +1167,7 @@ function tagSelfStep() {
 // ------------------------------------------------------------------------------------------
 var projCache = {}, lastProj = 0;
 // mod-user sync: a custom Photon event other copies of this plugin turn into the same local projectile
-var PROJ_EV = 171, ps = { ro: null, so: null, q: [], win: 0, n: 0 };
+var PROJ_EV = 171, ps = { ro: null, so: null, q: [], win: 0, n: 0, got: {}, sentLog: false };
 function fireProj(def, at, vel, owner) {
     var pf = poolPrefab(def.n);
     if (!pf) throw new Error("pool prefab not found: " + def.n + " (not in the scene or the object pools)");
@@ -1197,11 +1197,17 @@ function projStep(now) {
     if (p.projSync) safe("projectile send", function () { projSend(p.projType, at, vel); });
 }
 // a string event to the other players in the room; only copies of this plugin read it
-function modRaise(code, text) {
-    if (!opt(function () { return !!netSys().method("get_InRoom").invoke(); }, false)) return;
+function modRaise(code, text, reliable) {
+    if (!opt(function () { return !!netSys().method("get_InRoom").invoke(); }, false)) return false;
     var m = photonNet().method("RaiseEvent", 4);
-    if (!ps.ro) { ps.ro = m.parameters[2].type.class.new(); ps.ro.ref(true); ps.so = m.parameters[3].type.class.field("SendUnreliable").value; }
-    m.invoke(code, Il2Cpp.string(text), ps.ro, ps.so);
+    if (!ps.ro) {
+        var SO = m.parameters[3].type.class;
+        ps.ro = m.parameters[2].type.class.new(); ps.ro.ref(true);
+        ps.so = SO.field("SendUnreliable").value; ps.rel = SO.field("SendReliable").value;
+    }
+    var ok = m.invoke(code, Il2Cpp.string(text), ps.ro, reliable ? ps.rel : ps.so);
+    if (ok === false) throw new Error("PhotonNetwork.RaiseEvent returned false (event " + code + ")");
+    return true;
 }
 function evText(ev) {
     var o = ev.method("get_CustomData").invoke();
@@ -1209,11 +1215,11 @@ function evText(ev) {
 }
 function projSend(name, at, vel) {
     var r = function (v) { return Math.round(v * 1000) / 1000; };
-    modRaise(PROJ_EV, "gtp1|" + name + "|" + at.map(r).join(",") + "|" + vel.map(r).join(","));
+    if (modRaise(PROJ_EV, "gtp1|" + name + "|" + at.map(r).join(",") + "|" + vel.map(r).join(",")) && !ps.sentLog) { ps.sentLog = true; log("projectile sync: sending shots to plugin users"); }
 }
 
 // ---- cosmetics for plugin users: send what you wear every few seconds, put what they wear on their rig ----
-var COS_EV = 172, cz = { sentAt: 0, q: {}, applied: {} };
+var COS_EV = 172, cz = { sentAt: 0, q: {}, applied: {}, got: {}, sent: false };
 function wornNames(rig) {
     var items = rig.field("cosmeticSet").value.field("items").value, out = [];
     for (var i = 0; i < items.length; i++) {
@@ -1226,17 +1232,24 @@ function cosRecv(ev, sender) {
     var t = evText(ev);
     if (!t || t.length > 4000 || t.indexOf("gtc1|") !== 0) return;
     var names = t.slice(5).split(",").filter(function (n) { return /^[A-Za-z0-9._ -]{1,40}$/.test(n); }).slice(0, 64);
+    if (!cz.got[sender]) { cz.got[sender] = 1; log("cosmetics sync: got " + names.length + " items from " + actorName(sender)); }
     cz.q[sender] = names;
 }
 function cosSyncStep(now) {
     if (!p.cosSync) return;
-    if (now - cz.sentAt > 5000) { cz.sentAt = now; safe("cosmetics send", function () { modRaise(COS_EV, "gtc1|" + wornNames(G.localRig).join(",")); }); }
+    if (now - cz.sentAt > 5000) {
+        cz.sentAt = now;
+        safe("cosmetics send", function () {
+            var w = wornNames(G.localRig);
+            if (modRaise(COS_EV, "gtc1|" + w.join(","), true) && !cz.sent) { cz.sent = true; log("cosmetics sync: sending " + w.length + " worn items (" + w.join(",") + ")"); }
+        });
+    }
     for (var k in cz.q) {
         var names = cz.q[k], actor = Number(k); delete cz.q[k];
         var key = names.join(",");
         var rig = null, rigs = otherRigs();
         for (var i = 0; i < rigs.length && !rig; i++) if (actorOf(rigNet(rigs[i])) === actor) rig = rigs[i];
-        if (!rig) continue;
+        if (!rig) { safe("cosmetics rig", function () { throw new Error("no rig found for actor " + actor); }); continue; }
         var h = rig.handle.toString();
         if (cz.applied[h] === key && allowRigs[h]) continue;   // already wearing it; the game resets it on rig reuse, which changes the handle key
         cz.applied[h] = key; allowRigs[h] = true;
@@ -1250,6 +1263,9 @@ function cosSyncStep(now) {
             names.forEach(function (n, j) { arr.set(j, Il2Cpp.string(n)); });
             var nset = CS.alloc(); ctor.bind(nset).invoke(arr, cosmeticsCtrl());
             rig.method("LocalUpdateCosmeticsWithTryon").invoke(nset, CS.method("get_EmptySet").invoke(), false);
+            var on = wornNames(rig).filter(function (n) { return names.indexOf(n) >= 0; }).length;
+            log("cosmetics sync: " + actorName(actor) + " wears " + on + "/" + names.length + " of their items on your screen");
+            notify(actorName(actor) + ": showing " + on + "/" + names.length + " cosmetics", 3, on ? "success" : "warning", "Cosmetics Sync");
         });
     }
 }
@@ -1262,6 +1278,7 @@ function projRecv(ev, sender) {
     if (parts.length !== 4 || parts[0] !== "gtp1" || !PROJ.hasOwnProperty(parts[1])) return;
     var at = parts[2].split(",").map(Number), vel = parts[3].split(",").map(Number);
     if (at.length !== 3 || vel.length !== 3 || !at.concat(vel).every(isFinite) || len3(vel) > 100) return;
+    if (!ps.got[sender]) { ps.got[sender] = 1; log("projectile sync: got shots from " + actorName(sender)); }
     ps.q.push({ def: PROJ[parts[1]], at: at, vel: vel, sender: sender });
 }
 function projSyncStep(now) {
@@ -1971,12 +1988,18 @@ function poolPrefab(n) {
         pf = null;
         var list = cs().class("ObjectPools").field("instance").value.field("pools").value;
         var cnt = list.method("get_Count").invoke();
+        // exact / prefix first, then the name without its _Projectile suffix (prefabs get renamed between updates)
+        var base = n.replace(/[_ ]?(Sticky)?Projectile.*$/i, "").toLowerCase(), loose = null, names = [];
         for (var i = 0; i < cnt && !pf; i++) {
             var o = list.method("get_Item").invoke(i).field("objectToPool").value;
             if (!o || o.isNull()) continue;
             var nm = str(o.method("get_name").invoke());
+            names.push(nm);
             if (nm === n || nm.indexOf(n) === 0) pf = o;
+            else if (!loose && base.length > 3 && nm.toLowerCase().indexOf(base) >= 0) loose = o;
         }
+        if (!pf && loose) { pf = loose; log("projectile: " + n + " not found, using " + str(loose.method("get_name").invoke())); }
+        if (!pf && !projCache.listed) { projCache.listed = true; log("projectile pools (" + names.length + "): " + names.filter(function (x) { return /proj/i.test(x); }).join(", ")); }
     }
     if (pf) projCache[n] = pf;
     return pf;
@@ -3447,7 +3470,7 @@ function rpcHookInstall(m) {
         try {
             var code = Number(ev.field("Code").value), sender = Number(ev.field("sender").value), now = Date.now();
             if (p.crashWatch) { rl.ring[rl.ringN % 16] = { c: code, s: sender, t: now }; rl.ringN++; }
-            if (code === PROJ_EV || code === COS_EV) { if (sender > 0 && sender !== rl.me) (code === PROJ_EV ? projRecv : cosRecv)(ev, sender); return; }
+            if (code === PROJ_EV || code === COS_EV) { if (sender > 0 && sender !== rl.me) safe(code === PROJ_EV ? "projectile recv" : "cosmetics recv", function () { (code === PROJ_EV ? projRecv : cosRecv)(ev, sender); }); return; }
             // 201 / 206 are rig serialization and >= 220 are Photon's own room events: never touch those
             if (p.rpcLimit && sender > 0 && sender !== rl.me && code !== 201 && code !== 206 && code < 220) {
                 if (now - rl.win > 1000) { rl.win = now; rl.cnt = {}; }
