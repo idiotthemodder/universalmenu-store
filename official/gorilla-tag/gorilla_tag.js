@@ -1,5 +1,5 @@
 // gorilla_tag.js - Gorilla Tag plugin for the universal menu (v3.3).
-// game: com.AnotherAxiom.GorillaTag
+// game: com.AnotherAxiom.GorillaTag, com.tacticalV28
 // Ported from the J0ker Client source plus the il2cpp dump. v3.2 adds mods ported from the
 // Seralyth Menu and hamburbur sources (self-only movement, rig poses, ESP styles, visuals). Drop it in Mods/imgui_plugins,
 // turn the plugin on in the Plugins tab, tick what you want. The Status block at the bottom
@@ -76,7 +76,7 @@ var THROW = [
 var SOUNDS = { "Hand Tap": 1, "Pop": 84, "Eat": 86, "Duck": 75, "Crystal": 20, "JMAN Okay": 336, "JMAN AHH": 337 };
 
 var DEFS = [
-    { type: "label", label: "Movement" },
+    { type: "label", label: "Movement", section: true },
     { type: "bool", key: "fly", label: "Fly", default: false, desc: "hold the chosen button to fly where you look" },
     { type: "select", key: "flyBtn", label: "Fly Button", options: BTNS, default: "B" },
     { type: "bool", key: "handFly", label: "Hand Fly", default: false, desc: "fly where your right hand points instead of where you look" },
@@ -167,7 +167,7 @@ var DEFS = [
     { type: "select", key: "splashWhere", label: "Water Splash From", options: ["Hands", "Body", "Head (Vomit)", "Aura"], default: "Hands", desc: "where the splash above comes out of. aura sprays randomly around you" },
     { type: "bool", key: "impactHands", label: "Impact Effect Hands [G]", default: false, desc: "the snowball-hit impact effect at the hand whose grip you hold, in your color" },
 
-    { type: "label", label: "Rig" },
+    { type: "label", label: "Rig", section: true },
     { type: "bool", key: "ghost", label: "Ghost [B]", default: false, desc: "B toggles your rig on/off for other players" },
     { type: "bool", key: "invisible", label: "Invisible [B]", default: false, desc: "B toggles, also parks your rig far away" },
     { type: "bool", key: "grabRig", label: "Grab Rig [G]", default: false, desc: "grip pulls your rig to that hand" },
@@ -193,13 +193,28 @@ var DEFS = [
     { type: "select", key: "boardColor", label: "Board Color", options: ["Normal", "RGB", "Strobe"], default: "Normal" },
     { type: "select", key: "boardSpeed", label: "Board Speed", options: ["Normal", "Fast", "Slow"], default: "Normal" },
 
-    { type: "label", label: "ESP (through walls)" },
+    { type: "label", label: "Toys (move only you)", section: true },
+    { type: "bool", key: "portalGun", label: "Portal Gun [G]", default: false, desc: "hold right grip to aim, right trigger = blue portal, left trigger = orange. walk or fall into one and you fly out of the other at the same speed" },
+    { type: "button", label: "Clear Portals", onClick: function () { run(portalsClear); } },
+    { type: "bool", key: "rocketJump", label: "Rocket Jump", default: false, desc: "press the button to blast where your right hand points. aim at the ground or a wall close to you to get launched" },
+    { type: "select", key: "rocketBtn", label: "Rocket Button", options: BTNS, default: "B" },
+    { type: "float", key: "rocketPow", label: "Rocket Power", min: 5, max: 40, default: 16, decimals: 0 },
+    { type: "bool", key: "wingsuit", label: "Wingsuit", default: false, desc: "spread your arms in the air and steer by looking. dive to pick up speed, look up to trade it for height" },
+    { type: "bool", key: "spider", label: "Spider Swing [G + T]", default: false, desc: "grip shoots a web where that hand points and you swing on it, trigger on the same hand reels you in, let go to fly off. keep Grappling Hooks off, they use grip too" },
+    { type: "float", key: "webRange", label: "Web Range", min: 10, max: 150, default: 60, decimals: 0 },
+    { type: "float", key: "webReel", label: "Web Reel Speed", min: 2, max: 30, default: 10, decimals: 0 },
+    { type: "bool", key: "slingSelf", label: "Slingshot Yourself", default: false, desc: "hold the button, pull your right hand back, let go" },
+    { type: "select", key: "slingBtn", label: "Slingshot Button", options: BTNS, default: "A" },
+    { type: "float", key: "slingPow", label: "Slingshot Power", min: 10, max: 80, default: 35, decimals: 0 },
+
+    { type: "label", label: "ESP (through walls)", section: true },
     { type: "bool", key: "espBoxes", label: "Box ESP", default: false, desc: "infected color vs normal color (infection modes)" },
     { type: "select", key: "espRenderer", label: "ESP Renderer", options: ["Classic", "Text Shader"], default: "Classic", desc: "classic is the original look, text shader is the flat one" },
     { type: "select", key: "espColor", label: "ESP Color", options: ESP_PAL_NAMES, default: "Cyan" },
     { type: "select", key: "espInfColor", label: "ESP Infected Color", options: ESP_PAL_NAMES, default: "Orange", desc: "softer than pure red on purpose, change it if you like" },
     { type: "float", key: "espAlpha", label: "ESP Opacity", min: 0.05, max: 0.8, default: 0.25, decimals: 2, desc: "lower is easier on the eyes" },
     { type: "select", key: "espFilter", label: "ESP Who", options: ["Everyone", "Infected Only", "Not Infected Only", "Auto"], default: "Everyone", desc: "auto = the other team in infection modes, your target and whoever hunts you in hunt" },
+    { type: "bool", key: "espModes", label: "Mode Colours", default: true, desc: "ESP, chams and name tags show the game mode: frozen = blue, guardian = gold, prop = pink, hunt target = gold / hunter = red, paintbrawl team colour + lives. off = only infected or not" },
     { type: "bool", key: "espHeads", label: "Head Dots", default: false, desc: "a small dot on every head" },
     { type: "bool", key: "espSkeleton", label: "Skeleton", default: false, desc: "thin lines from the body to the head and both hands" },
     { type: "bool", key: "espLines", label: "Tracers", default: false, desc: "a line from your right hand to every other player" },
@@ -222,7 +237,7 @@ var DEFS = [
     { type: "float", key: "nameSize", label: "Name Tag Size", min: 0.5, max: 8, default: 2, decimals: 1 },
     { type: "bool", key: "chams", label: "Player ESP (chams)", default: false, desc: "recolors every other rig and draws it on top of everything" },
 
-    { type: "label", label: "Tag" },
+    { type: "label", label: "Tag", section: true },
     { type: "bool", key: "tagGun", label: "Tag Gun [G + T]", default: false, desc: "hold right grip to aim (line + dot), right trigger tags the target. share the grip with platforms, so keep those off" },
     { type: "float", key: "gunAngle", label: "Gun Aim Angle", min: 2, max: 20, default: 8, decimals: 0, desc: "how close to the line a player has to be to get picked" },
     { type: "bool", key: "tagAura", label: "Tag Aura", default: false, desc: "while you are infected, tags uninfected players inside the range" },
@@ -237,6 +252,7 @@ var DEFS = [
     { type: "button", label: "Play Tag Sound [master]", desc: "plays the chosen game sound for the whole room, the game only accepts it from the master client", onClick: function () { run(playTagSound); } },
     { type: "bool", key: "rockGun", label: "Rock Gun [G + T] [master]", default: false, desc: "aim at a player and pull the trigger to make them it, works when you are the master client in infection" },
 
+    { type: "label", label: "Projectiles / Throwables", section: true },
     { type: "label", label: "Projectiles (only you, and other players running this plugin, see them)" },
     { type: "select", key: "projType", label: "Projectile [G]", options: ["Off"].concat(Object.keys(PROJ)), default: "Off", desc: "hold right grip to fire from your right hand" },
     { type: "float", key: "projSpeed", label: "Launch Speed", min: 5, max: 60, default: 15.3, decimals: 1 },
@@ -245,15 +261,19 @@ var DEFS = [
 
     { type: "label", label: "Throwables (networked, everyone sees them)" },
     { type: "button", label: "Preload Throwables", onClick: function () { run(preloadThrowables); } },
-    { type: "select", key: "throwType", label: "Throwable", options: ["Off"].concat(THROW.map(function (t) { return t.l; })).concat(["Random"]), default: "Off", desc: "hold the chosen button to throw from in front of your right hand. press Preload first and wait a few seconds. random picks a different item every throw" },
-    { type: "bool", key: "throwShow", label: "Show Thrown Items Locally", default: true, desc: "J0ker's trick: wakes up the game's own projectile objects so you see what you throw, and puts away any other item left active in your hand" },
-    { type: "bool", key: "throwHide", label: "Hide Item In Hand", default: true, desc: "puts the held item away right after each throw instead of leaving it stuck to your hand while the button is held" },
+    { type: "select", key: "throwType", label: "Throwable", options: ["Off"].concat(THROW.map(function (t) { return t.l; })).concat(["Random"]), default: "Off", desc: "hold the chosen button to throw where your right hand points, same direction as the projectiles. it loads the item by itself the first time, that can take a few seconds" },
+    { type: "select", key: "throwLook", label: "Look", options: ["Random"], default: "Random", desc: "for items with more than one model. the list fills in once the item you picked has loaded" },
+    { type: "select", key: "throwColMode", label: "Throwable Colour", options: ["Normal", "Custom", "Rainbow"], default: "Normal", desc: "everyone sees it. works on items the game can colour, like water balloons. big snowballs can't be coloured, the game doesn't send a colour for them" },
+    { type: "color", key: "throwCol", label: "Custom Throwable Colour", default: [1, 0.4, 0.8, 1], alpha: false },
+    { type: "int", key: "throwSize", label: "Big Item Size", min: 1, max: 6, default: 1, desc: "for Big Snowball, Mashed Potato and Stuffing. everyone sees it" },
+    { type: "bool", key: "throwHide", label: "Hide Item In Hand (for you)", default: true, desc: "you do not see the item in your own hand while the button is held. other players still do: their game needs it there to know what you threw" },
     { type: "select", key: "throwBtn", label: "Throw Button", options: ["Right Trigger", "B", "A", "Right Grip"], default: "Right Trigger", desc: "grip makes your hand grab the item, so trigger is the default" },
     { type: "float", key: "throwDist", label: "Throw Spawn Distance", min: 0.1, max: 1.5, default: 0.5, decimals: 2, desc: "how far in front of your hand the item starts" },
     { type: "float", key: "throwSpeed", label: "Throw Speed", min: 5, max: 40, default: 20, decimals: 1 },
     { type: "float", key: "throwRate", label: "Seconds Between Throws", min: 0.2, max: 2, default: 0.3, decimals: 2 },
 
-    { type: "label", label: "Cosmetics (only you, and other players running this plugin, see them)" },
+    { type: "label", label: "Cosmetics", section: true },
+    { type: "label", label: "Only you, and other players running this plugin, see them" },
     { type: "button", label: "Unlock All Cosmetics", onClick: function () { run(startUnlock); } },
     { type: "button", label: "Fix Cosmetics Not Showing", desc: "run this if an equipped cosmetic doesn't appear on you", onClick: function () { run(function () {
         var ctrl = cosmeticsCtrl(); if (!ctrl) throw new Error("cosmetics not loaded");
@@ -264,7 +284,7 @@ var DEFS = [
     { type: "bool", key: "keepUnlocked", label: "Re-apply Every 15s", default: false, desc: "the game can reset the list when it refreshes your inventory" },
     { type: "bool", key: "cosSync", label: "Share Cosmetics With Mod Users", default: true, desc: "players who also run this plugin see what you wear, and you see what they wear. everyone else still sees only owned cosmetics" },
 
-    { type: "label", label: "World" },
+    { type: "label", label: "World", section: true },
     { type: "button", label: "Cycle Time of Day", onClick: function () { run(cycleTime); } },
     { type: "select", key: "timeOfDay", label: "Time Of Day", options: ["Game", "Morning", "Day", "Evening", "Night"], default: "Game" },
     { type: "bool", key: "fullbright", label: "Fullbright", default: false, desc: "turns off the dynamic lighting in maps that use it" },
@@ -276,7 +296,7 @@ var DEFS = [
     { type: "bool", key: "noWind", label: "Disable Wind [Forest]", default: false },
     { type: "button", label: "Mega Diving Board [Beach]", onClick: function () { run(megaBoard); } },
 
-    { type: "label", label: "Misc" },
+    { type: "label", label: "Misc", section: true },
     { type: "bool", key: "noFingers", label: "No Finger Movement", default: false, desc: "zeroes your finger and button input" },
     { type: "bool", key: "antiAfk", label: "Anti AFK Kick", default: false },
     { type: "bool", key: "smoothRig", label: "Smooth Rig", default: false, desc: "sends your rig position 3x as often (30/s), you look smoother to everyone else" },
@@ -289,7 +309,7 @@ var DEFS = [
     { type: "bool", key: "leaveNotes", label: "Leave Notifications", default: true },
     { type: "bool", key: "joinIds", label: "Show User IDs", default: false, desc: "adds the start of their user id to the join notification" },
 
-    { type: "label", label: "Gorilla Computer" },
+    { type: "label", label: "Gorilla Computer", section: true },
     { type: "bool", key: "compOn", label: "Computer Mods", default: false, desc: "custom start screen plus MODS and STATS pages (they replace the Credits and Support pages in the up/down list)" },
     { type: "bool", key: "compBlack", label: "Black Screen", default: true },
     { type: "select", key: "compColor", label: "Screen Color", options: COMP_COLOR_NAMES, default: "Purple", desc: "accent color for the custom pages. key 0 on the MODS page cycles it" },
@@ -304,6 +324,7 @@ var DEFS = [
     { type: "button", label: "Join Room Code", desc: "joins the private room typed above", onClick: function () { run(joinRoomCode); } },
     { type: "button", label: "Rejoin Last Room", onClick: function () { run(rejoinLast); } },
 
+    { type: "label", label: "Game Modes / Party", section: true },
     { type: "label", label: "Paintbrawl  (from J0ker)" },
     { type: "bool", key: "pbAimbot", label: "Paintbrawl Aimbot [G]", default: false, desc: "while you hold grip, your own paintballs get moved onto a random other player" },
     { type: "bool", key: "pbAutoFire", label: "Paintbrawl Auto Fire [G]", default: false, desc: "hold grip and the slingshot fires itself" },
@@ -334,18 +355,18 @@ var DEFS = [
     { type: "button", label: "Become Guardian", onClick: function () { run(function () { setGuardian(false); }); } },
     { type: "button", label: "Random Guardian", onClick: function () { run(function () { setGuardian(true); }); } },
 
-    { type: "label", label: "Cosmetics+" },
+    { type: "label", label: "Cosmetics+", section: true },
     { type: "button", label: "Buy All Free Items", desc: "buys every cosmetic the shop lists at 0 shiny rocks that you don't own yet", onClick: function () { run(buyAllFree); } },
     { type: "button", label: "Unlimited Shiny Rocks (display)", desc: "only changes the number on the boards, nothing is really added", onClick: function () { run(unlimitedRocks); } },
     { type: "button", label: "Unlock Competitive Queue", onClick: function () { run(unlockComp); } },
     { type: "button", label: "Disable Block Colliders", desc: "removes the colliders from placed monke blocks on your side", onClick: function () { run(disableBlockColliders); } },
-    { type: "label", label: "Defensive" },
+    { type: "label", label: "Defensive", section: true },
     { type: "bool", key: "rpcLimit", label: "RPC Rate Limiter", default: true, desc: "drops a player's events once they send more than the limit in one second. a shield against lag and crash mods aimed at you. never touches rig movement or Photon's own room events" },
     { type: "int", key: "rpcMax", label: "Max Events Per Second Per Player", min: 20, max: 400, default: 120 },
     { type: "bool", key: "crashWatch", label: "Freeze Watchdog", default: true, desc: "when the game freezes for over 1.5s, tells you who sent the last events right before it (also in the log)" },
     { type: "bool", key: "antiTp", label: "Anti Teleport (snap back)", default: false, desc: "undoes a jump bigger than physics could do in one frame. ignores your own teleports for 1.5s and room joins for 8s. turn off if Rewind fights it" },
     { type: "float", key: "antiTpDist", label: "Anti Teleport Distance", min: 5, max: 60, default: 15, decimals: 0 },
-    { type: "label", label: "Player Volumes" },
+    { type: "label", label: "Player Volumes", section: true },
     { type: "bool", key: "voiceCtl", label: "Player Volumes", default: false, desc: "the sliders below get named after the players in the room, by join order. 1 = normal, 0 = mute, up to 3x" },
     { type: "float", key: "voiceBoost", label: "Everyone Volume", min: 0, max: 3, default: 1, decimals: 2 },
     { type: "bool", key: "muteAll", label: "Mute Everyone", default: false },
@@ -358,7 +379,7 @@ var DEFS = [
     { type: "float", key: "vol6", label: "Vol 6: (empty)", min: 0, max: 3, default: 1, decimals: 2 },
     { type: "float", key: "vol7", label: "Vol 7: (empty)", min: 0, max: 3, default: 1, decimals: 2 },
     { type: "float", key: "vol8", label: "Vol 8: (empty)", min: 0, max: 3, default: 1, decimals: 2 },
-    { type: "label", label: "Info" },
+    { type: "label", label: "Info", section: true },
     { type: "bool", key: "roomInfo", label: "Room Info On Wrist", default: false, desc: "room code, region, player count, game mode, host, ping and fps above your left hand (stacks above Hand Labels)" },
     { type: "bool", key: "tagFeed", label: "Tag Feed", default: true, desc: "a notification for every tag: who tagged who, and how far away they were when they got you" },
     { type: "bool", key: "tagFeedMe", label: "Tag Feed: Only Mine", default: false, desc: "only tags you gave or got" },
@@ -366,7 +387,7 @@ var DEFS = [
     { type: "bool", key: "ambushReveal", label: "Ambush Reveal", default: false, desc: "shows the hidden taggers in Ambush mode by turning their rig back on with the normal tagger material" },
     { type: "bool", key: "reportAlert", label: "Report Board Alert", default: true, desc: "tells you when another player's hand is on the report button next to your name on a scoreboard. only a notification, it does not stop anything" },
     { type: "float", key: "reportRange", label: "Report Alert Hand Range", min: 0.15, max: 1, default: 0.5, decimals: 2 },
-    { type: "label", label: "Follow / Orbit" },
+    { type: "label", label: "Follow / Orbit", section: true },
     { type: "select", key: "targetSel", label: "Target Player", options: ["Nearest", "Nearest Tagger", "Nearest Runner", "Slot 1", "Slot 2", "Slot 3", "Slot 4", "Slot 5", "Slot 6", "Slot 7", "Slot 8"], default: "Nearest", desc: "slots are players by join order. the chosen player's name shows in this label while follow or orbit is on" },
     { type: "bool", key: "follow", label: "Follow Target", default: false, desc: "flies you along behind the target at the distance below" },
     { type: "float", key: "followDist", label: "Follow Distance", min: 0.5, max: 8, default: 2, decimals: 1 },
@@ -495,13 +516,15 @@ function init() {
 // ------------------------------------------------------------------------------------------
 function localNet() { return cs().class("NetworkSystem").field("Instance").value.method("get_LocalPlayer").invoke(); }
 var modeCache = { t: 0, m: null };
+// freeze tag, prop hunt, ambush, super infection and ranked all inherit GorillaTagManager under other names
+function isA(o, name) { for (var k = o.class; k; k = k.parent) if (k.name === name) return true; return false; }
 function tagManager() {
     var now = Date.now();
     if (now - modeCache.t < 1000) return modeCache.m;
     modeCache.t = now; modeCache.m = null;
     try {
         var m = cs().class("GorillaGameModes.GameMode").method("get_ActiveGameMode").invoke();
-        if (m && !m.isNull() && m.class.name.indexOf("GorillaTagManager") >= 0) modeCache.m = m;
+        if (m && !m.isNull() && isA(m, "GorillaTagManager")) modeCache.m = m;
     } catch (e) {}
     return modeCache.m;
 }
@@ -512,7 +535,9 @@ function reportTag(net, times) {
 }
 function otherRigs() {
     var out = [];
-    var list = cs().class("VRRigCache").field("m_activeRigs").value;
+    var list = opt(function () { return cs().class("VRRigCache").field("m_activeRigs").value; }, null);
+    // tacticalV28 is from before that list existed
+    if (!list || list.isNull()) list = opt(function () { return cs().class("GorillaParent").field("instance").value.field("vrrigs").value; }, null);
     if (!list || list.isNull()) return out;
     var n = list.method("get_Count").invoke();
     var mine = G.localRig.handle.toString();
@@ -999,11 +1024,11 @@ function espStep() {
         var bpos = show ? rigPos(r) : null;
 
         if (p.espBoxes && show) {
-            var mat = inf ? espMats.boxInfected : espMats.boxNormal;
+            var mat = espMat("box", es);
             if (!espBoxPool[i]) espBoxPool[i] = mkEspObj(mat, sh[0]);
             var b = espBoxPool[i];
             if (mat) espMatFor(b, mat);
-            else { try { getComp(b.go, G.Renderer).method("get_material").invoke().method("set_color").invoke(palCol(inf ? p.espInfColor : p.espColor, 1)); } catch (e) {} }
+            else { try { getComp(b.go, G.Renderer).method("get_material").invoke().method("set_color").invoke(espColOf(es, 1)); } catch (e) {} }
             var bt = tr(b.go);
             bt.method("set_position").invoke(bpos);
             bt.method("set_localScale").invoke(sh[1]);
@@ -1011,7 +1036,7 @@ function espStep() {
         } else if (espBoxPool[i]) setActive(espBoxPool[i], false);
 
         if (p.espLines && show && (!p.espNearest || i === nearest)) {
-            var lmat = inf ? espMats.lineInfected : espMats.lineNormal;
+            var lmat = espMat("line", es);
             if (!espLinePool[i]) espLinePool[i] = mkEspObj(lmat);
             var l = espLinePool[i];
             espMatFor(l, lmat);
@@ -1019,7 +1044,7 @@ function espStep() {
             setActive(l, true);
         } else if (espLinePool[i]) setActive(espLinePool[i], false);
 
-        var smat = inf ? espMats.softInfected : espMats.softNormal;
+        var smat = espMat("soft", es);
         if (p.espHeads && show) {
             if (!espHeadPool[i]) espHeadPool[i] = mkEspObj(smat, 0);
             var h = espHeadPool[i];
@@ -1059,14 +1084,13 @@ function chamsStep() {
     if (!p.chams) { chamsRestore(); return; }
     if (!guiShader) guiShader = core().class("UnityEngine.Shader").method("Find").invoke(Il2Cpp.string("GUI/Text Shader"));
     var rigs = otherRigs();
-    var mgr = rigs.length ? tagManager() : null;
+    var ctx = rigs.length ? espCtx() : null;
     for (var i = 0; i < rigs.length; i++) {
         var r = rigs[i], key = r.handle.toString();
         var mat = r.field("mainSkin").value.method("get_material").invoke();
         if (!chamsOrig[key]) chamsOrig[key] = { mat: mat, shader: mat.method("get_shader").invoke() };
         mat.method("set_shader").invoke(guiShader);
-        var col = palCol(p.espColor, 0.9);
-        if (mgr) col = palCol(isInfected(mgr, r.field("OwningNetPlayer").value) ? p.espInfColor : p.espColor, 0.9);
+        var col = espColOf({ inf: !!ctx.tag && isInfected(ctx.tag, rigNet(r)), role: modeRole(r, ctx) }, 0.9);
         mat.method("set_color").invoke(col);
     }
 }
@@ -1825,7 +1849,7 @@ function tagsClear() {
 function nameTagStep() {
     if (!p.nameTags) { if (Object.keys(tagPool).length) tagsClear(); return; }
     var rigs = otherRigs();
-    var mgr = rigs.length ? tagManager() : null;
+    var mgr = rigs.length ? tagManager() : null, ctx = rigs.length ? espCtx() : null;
     var head = pos3(G.tagger.field("headCollider").value);
     var seen = {};
     for (var i = 0; i < rigs.length; i++) {
@@ -1848,9 +1872,11 @@ function nameTagStep() {
             if (opt(function () { return !!net.method("get_IsMasterClient").invoke(); }, false)) bits.push("master");
             txt += "\n" + bits.join(" | ");
         }
+        var role = modeRole(r, ctx);
+        if (role) txt += "\n[" + role.txt + "]";
         if (txt !== t.txt) { t.tmp.method("set_text").invoke(Il2Cpp.string(txt)); t.txt = txt; }
         t.tmp.method("set_fontSize").invoke(p.nameSize);
-        t.tmp.method("set_color").invoke(inf ? [1, 0.2, 0.2, 1] : [1, 1, 1, 1]);
+        t.tmp.method("set_color").invoke(role ? role.col.concat(1) : inf ? [1, 0.2, 0.2, 1] : [1, 1, 1, 1]);
         var at = add3(rp, [0, 0.6, 0]);
         var tt = tr(t.go);
         tt.method("set_position").invoke(at);
@@ -1860,7 +1886,7 @@ function nameTagStep() {
 }
 
 // ---- throwables (networked: this is the same throw call the game makes, so everyone sees them) ----
-var thrCache = null, thrActive = null, thrAt = 0;
+var thrCache = null;
 var HAND_ITEMS = "Player Objects/Local VRRig/Local Gorilla Player/rig/hand.R/palm.01.R/TransferrableItemRightHand";
 function throwables() {
     var out = {};
@@ -1926,63 +1952,129 @@ function preloadThrowables() {
     thrCache = null;
     notify("Preloading " + n + " throwables, give it a few seconds");
 }
-function throwStep(now) {
-    if (p.throwType === "Off" || !btnHeld(p.throwBtn)) {
-        if (thrActive) { try { thrActive.method("SetSnowballActiveLocal").invoke(false); } catch (e) {} thrActive = null; }
-        return;
+// Other players' games look up which item your hand holds (the synced throwable index) to know what flew, so the item has
+// to stay held from a moment before the throw. Held without EquipmentInteractor: that one lets go of it when grip is open.
+var thr = null, thrWant = { l: "", at: 0 }, thrSeen = { l: "" }, thrSent = null, thrPaint = null;
+function thrColor() {
+    var c = p.throwColMode === "Custom" ? p.throwCol : p.throwColMode === "Rainbow" ? hsv((Date.now() / 3000) % 1) : thr.rnd ? hsv(Math.random()) : null;
+    thr.th.field("randomizeColor").value = !!c;   // the game only sends the colour with this on
+    thr.col = c ? [c[0], c[1], c[2], 1] : null;
+    var b = (thr.col || [1, 1, 1, 1]).map(function (x) { return Math.round(x * 255); });
+    // Color32 is four bytes in one register
+    if (!thrPaint) thrPaint = new NativeFunction(G.localRig.method("SetThrowableProjectileColor").virtualAddress, "void", ["pointer", "uint8", "uint32", "pointer"], { exceptions: "propagate" });
+    thrPaint(G.localRig.handle, thr.left ? 1 : 0, (b[0] | b[1] << 8 | b[2] << 16 | b[3] << 24) >>> 0, ptr(0));
+}
+function thrModels(th) {
+    if (!th.field("randomModelSelection").value) return [];
+    var list = th.field("localModels").value, n = list && !list.isNull() ? list.method("get_Count").invoke() : 0, out = [];
+    for (var i = 0; i < n; i++) {
+        var nm = str(list.method("get_Item").invoke(i).method("get_name").invoke()).replace(/\(Clone\)/g, "").trim();
+        out.push(out.indexOf(nm) >= 0 || nm === "Random" ? nm + " " + (i + 1) : nm);
     }
-    if (now - thrAt < p.throwRate * 1000) return;
-    thrAt = now;
+    return out;
+}
+function thrModel() {
+    var i = thr.looks.indexOf(p.throwLook);
+    return i >= 0 ? i : Number(thr.th.method("GetRandomModelIndex").invoke());
+}
+function thrHold(on) {
+    var th = thr.th, look = on && thr.looks.length ? thrModel() : -1;
+    if (on) thrColor();
+    if (look >= 0) G.localRig.method("SetRandomThrowableModelIndex").invoke(look);
+    thr.go.method("SetActive", 1).invoke(on);
+    G.localRig.method(thr.left ? "set_LeftThrowableProjectileIndex" : "set_RightThrowableProjectileIndex").invoke(on ? thr.idx : -1);
+    if (look >= 0) th.field("randModelIndex").value = look;
+    if (on && thr.def.g) {
+        // enabling the item resets its size. others keep the last one we sent, so only resend it now and then
+        var lv = p.throwSize - 1, now = Date.now();
+        th.method("SetSizeLevelLocal").invoke(lv);
+        if (lv !== thr.size || now - thr.sizeAt > 1000) { th.method("SetSizeLevelAuthority").invoke(lv); thr.size = lv; thr.sizeAt = now; }
+    }
+}
+function thrAway() {
+    if (!thr) return;
+    var t = thr;
+    try { t.th.field("randomizeColor").value = t.rnd; thrHold(false); } finally { thr = null; t.rends.forEach(function (r) { try { r.method("set_enabled").invoke(true); } catch (e) {} }); }
+}
+function thrTake(def, th, now) {
+    var rig = th.field("targetRig");
+    if (!rig.value || rig.value.isNull()) rig.value = G.localRig;   // the game skips the throw without it
+    var est = th.field("velocityEstimator");
+    if (!est.value || est.value.isNull()) {
+        if (!G.velEst) G.velEst = addComp(newGO("GTVelocityEstimator"), cs().class("GorillaVelocityEstimator"));
+        est.value = handEstimator() || G.velEst;
+    }
+    var looks = thrModels(th);
+    if (!looks.length) th.field("randomModelSelection").value = false;   // no models to pick from: the throw would error
+    thr = { looks: looks, rnd: !!th.field("randomizeColor").value, col: null, def: def, th: th, go: th.method("get_gameObject").invoke(), left: !!th.field("isLeftHanded").value, idx: th.field("throwableMakerIndex").value, rends: [], readyAt: now + 300 };
+    thrHold(true);
+    var rs = p.throwHide ? opt(function () { return th.field("renderers").value; }, null) : null;
+    for (var i = 0; rs && !rs.isNull() && i < rs.length; i++) {
+        var r = rs.get(i);
+        if (r && !r.isNull() && r.method("get_enabled").invoke()) { r.method("set_enabled").invoke(false); thr.rends.push(r); }
+    }
+}
+function thrPick(now) {
     var def = null;
-    if (p.throwType === "Random") def = THROW[Math.floor(Math.random() * THROW.length)];
-    else THROW.forEach(function (t) { if (t.l === p.throwType) def = t; });
-    if (!thrCache || now - thrCache.at > 1500) thrCache = { t: throwables(), at: now };
+    if (p.throwType === "Random") {
+        if (!thrCache || now - thrCache.at > 1500) thrCache = { t: throwables(), at: now };
+        var have = THROW.filter(function (t) { return thrCache.t[t.n]; });
+        def = have.length ? have[Math.floor(Math.random() * have.length)] : THROW[1];
+    } else def = thrDef(p.throwType);
+    var th = thrFind(def, now);
+    if (th) thrTake(def, th, now);
+}
+function thrDef(l) { for (var i = 0; i < THROW.length; i++) if (THROW[i].l === l) return THROW[i]; return null; }
+function thrFind(def, now) {
+    if (!thrCache || (!thrCache.t[def.n] && now - thrCache.at > 500)) thrCache = { t: throwables(), at: now };
     var th = thrCache.t[def.n];
-    if (!th) throw new Error("'" + def.l + "' is not loaded (" + Object.keys(thrCache.t).length + " loaded). press Preload Throwables and wait a few seconds");
-    if (thrActive && !thrActive.handle.equals(th.handle)) { try { thrActive.method("SetSnowballActiveLocal").invoke(false); } catch (e) {} thrActive = null; }
-    if (p.throwShow) holdablesStep(def, th, now);
-    throwHookOn();
-    if (!G.velEst) G.velEst = addComp(newGO("GTVelocityEstimator"), cs().class("GorillaVelocityEstimator"));
-    var go = th.method("get_gameObject").invoke();
-    var hand = G.localRig.field("rightHandTransform").value;
-    if (!go.method("get_activeSelf").invoke()) {
-        th.method("SetSnowballActiveLocal").invoke(true);
-        th.field("randomizeColor").value = false;
-        try { G.localRig.method("SetThrowableProjectileColor").invoke(false, [255, 255, 255, 255]); } catch (e) {}
-        th.field("velocityEstimator").value = handEstimator() || G.velEst;
-        tr(go).method("set_rotation").invoke(tr(hand).method("get_rotation").invoke());
+    if (th) { thrWant.l = ""; return th; }
+    if (thrWant.l !== def.l) {
+        G.localRig.field("cosmeticsObjectRegistry").value.method("Cosmetic").invoke(Il2Cpp.string(def.n.replace(/ (RIGHT|LEFT)\.$/, "")));
+        thrWant = { l: def.l, at: now, told: false };
+        notify("Loading " + def.l);
+    } else if (!thrWant.told && now - thrWant.at > 8000) {
+        thrWant.told = true;
+        notify(def.l + " did not load, try Preload Throwables");
+        log("throw: " + def.n + " did not load (" + Object.keys(thrCache.t).join(", ") + ")");
     }
-    // keep it out in front of the hand so the hand doesn't grab it
-    var fwd = X(tr(hand).method("get_forward").invoke());
-    var spawn = add3(pos3(hand), mul3(fwd, p.throwDist));
-    tr(go).method("set_position").invoke(spawn);
-    if (def.g) { try { th.method("IncreaseSize").invoke(0); } catch (e) {} }
-    if (G.tagRb === undefined) G.tagRb = opt(function () { var r = getComp(G.tagger.method("get_gameObject").invoke(), physics().class("UnityEngine.Rigidbody")); return (r && !r.isNull()) ? r : null; }, null);
-    var rb = G.tagRb || G.rb;
-    var origV = rb.method("get_velocity").invoke();
-    var origP = pos(go);
-    var throwV = mul3(X(tr(hand).method("get_up").invoke()), -p.throwSpeed);
-    rb.method("set_velocity").invoke(throwV);
-    // the real throw code reads the hand's velocity estimator, so feed it our throw too
-    var est = th.field("velocityEstimator").value;
-    if (est && !est.isNull()) { try { est.method("set_linearVelocity").invoke(throwV); est.method("set_handPos").invoke(spawn); } catch (e) {} }
-    try { G.localRig.method("SetThrowableProjectileColor").invoke(true, [255, 255, 255, 255]); } catch (e) {}
-    var n0 = thrHook.n;
+    return null;
+}
+// fill the Look list when an item is picked
+function thrList(now) {
+    var d = defOf("throwLook"), def = thrDef(p.throwType);
+    if (thrSeen.l !== p.throwType) { thrSeen = { l: p.throwType, at: 0, done: !def }; if (d) d.options = ["Random"]; }
+    if (thrSeen.done || now < thrSeen.at) return;
+    thrSeen.at = now + 1000;
+    var th = thrFind(def, now);
+    if (!th) { thrSeen.done = !!thrWant.told; return; }
+    thrSeen.done = true;
+    var looks = thrModels(th);
+    if (d) d.options = ["Random"].concat(looks);
+    if (looks.length) log("throw: " + def.l + " looks: " + looks.join(", "));
+}
+function throwStep(now) {
+    if (p.throwType === "Off" || !btnHeld(p.throwBtn)) { thrAway(); if (thrWant.told) thrWant.l = ""; thrList(now); return; }
+    if (thr && p.throwType !== "Random" && thr.def.l !== p.throwType) thrAway();
+    if (!thr) { thrPick(now); return; }
+    if (now < thr.readyAt) return;
+    var th = thr.th, go = thr.go;
+    var d = fwdOf(tr(G.rightHand)), at = add3(pos3(G.rightHand), mul3(d, p.throwDist)), v = mul3(d, p.throwSpeed);   // same aim as projStep
+    tr(go).method("set_position").invoke(at);
+    if (G.tagRb === undefined) G.tagRb = opt(function () { return getComp(G.tagger.method("get_gameObject").invoke(), physics().class("UnityEngine.Rigidbody")); }, null);
+    // the game throws at body speed + limited hand speed: with both set to ours the result is exactly v, without the limit
+    var rb = G.tagRb || G.rb, bodyV = rb.method("get_velocity").invoke();
+    th.field("velocityEstimator").value.method("set_linearVelocity").invoke(v);
+    rb.method("set_velocity").invoke(v);
     try { th.method("PerformSnowballThrowAuthority").invoke(); }
-    finally {
-        rb.method("set_velocity").invoke(origV);
-        tr(go).method("set_position").invoke(origP);
-    }
-    if (!thrHook.h || thrHook.n === n0) {
-        // the game sent the throw to the room but did not spawn a projectile for us, so spawn one locally
-        var scale = opt(function () { return X(tr(go).method("get_localScale").invoke())[0] || 1; }, 1);
-        try { launchLocal(th, spawn, throwV, scale); }
-        catch (e) { safe("throw local spawn", function () { throw e; }); }
-        if (!thrHook.told) { thrHook.told = true; log("throw: the game did not spawn a local projectile, spawning our own copy from now on"); }
-    } else if (!thrHook.told) { thrHook.told = true; log("throw: the game spawned the projectile locally, good"); }
-    try { photonNet().method("SendAllOutgoingCommands").invoke(); } catch (e) {}
-    if (p.throwHide) { try { th.method("SetSnowballActiveLocal").invoke(false); } catch (e) {} thrActive = null; }
-    else thrActive = th;
+    finally { rb.method("set_velocity").invoke(bodyV); }
+    // the game puts the item away when it really threw it. it doesn't outside a room: then only show our own
+    var sent = !go.method("get_activeSelf").invoke();
+    if (sent !== thrSent) { thrSent = sent; log("throw: " + (sent ? "sent by the game, everyone sees it" : "not in a room (or the game refused), only you see it")); }
+    if (!sent) launchLocal(th, at, v, thr.def.g ? opt(function () { return X(th.field("snowballModelTransform").value.method("get_lossyScale").invoke())[0]; }, 1) : 1, thr.col);
+    opt(function () { photonNet().method("SendAllOutgoingCommands").invoke(); }, null);
+    if (p.throwType === "Random") { thrAway(); thrPick(now); if (thr) thr.readyAt = now + Math.max(300, p.throwRate * 1000); }
+    else { thrHold(true); thr.readyAt = now + p.throwRate * 1000; }
 }
 
 // ---- projectile prefab lookup: scene path first, then the game's object pools themselves ----
@@ -2084,8 +2176,12 @@ function activeMode() {
         var m = cs().class("GorillaGameModes.GameMode").method("get_ActiveGameMode").invoke();
         if (m && !m.isNull()) {
             var n = m.class.name;
-            if (n.indexOf("GorillaTagManager") >= 0) o.tag = m;
-            if (n.indexOf("GorillaHuntManager") >= 0) o.hunt = m;
+            if (isA(m, "GorillaTagManager")) o.tag = m;
+            if (n === "GorillaHuntManager") o.hunt = m;
+            if (n === "GorillaFreezeTagManager") o.freeze = m;
+            if (n === "GorillaGuardianManager") o.guardian = m;
+            if (n === "GorillaPropHuntGameManager") o.prop = m;
+            if (n === "GorillaPaintbrawlManager") o.paint = m;
         }
     } catch (e) {}
     modeCache2.m = o;
@@ -2096,11 +2192,51 @@ function espCtx() {
     try { me = localNet(); } catch (e) {}
     if (me && mode.tag) meInf = isInfected(mode.tag, me);
     if (me && mode.hunt) { try { var t = mode.hunt.method("GetTargetOf").invoke(me); if (t && !t.isNull()) myTarget = actorOf(t); } catch (e) {} }
-    return { tag: mode.tag, hunt: mode.hunt, me: me, meInf: meInf, myTarget: myTarget };
+    return { tag: mode.tag, hunt: mode.hunt, me: me, meInf: meInf, myTarget: myTarget, mode: mode };
 }
+// what a player is in this game mode: { txt, col }, or null for plain infected / not infected
+var roleCache = { t: 0, by: {} };
+function modeRole(r, ctx) {
+    if (!p.espModes || !ctx) return null;
+    var now = Date.now(), k = r.handle.toString();
+    if (now - roleCache.t > 250) { roleCache.t = now; roleCache.by = {}; }
+    if (roleCache.by[k] === undefined) roleCache.by[k] = opt(function () { return modeRoleRaw(rigNet(r), ctx); }, null);
+    return roleCache.by[k];
+}
+function modeRoleRaw(net, ctx) {
+    var m = ctx.mode, is = function (o, name) { return !!o.method(name, 1).invoke(net); };
+    if (m.freeze && is(m.freeze, "IsFrozen")) return { txt: "FROZEN", col: [0.3, 0.6, 1] };
+    if (m.guardian && is(m.guardian, "IsPlayerGuardian")) return { txt: "GUARDIAN", col: [1, 0.8, 0.2] };
+    if (m.prop && !isInfected(m.prop, net)) return { txt: "PROP", col: [1, 0.45, 0.8] };
+    if (m.hunt) {
+        if (ctx.myTarget >= 0 && actorOf(net) === ctx.myTarget) return { txt: "TARGET", col: [1, 0.8, 0.2] };
+        if (ctx.me && m.hunt.method("IsTargetOf").invoke(net, ctx.me)) return { txt: "HUNTER", col: [1, 0.25, 0.25] };
+    }
+    if (m.paint) {
+        var n = Number(m.paint.method("GetPlayerLives").invoke(net));
+        if (n <= 0) return { txt: "OUT", col: [0.5, 0.5, 0.5] };
+        // team bits of the status: 1 red, 2 blue (OnRedTeam has two one-argument overloads, so read the dictionary)
+        var st = opt(function () { return m.paint.field("playerStatusDict").value.method("get_Item").invoke(actorOf(net)); }, 0), sn = String(st), sv = Number(st);
+        return { txt: n + (n === 1 ? " LIFE" : " LIVES"), col: /Red/.test(sn) || (sv & 1) ? [1, 0.3, 0.3] : /Blue/.test(sn) || (sv & 2) ? [0.3, 0.55, 1] : [1, 1, 1] };
+    }
+    return null;
+}
+var ESP_KIND = { box: 0, line: 0.85, soft: 0.6 };
+function espMat(kind, es) {
+    if (!es.role) return espMats[kind + (es.inf ? "Infected" : "Normal")];
+    var c = es.role.col, k = kind + c.join();
+    if (espMats[k] === undefined) espMats[k] = overlayMat([c[0], c[1], c[2], ESP_KIND[kind] || p.espAlpha]);
+    return espMats[k];
+}
+function espColOf(es, a) { return es.role ? es.role.col.concat(a) : palCol(es.inf ? p.espInfColor : p.espColor, a); }
 // who to draw and whether they count as "the other side" (red colour)
 function espShow(r, ctx) {
     if (!ctx) return { show: false, inf: false };
+    var e = espWho(r, ctx);
+    if (e.show) e.role = modeRole(r, ctx);
+    return e;
+}
+function espWho(r, ctx) {
     var net = rigNet(r);
     if (p.espFilter === "Auto" && ctx.hunt && ctx.me) {
         var isT = ctx.myTarget >= 0 && actorOf(net) === ctx.myTarget;
@@ -2597,10 +2733,10 @@ function espExtraStep(now, dt) {
     for (var i = 0; i < rigs.length && i < 12; i++) {
         var r = rigs[i], key = r.handle.toString();
         var es = espShow(r, ctx);
-        if (p.espBones) bonesSet(r, true, palCol(es.inf ? p.espInfColor : p.espColor, 1));
+        if (p.espBones) bonesSet(r, true, espColOf(es, 1));
         if (!es.show) continue;
         var bpos = rigPos(r);
-        var line = es.inf ? espMats.lineInfected : espMats.lineNormal, soft = es.inf ? espMats.softInfected : espMats.softNormal;
+        var line = espMat("line", es), soft = espMat("soft", es);
 
         if (p.espHollow) {
             seen.hollow[key] = 1;
@@ -3071,40 +3207,9 @@ function port2Clear() {
 // v3.2 batch 3: J0ker Client ports. Throwable visibility, effects, master-only spawns, critters,
 // paintbrawl helpers, party bracelet, guardian, cosmetics extras. Kick / lag / destroy mods left out.
 // ------------------------------------------------------------------------------------------
-var jk = { holdAt: 0, impactAt: 0, rockAt: 0, pbAt: 0, pbFire: false, spawnAt: 0, bugs: null, bugsAt: 0, bat: null, ride: false, bugSpeed: "Game", prevTrig: false };
-// the anchor each throwable lives under (J0ker's EnableAllProjs list)
-var ANCHOR = {
-    "LMAVR. RIGHT.": "GrowingSnowballRightAnchor(Clone)", "LMACF. RIGHT.": "SnowballRightAnchor(Clone)", "LMAEY. RIGHT.": "WaterBalloonRightAnchor(Clone)",
-    "LMAMO. RIGHT.": "TrickTreatFunctionalAnchorRIGHT Variant(Clone)", "LMAMV.": "AppleRightAnchor(Clone)", "LMAIF. RIGHT.": "ScienceCandyRightAnchor(Clone)",
-    "LMAHR. RIGHT.": "BucketGiftFunctionalAnchor_Right(Clone)", "LMAMT. RIGHT.": "VotingRockAnchor_RIGHT(Clone)", "LMAIP. RIGHT.": "FishFoodRightAnchor(Clone)",
-    "LMAGE. RIGHT.": "LavaRockAnchor(Clone)", "LMAQA. RIGHT.": "BookRightAnchor(Clone)", "LMAQC.": "CoinRightAnchor(Clone)", "LMAPS. RIGHT.": "EggRightHand_Anchor Variant(Clone)",
-    "LMARA. LEFT.": "IceCreamRightAnchor(Clone)", "LMARC.": "HotDogRightAnchor(Clone)", "LMAQU. LEFT.": "Fireworks_Anchor Variant_Right Hand(Clone)",
-    "LMAUC. RIGHT.": "ChipsRightAnchor(Clone)", "LMAUD. RIGHT.": "SalsaRightAnchor(Clone)", "LMAUJ. RIGHT.": "ApplePieRightAnchor(Clone)",
-    "LMAUH. RIGHT.": "GrowingMashedPotatoRightAnchor(Clone)", "LMAUL. RIGHT.": "BerryPieRightAnchor(Clone)", "LMAUF. RIGHT.": "LayerDipRightAnchor(Clone)",
-    "LMAUN.": "PumpkinPieRightAnchor(Clone)", "LMAUP. RIGHT.": "GrowingStuffingRightAnchor(Clone)", "LMAUT. RIGHT.": "CornRightAnchor(Clone)",
-    "LMAUR. RIGHT.": "TurkeyLegRightAnchor(Clone)", "LMATL.": "GoalpostFootball_Anchor_RightHand(Clone)", "LMATP.": "PopcornBall_Anchor_Right(Clone)",
-    "LMAUA.": "CrackedPlate_Lump_Projectile_Anchor_RIGHT(Clone)", "LMATY.": "PortableBonfire_Sticks_Anchor_RightHand(Clone)", "LMAVT.": "Walnut_Anchor_Right(Clone)",
-    "LMAWE.": "HotCocoaCup_Anchor_RIGHT(Clone)", "LMASG. RIGHT.": "Papers_Anchor Variant_Right Hand(Clone)", "LMAXI. RIGHT.": "BalloonAnimalProjectile_Anchor_RIGHT(Clone)",
-    "LMAXG. RIGHT.": "CakePieces_Anchor_RIGHT(Clone)", "LMAWB. RIGHT.": "PillowProjectile_Anchor_RIGHT(Clone)", "LMAYC.": "EnergyWafer_Anchor_RIGHT(Clone)",
-    "LMAZJ.": "PineconeGrenadePin_Anchor_RIGHT(Clone)", "LMBBD.": "PlaceableStrikezone_Baseball_Projectile_Anchor_RIGHT(Clone)",
-};
-var HOLDABLES = "Player Objects/Local VRRig/Local Gorilla Player/Holdables/";
+var jk = { impactAt: 0, rockAt: 0, pbAt: 0, pbFire: false, spawnAt: 0, bugs: null, bugsAt: 0, bat: null, ride: false, bugSpeed: "Game", prevTrig: false };
 // J0ker EnableAllProjs: wake the game's own projectile object for this item so you can see it fly,
 // and put away every other throwable still sitting active in the hand
-function holdablesStep(def, th, now) {
-    if (now - jk.holdAt < 1000) return;
-    jk.holdAt = now;
-    var anchor = ANCHOR[def.n];
-    if (anchor) {
-        var go = gfind(HOLDABLES + anchor + "/" + def.n);
-        if (go && !go.isNull() && !go.method("get_activeInHierarchy").invoke()) go.method("SetActive", 1).invoke(true);
-    }
-    for (var k in thrCache.t) {
-        var o = thrCache.t[k];
-        if (o === th) continue;
-        try { if (o.method("get_gameObject").invoke().method("get_activeSelf").invoke()) o.method("SetSnowballActiveLocal").invoke(false); } catch (e) {}
-    }
-}
 
 function roomSys() { return cs().class("RoomSystem"); }
 function myColor() { var c = G.localRig.field("playerColor").value; return [c.field("r").value, c.field("g").value, c.field("b").value]; }
@@ -3421,31 +3526,21 @@ function byActor(a, b) { return actorOf(rigNet(a)) - actorOf(rigNet(b)); }
 function myHead() { return pos3(G.tagger.field("headCollider").value); }
 
 // ---- throw: watch the game's projectile launcher so we know whether a throw spawned locally ----
-var thrHook = { h: null, n: 0, told: false };
-function throwHookOn() {
-    if (thrHook.h || thrHook.failed) return;
-    try {
-        var addr = cs().class("SlingshotProjectile").method("Launch").virtualAddress;
-        thrHook.h = Interceptor.attach(addr, { onEnter: function () { thrHook.n++; } });
-    } catch (e) { thrHook.failed = true; log("throw: cannot watch SlingshotProjectile.Launch (" + e + "), will always spawn a local copy"); }
-}
 // LaunchSnowballLocal's parameter list differs between game builds, so build the call from the live signature
-function launchLocal(th, spawn, vel, scale) {
+function launchLocal(th, spawn, vel, scale, col) {
     var m = th.method("LaunchSnowballLocal"), ps = m.parameters, args = [], nv = 0;
     for (var i = 0; i < ps.length; i++) {
         var t = ps[i].type.name;
         if (t === "UnityEngine.Vector3") args.push(nv++ === 0 ? spawn : vel);
         else if (t === "System.Single") args.push(scale);
-        else if (t === "System.Boolean") args.push(false);
-        else if (t === "UnityEngine.Color") args.push([1, 1, 1, 1]);
+        else if (t === "System.Boolean") args.push(!!col);
+        else if (t === "UnityEngine.Color") args.push(col || [1, 1, 1, 1]);
         else if (t === "UnityEngine.Color32") args.push([255, 255, 255, 255]);
         else if (t === "System.Int32") args.push(0);
         else args.push(NULL);
     }
-    if (!thrHook.sig) { thrHook.sig = 1; log("throw: LaunchSnowballLocal(" + ps.map(function (q) { return q.type.name; }).join(", ") + ")"); }
     return m.invoke.apply(m, args);
 }
-function throwHookOff() { if (thrHook.h) { try { thrHook.h.detach(); } catch (e) {} thrHook.h = null; } }
 // the game's own right-hand velocity estimator, the one the real snowball code reads
 function handEstimator() {
     return opt(function () {
@@ -3780,7 +3875,121 @@ function reportStep(now) {
     }
 }
 
+// ---- toys: portal gun, rocket jump, wingsuit, slingshot yourself (all just your own body's position / velocity) ----
+var toy = { portals: [null, null], trig: [false, false], portAt: 0, boom: null, boomAt: 0, rocket: false, pull: null, line: null, web: [null, null], webGrip: [false, false] };
+var PORTAL_COL = [[0.2, 0.55, 1, 0.8], [1, 0.55, 0.1, 0.8]];
+function portalsClear() { toy.portals.forEach(function (o) { if (o) destroyNow(o.vis.go); }); toy.portals = [null, null]; }
+function portalPut(i, hit) {
+    var o = toy.portals[i] || (toy.portals[i] = { vis: mkEspObj(overlayMat(PORTAL_COL[i]), 0) });
+    o.at = hit.point; o.n = norm3(hit.normal);
+    var t = tr(o.vis.go);
+    t.method("set_position").invoke(add3(o.at, mul3(o.n, 0.03)));
+    t.method("set_rotation").invoke(lookRot(o.n));
+    t.method("set_localScale").invoke([1.2, 1.2, 0.04]);
+}
+function inPortal(o, b) {
+    var d = sub3(b, o.at), depth = dot3(d, o.n);
+    return depth > -0.3 && depth < 0.6 && len3(sub3(d, mul3(o.n, depth))) < 0.65;
+}
+function portalStep(now) {
+    if (!p.portalGun) { if (toy.portals[0] || toy.portals[1]) portalsClear(); return; }
+    var trig = [input.trigger(1) > 0.6, input.trigger(0) > 0.6];
+    if (input.grip(1)) {
+        var from = pos3(G.rightHand), dir = fwdOf(tr(G.rightHand)), hit = rayHit(from, dir, 200);
+        GUN.draw(from, hit ? hit.point : add3(from, mul3(dir, 30)), hit ? 1 : 0, dir);
+        [0, 1].forEach(function (i) { if (hit && trig[i] && !toy.trig[i]) { portalPut(i, hit); GUN.fired(); } });
+    }
+    toy.trig = trig;
+    if (!toy.portals[0] || !toy.portals[1] || now - toy.portAt < 400) return;
+    var b = bodyPos();
+    for (var i = 0; i < 2; i++) {
+        if (!inPortal(toy.portals[i], b)) continue;
+        var out = toy.portals[1 - i], speed = Math.max(3, len3(vel()));
+        toy.portAt = now;
+        teleportTo(add3(out.at, mul3(out.n, 1)));   // teleportTo zeroes the velocity, so it goes back in after
+        setVel(mul3(out.n, speed));
+        return;
+    }
+}
+function rocketStep(now) {
+    if (toy.boom && now - toy.boomAt > 200) { destroyNow(toy.boom.go); toy.boom = null; }
+    var held = p.rocketJump && btnHeld(p.rocketBtn), fire = held && !toy.rocket;
+    toy.rocket = held;
+    if (!fire) return;
+    var hit = rayHit(pos3(G.rightHand), fwdOf(tr(G.rightHand)), 60);
+    if (!hit) return;
+    if (!toy.boom) toy.boom = mkEspObj(overlayMat([1, 0.5, 0.1, 0.5]), 0);
+    toy.boomAt = now;
+    tr(toy.boom.go).method("set_position").invoke(hit.point); tr(toy.boom.go).method("set_localScale").invoke([1.5, 1.5, 1.5]);
+    playTap(84, false, 1);
+    var away = sub3(bodyPos(), hit.point), d = len3(away), R = 6;
+    if (d < R) setVel(add3(vel(), mul3(norm3(away), p.rocketPow * (1 - d / R))));
+}
+// turns your speed towards where you look without adding any: height and speed only trade through gravity
+function wingVel(v, look, dt) {
+    var s = len3(v), k = Math.min(1, 2.5 * dt), d = norm3(add3(mul3(norm3(v), 1 - k), mul3(look, k)));
+    var lift = 9.81 * 0.8 * Math.min(1, s / 10) * dt;
+    return add3(mul3(d, s), [0, lift, 0]);
+}
+function wingStep(dt) {
+    if (!p.wingsuit || handTouching(true) || handTouching(false)) return;
+    if (len3(sub3(pos3(G.leftHand), pos3(G.rightHand))) < 0.9 || groundDist() < 1) return;
+    var v = vel(); if (len3(v) < 2) return;
+    setVel(wingVel(v, norm3(fwdOf(headT())), dt));
+}
+function slingStep() {
+    var held = p.slingSelf && btnHeld(p.slingBtn);
+    if (!held && !toy.pull) return;
+    var hand = pos3(G.rightHand), body = bodyPos();
+    if (held) {
+        if (!toy.pull) toy.pull = sub3(hand, body);   // relative to the body, so falling doesn't count as pulling
+        if (!toy.line) toy.line = mkEspObj(overlayMat([1, 0.9, 0.3, 1]));
+        setLine(toy.line, hand, add3(body, toy.pull)); setActive(toy.line, true);
+        return;
+    }
+    var shot = sub3(add3(body, toy.pull), hand);
+    toy.pull = null; if (toy.line) setActive(toy.line, false);
+    if (p.slingSelf && len3(shot) > 0.08) setVel(mul3(shot, p.slingPow));
+}
+// a rope only pulls: speed away from the anchor is removed once it is tight, sideways speed stays, that is the swing
+function webVel(v, from, at, len) {
+    var d = sub3(from, at), dist = len3(d);
+    if (dist <= len) return v;
+    var out = norm3(d), most = -Math.min(12, (dist - len) * 5), away = dot3(v, out);
+    return away > most ? add3(v, mul3(out, most - away)) : v;
+}
+function webStep(i, dt) {
+    var hand = i ? G.rightHand : G.leftHand, held = p.spider && input.grip(i), w = toy.web[i];
+    if (!held) { toy.webGrip[i] = false; if (w) { destroyNow(w.vis.go); toy.web[i] = null; } return; }
+    var from = pos3(hand);
+    if (!toy.webGrip[i]) {
+        toy.webGrip[i] = true;
+        var hit = rayHit(from, fwdOf(tr(hand)), p.webRange);
+        if (!hit) return;
+        // a bit shorter than the distance, so it lifts you off the ground
+        w = toy.web[i] = { at: hit.point, len: hit.dist * 0.85, vis: mkEspObj(overlayMat([0.95, 0.95, 1, 0.9])) };
+        playTap(84, !i, 0.5);
+    }
+    if (!w) return;
+    if (input.trigger(i) > 0.6) w.len = Math.max(1.5, w.len - p.webReel * dt);
+    setVel(webVel(vel(), from, w.at, w.len));
+    setLine(w.vis, from, w.at); setActive(w.vis, true);
+}
+function toysClear() {
+    toy.web.forEach(function (w) { if (w) destroyNow(w.vis.go); });
+    toy.web = [null, null];
+    portalsClear();
+    if (toy.boom) destroyNow(toy.boom.go);
+    if (toy.line) destroyNow(toy.line.go);
+    toy.boom = null; toy.line = null; toy.pull = null;
+}
 function port4Step(dt, now) {
+    safe("portal gun", function () { portalStep(now); });
+    safe("rocket jump", function () { rocketStep(now); });
+    safe("wingsuit", function () { wingStep(dt); });
+    safe("slingshot self", slingStep);
+    safe("spider left", function () { webStep(0, dt); });
+    safe("spider right", function () { webStep(1, dt); });
     safe("defense", function () { defenseStep(dt, now); });
     safe("report alert", function () { reportStep(now); });
     safe("volumes", function () { volumeStep(now); });
@@ -3790,7 +3999,7 @@ function port4Step(dt, now) {
     safe("follow", function () { followStep(dt, now); });
 }
 function port4Clear() {
-    rpcHookOff(); throwHookOff(); tagFeedOff(); volumeClear(); ambushClear();
+    rpcHookOff(); tagFeedOff(); volumeClear(); ambushClear();
     if (ri.tag) { destroyNow(ri.tag.go); ri.tag = null; }
     var d = defOf("targetSel"); if (d) d.label = "Target Player";
     at.last = null; wd.lastNow = 0;
@@ -3846,39 +4055,56 @@ onFrame(function () {
     });
 });
 
+// the menu's own search can pick a cosmetics palm when it runs before the controllers are there: give it the real ones
+globalThis.__pluginHands = function () {
+    var pl = opt(function () { return cs().class("GorillaLocomotion.GTPlayer").method("get_Instance").invoke(); }, null);
+    if (!pl || pl.isNull()) return null;
+    var h = [true, false].map(function (left) { return pl.method("GetControllerTransform").invoke(left); });
+    return h[0].isNull() || h[1].isNull() ? null : h;
+};
+onDisable(function () { delete globalThis.__pluginHands; });
 onDisable(function () {
-    try {
-        if (!G.ok) return;
-        var pl = G.player;
-        dropPlat("L"); dropPlat("R");
-        if (clipped) setColliders(true);
-        espClear(); gunClear(); chamsRestore(); aimClear(); tagsClear(); compRestore(); allowHookOff();
-        try { portClear(); } catch (e) { log("port cleanup: " + e); }
-        try { port2Clear(); } catch (e) { log("port2 cleanup: " + e); }
-        try { jokerClear(); } catch (e) { log("joker cleanup: " + e); }
-        try { port4Clear(); } catch (e) { log("port4 cleanup: " + e); }
-        if (handClip) { pl.field("leftHandHolding").value = false; pl.field("rightHandHolding").value = false; handClip = false; }
-        if (cpObj) { G.UObject.method("Destroy", 1).invoke(cpObj); cpObj = null; }
-        if (slideOn) pl.field("slideControl").value = G.base.slide;
-        if (noWindOn) { var wo = gfind("Environment Objects/LocalObjects_Prefab/Forest/Environment/Forest_ForceVolumes/"); if (wo && !wo.isNull()) wo.method("SetActive", 1).invoke(true); }
-        if (thrActive) { try { thrActive.method("SetSnowballActiveLocal").invoke(false); } catch (e) {} thrActive = null; }
-        if (speedOn) { pl.field("maxJumpSpeed").value = G.base.maxJump; pl.method("set_jumpMultiplier").invoke(G.base.jump); }
-        if (velOn) { pl.field("velocityLimit").value = G.base.velLimit; pl.field("slideVelocityLimit").value = G.base.slideLimit; }
-        if (armsOn) tr(pl).method("set_localScale").invoke([1, 1, 1]);
-        if (lastSize !== 1) pl.method("SetScaleMultiplier").invoke(1.0);
-        if (tapsOn) G.tagger.field("tapCoolDown").value = G.base.tapCool;
-        if (reachOn) G.tagger.field("maxTagDistance").value = G.base.tagDist;
-        if (coolOn) G.tagger.field("tagCooldown").value = G.base.tagCool;
+    if (!G.ok) return;
+    var pl = G.player;
+    // one step each: a field a game update removed must not skip the restores after it
+    function undo(fn) { try { fn(); } catch (e) { log("cleanup: " + e); } }
+    undo(function () { dropPlat("L"); dropPlat("R"); });
+    undo(function () { if (clipped) setColliders(true); });
+    undo(toysClear);
+    undo(espClear);
+    undo(gunClear);
+    undo(chamsRestore);
+    undo(aimClear);
+    undo(tagsClear);
+    undo(compRestore);
+    undo(allowHookOff);
+    try { portClear(); } catch (e) { log("port cleanup: " + e); }
+    try { port2Clear(); } catch (e) { log("port2 cleanup: " + e); }
+    try { jokerClear(); } catch (e) { log("joker cleanup: " + e); }
+    try { port4Clear(); } catch (e) { log("port4 cleanup: " + e); }
+    undo(function () { if (handClip) { pl.field("leftHandHolding").value = false; pl.field("rightHandHolding").value = false; handClip = false; } });
+    undo(function () { if (cpObj) { G.UObject.method("Destroy", 1).invoke(cpObj); cpObj = null; } });
+    undo(function () { if (slideOn) pl.field("slideControl").value = G.base.slide; });
+    undo(function () { if (noWindOn) { var wo = gfind("Environment Objects/LocalObjects_Prefab/Forest/Environment/Forest_ForceVolumes/"); if (wo && !wo.isNull()) wo.method("SetActive", 1).invoke(true); } });
+    undo(thrAway);
+    undo(function () { if (speedOn) { pl.field("maxJumpSpeed").value = G.base.maxJump; pl.method("set_jumpMultiplier").invoke(G.base.jump); } });
+    undo(function () { if (velOn) { pl.field("velocityLimit").value = G.base.velLimit; pl.field("slideVelocityLimit").value = G.base.slideLimit; } });
+    undo(function () { if (armsOn) tr(pl).method("set_localScale").invoke([1, 1, 1]); });
+    undo(function () { if (lastSize !== 1) pl.method("SetScaleMultiplier").invoke(1.0); });
+    undo(function () { if (tapsOn) G.tagger.field("tapCoolDown").value = G.base.tapCool; });
+    undo(function () { if (reachOn) G.tagger.field("maxTagDistance").value = G.base.tagDist; });
+    undo(function () { if (coolOn) G.tagger.field("tagCooldown").value = G.base.tagCool; });
+    undo(function () {
         if (lastBoardSpeed !== "Normal") {
             var v = BOARD.Normal;
             pl.field("hoverboardPaddleBoostMultiplier").value = v[0]; pl.field("hoverboardBoostGracePeriod").value = v[1];
             pl.field("hoverboardPaddleBoostMax").value = v[2]; pl.field("hoverTiltAdjustsForwardFactor").value = v[3];
         }
-        if (lastBody !== "Default") { var g = bodyRenderer(); g.method("SetCosmeticBodyType").invoke(0); g.method("SetMaterialIndex").invoke(0); }
-        if (afkOn) { try { var pc = staticInstance(cs().class("GorillaNetworking.PhotonNetworkController")); pc.field("disableAFKKick").value = false; } catch (e) {} }
-        G.localRig.method("set_enabled").invoke(true);
-        setHead(0, 0, 0);
-    } catch (e) {}
+    });
+    undo(function () { if (lastBody !== "Default") { var g = bodyRenderer(); g.method("SetCosmeticBodyType").invoke(0); g.method("SetMaterialIndex").invoke(0); } });
+    undo(function () { if (afkOn) { try { var pc = staticInstance(cs().class("GorillaNetworking.PhotonNetworkController")); pc.field("disableAFKKick").value = false; } catch (e) {} } });
+    undo(function () { G.localRig.method("set_enabled").invoke(true); });
+    undo(function () { setHead(0, 0, 0); });
 });
 
 tab(function (ui) {

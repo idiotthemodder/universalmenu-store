@@ -1,7 +1,7 @@
 // gtag_copies.js - plugin for Gorilla Tag copies (fan games built on an old Gorilla Tag build with their own
 // Photon app id) for the universal menu (v3.2). Checked against com.PEPSI (obfuscated late-2022 base) and
 // com.MobyStudios.StarSeedTag 1.1.43 (plain 2023 base with Hunt / Paintbrawl / CTF / Ball modes), both Unity 2021.3.33.
-// game: com.PEPSI, beetlemods.somerandomgameidk, com.Leo.Agora, com.Hollowc.ttg, ORIGINAL.GTAG, ORIGINAL.GTAG.MOD, ORIGINAL.GTAG.COMP, com.MobyStudios.StarSeedTag, com.karma.funmonkehorror, com.jukeboystudios.bananataggersv1, com.ProjectApexv5.ProjectApexv5, nkhhi.gorillatag, com.antifridaroot.antiverityroot, com.HyperGamesLLC.HypersGTH, com.BBLDestroyer77.DiddybludHorrorV2, com.ZoomTagge.ZoomTaggers, com.LuckTaggers.Tricksy, com.sillygames.gorillaroomremastered, com.blitz.tag, com.Milk.CCL.IresTag, com.prismtag, com.FreakyRat.ogcloudy, com.ogtaggersv2, com.givemecredslikeagoodboy.yooahhbettagivemecreds
+// game: com.PEPSI, beetlemods.somerandomgameidk, com.Leo.Agora, com.Hollowc.ttg, ORIGINAL.GTAG, ORIGINAL.GTAG.MOD, ORIGINAL.GTAG.COMP, com.MobyStudios.StarSeedTag, com.karma.funmonkehorror, com.jukeboystudios.bananataggersv1, com.ProjectApexv5.ProjectApexv5, nkhhi.gorillatag, com.antifridaroot.antiverityroot, com.HyperGamesLLC.HypersGTH, com.BBLDestroyer77.DiddybludHorrorV2, com.ZoomTagge.ZoomTaggers, com.LuckTaggers.Tricksy, com.sillygames.gorillaroomremastered, com.blitz.tag, com.Milk.CCL.IresTag, com.prismtag, com.FreakyRat.ogcloudy, com.ogtaggersv2, com.givemecredslikeagoodboy.yooahhbettagivemecreds, NEW.TAG, com.TrebStudios.ProjectTrebV4, com.ProjectFusion.HyperGamesLLC, com.TrashGames.gtaghorror
 //
 // Loads in every game, but stays idle unless it finds Gorilla Tag's own classes (GorillaTagger + a
 // GorillaLocomotion player). Everything is looked up by name the first time it is used, so one file works on
@@ -139,7 +139,7 @@ var DEFS = [
     { type: "button", label: "Rename Everyone", onClick: function () { run(renameAllBurst); }, desc: "writes their Photon nickname on the server, so every client (theirs too) shows it on the board and nametag. no master needed unless the copy's server blocks it. keeps resending for 6 s to anyone whose name didn't change yet, then says how many took it" },
     { type: "bool", key: "renameAll", label: "Keep Renaming Everyone", default: false, desc: "loops the rename on everyone (and anyone who joins). Force Name = re-sends only to players who changed back; the other modes spam a new name every interval" },
     { type: "select", key: "renameAllMode", label: "Everyone Name Mode", options: ["Force Name", "Scary", "Name List", "Random Letters"], default: "Force Name", desc: "Scary = creepy ghost names, a different one per player; Name List = Self > Names list, shifted per player" },
-    { type: "int", key: "renameAllMs", label: "Everyone Rename Interval (ms)", min: 200, max: 5000, default: 600, desc: "one rename per player per interval. low + full room = lots of Photon ops, 200 ms floor" },
+    { type: "int", key: "renameAllMs", label: "Everyone Rename Interval (ms)", min: 200, max: 5000, default: 600, desc: "Scary / Name List / Random Letters: one new name per player per interval, 200 ms floor. Force Name ignores this: it resends as soon as someone changes back" },
     { type: "button", label: "Remove Everyone's Rig (master)", onClick: function () { run(function () { everyone(removeRig); }); }, desc: "PhotonNetwork.DestroyPlayerObjects on every other player: their rig is destroyed for everyone and wiped from the room cache, so they're invisible and can't tag or be tagged until they rejoin" },
     { type: "label", label: "Custom Room Creator" },
     { type: "text", key: "crCode", label: "New Room Code", default: "", desc: "empty = random 6 letters" },
@@ -160,6 +160,7 @@ var DEFS = [
     { type: "text", key: "pfUser", label: "Email / Username", default: "", desc: "for Email + Password / Username + Password" },
     { type: "text", key: "pfPass", label: "Password", default: "", desc: "saved in plain text in this plugin's settings file: only use a throwaway account's password" },
     { type: "button", label: "Login Now", onClick: function () { run(function () { pfLoginNow(true); }); }, desc: "logs in again with the method above, disconnecting Photon first so the game reconnects with the new account" },
+    { type: "bool", key: "verBypass", label: "Bypass Version Gate", default: false, desc: "stops the game's wrong-version block so you can join on old builds" },
     { type: "label", label: "Mothership Login" },
     { type: "bool", key: "msLogin", label: "Replace Mothership Login", default: false, desc: "for copies on a Mothership back end instead of PlayFab (MothershipClientApiUnity). every Quest / Rift / Steam / Google / Apple login the game makes is swapped for the insecure provider below with your account id, and if nobody is logged in 15 s after load the menu logs in itself and hands the result to the game's MothershipAuthenticator. the back end must have that insecure provider on (clones usually do, real Another Axiom servers don't): if the login fails, turn this off and restart the game" },
     { type: "select", key: "msProvider", label: "Provider", options: ["Insecure1", "Insecure2"], default: "Insecure1" },
@@ -450,6 +451,11 @@ var DEFS = [
     { type: "select", key: "splatTrail", label: "Splat Trail", options: ["Off", "Left", "Right", "Both"], default: "Off", desc: "splats behind your hands every Spam Interval (Both alternates hands)" },
     { type: "color", key: "splatCol", label: "Splat Colour", default: [1, 0.3, 0.8, 1], alpha: false },
     { type: "bool", key: "splatRainbow", label: "Rainbow Splats", default: false },
+    { type: "text", key: "splatText", label: "Splat Text", default: "HI", desc: "letters, numbers and ! ? . - (3x5 dots, every dot is one splat)" },
+    { type: "int", key: "splatTextSize", label: "Splat Text Dot Spacing (cm)", min: 8, max: 60, default: 20 },
+    { type: "int", key: "splatTextDist", label: "Splat Text Distance (m)", min: 1, max: 15, default: 3 },
+    { type: "button", label: "Write Splat Text", onClick: function () { run(splatTextPlace); }, desc: "spells the text in front of you, a few splats per frame so it doesn't lag" },
+    { type: "bool", key: "splatTextKeep", label: "Keep Redrawing Splat Text", default: false, desc: "repaints every dot of the last written text in the same spot just before it fades, so the text stays up. turn off to stop" },
     { type: "label", label: "Throwable Hit Sounds (some copies)" },
     { type: "bool", key: "thrHit", label: "Hit Sound Spam", default: false, desc: "plays a surface hit sound on the map's throwables for everyone, every Spam Interval. needs throwables in the loaded map" },
     { type: "int", key: "thrIdx", label: "Hit Sound", min: 0, max: 60, default: 0, desc: "surface sound index (clamped to the game's sound list)" },
@@ -496,7 +502,7 @@ var DEFS = [
     { type: "bool", key: "predict", label: "Movement Prediction", default: false, desc: "line from each moving player to where they'll be in Prediction Time (their speed + gravity while in the air, stops at walls)" },
     { type: "float", key: "predT", label: "Prediction Time (s)", min: 0.2, max: 1.5, default: 0.5, decimals: 1 },
     { type: "float", key: "espWidth", label: "Line Width", min: 0.005, max: 0.05, default: 0.015, decimals: 3, desc: "gets thicker with distance so far players stay readable" },
-    { type: "radio", key: "espColMode", label: "Colour", options: ["Tag State", "Rainbow", "Custom"], default: "Tag State", desc: "Tag State = red it, green safe" },
+    { type: "radio", key: "espColMode", label: "Colour", options: ["Tag State", "Rainbow", "Custom"], default: "Tag State", desc: "Tag State = red it, green safe. in Hunt: gold = your target, red = hunting you. in Paintbrawl: orange = 1 life left, grey = out" },
     { type: "color", key: "espCustom", label: "Custom Colour", default: [1, 0.4, 0.8, 1], alpha: false },
 
     { type: "label", label: "World View (only you)", section: true },
@@ -1268,6 +1274,18 @@ function projStep(now) {
 // ------------------------------------------------------------------------------------------
 // hunt
 // ------------------------------------------------------------------------------------------
+// what a player is in hunt / paintbrawl: { txt, col }, or null in the other modes (plain it / not it)
+function modeRole(pl) {
+    var m = mgr(); if (!m) return null;
+    if (hasM(m.class, "GetTargetOf")) {
+        var a = actor(pl);
+        return a === info.huntTA ? { txt: "TARGET", col: [1, 0.8, 0.2, 1] } : a === info.huntHA ? { txt: "HUNTER", col: [1, 0.2, 0.2, 1] } : { txt: "", col: [0.3, 1, 0.4, 1] };
+    }
+    if (!hasM(m.class, "GetPlayerLives")) return null;
+    var n = opt(function () { return Number(call(m, "GetPlayerLives", [pl])); }, -1);
+    if (n < 0) return null;
+    return n === 0 ? { txt: "OUT", col: [0.5, 0.5, 0.5, 1] } : { txt: n + (n === 1 ? " LIFE" : " LIVES"), col: n === 1 ? [1, 0.6, 0.15, 1] : [0.3, 1, 0.4, 1] };
+}
 function huntTarget() {
     var m = mgr(); if (!m || !hasM(m.class, "GetTargetOf")) return null;
     var t = opt(function () { return call(m, "GetTargetOf", [localP()]); }, null);
@@ -2245,10 +2263,10 @@ function infoStep(now) {
     var app = opt(function () { return str(pn("get_PhotonServerSettings").field("AppSettings").value.field("AppIdRealtime").value); }, "");
     if (app) L.push("photon app " + app.slice(0, 8) + "...  (this copy's own servers)");
     info.lines = L;
-    safe("huntinfo", function () { var t = huntTarget(), h = huntHunter(); info.huntT = t ? pname(t) : "none"; info.huntH = h ? pname(h) : "none"; });
+    safe("huntinfo", function () { var t = huntTarget(), h = huntHunter(); info.huntT = t ? pname(t) : "none"; info.huntH = h ? pname(h) : "none"; info.huntTA = t ? actor(t) : -1; info.huntHA = h ? actor(h) : -1; });
     if (!proj.list) safe("projload", projLoad);
     if (p.roomCard) safe("room card", cardRoom);
-    info.players = others().map(function (pl) { return { pl: pl, a: actor(pl), name: pname(pl), master: opt(function () { return !!pl.method("get_IsMasterClient").invoke(); }, false), tagged: isTagged(pl), col: opt(function () { return rigColor(rigOf(pl)); }, null) }; });
+    info.players = others().map(function (pl) { return { pl: pl, a: actor(pl), name: pname(pl), master: opt(function () { return !!pl.method("get_IsMasterClient").invoke(); }, false), tagged: isTagged(pl), role: opt(function () { return modeRole(pl); }, null), col: opt(function () { return rigColor(rigOf(pl)); }, null) }; });
 }
 
 // HUD cards. data is cached here (bridge calls on the game thread), the card callbacks only draw it
@@ -2582,7 +2600,19 @@ function roomKey() {
     if (!inRoom()) return "none";
     return opt(function () { return str(room().method("get_Name").invoke()); }, "?");
 }
+// actor numbers are reused in every room: anything remembered per number would hit whoever has it next
+function forgetActors() {
+    var me = opt(function () { return actor(localP()); }, -1);
+    FB.until = {}; FB.fresh = {}; FB.cnt = {}; FB.scnt = {}; FB.me = me;
+    if (FB.cm) { FB.cm.blocked.writeByteArray(new ArrayBuffer(4096)); FB.cblk = {}; FB.cwin = 0; }
+    LD.cnt = {}; LD.sec = {}; LD.toldAt = {}; LD.hit = null;
+    SH.saved.splice(0).forEach(function (r) { try { r.free(); } catch (e) {} });
+    SH.pend = {}; SH.keep = {}; SH.lastBy = {}; SH.by = -1; SH.hitAt = 0; SH.me = me;
+    am.was = false; am.fight = {}; am.pauseUntil = 0;
+    mh.muted = {}; mh.hidden = {}; ra.sent = {}; pg.by = {};
+}
 function onRoomChange(now) {
+    safe("forget actors", forgetActors);
     trans.changes++; trans.quietUntil = now + 4000; pg.graceUntil = now + 15000;
     safe("transition", function () {
         try { unpark(); } catch (e) {}
@@ -2872,8 +2902,12 @@ function hopStep(now) {
         hop.phase = "wait";
     }
     if (hop.phase === "wait") { if (/ConnectedToMaster|JoinedLobby/.test(st)) hop.phase = "out"; else { hop.at = now + 1000; return; } }
-    if (hop.phase === "out") { var c = portal(p.mapSel); teleportHeadTo(add3(c, [0, 12, 0])); hop.phase = "in"; hop.at = now + 400; return; }
-    if (hop.phase === "in") { markIntent(); teleportHeadTo(portal(p.mapSel)); hop.phase = "joining"; hop.since = now; hop.at = now + 1000; return; }
+    if (hop.phase === "out" || hop.phase === "in") {
+        // a throw here used to retry the scene search every frame, forever
+        try { var c = portal(p.mapSel); } catch (e) { hop.on = false; notify("lobby hop stopped: " + String(e && e.message || e).slice(0, 100), 5, "warning", "Room"); return; }
+    }
+    if (hop.phase === "out") { teleportHeadTo(add3(c, [0, 12, 0])); hop.phase = "in"; hop.at = now + 400; return; }
+    if (hop.phase === "in") { markIntent(); teleportHeadTo(c); hop.phase = "joining"; hop.since = now; hop.at = now + 1000; return; }
     if (hop.phase === "joining") {
         if (inR) { hop.phase = "check"; hop.at = now + 5000; }
         else if (now - hop.since > 12000) { hop.phase = "out"; }
@@ -2942,7 +2976,7 @@ function renamePlayer(pl, n, quiet) {
 // one-shot renames get lost or undone (their own game re-sets its NickName), so resend until the name reads back
 var SCARY_NAMES = ["BEHINDYOU", "IMWATCHING", "RUN", "LEAVENOW", "ITSINHERE", "DONTLOOK", "IHEARYOU", "NOESCAPE", "YOURENEXT", "HELPME",
     "TURNAROUND", "NOTALONE", "GETOUT", "LOOKUP", "WHOSTHERE", "IMINSIDE", "ITSCOLD", "DEADMONKE", "IWASHERE", "CANTLEAVE"];
-var ra = { at: 0, i: 0, burst: 0 };
+var ra = { at: 0, i: 0, burst: 0, sent: {} };
 function renameAllPick(j) {
     var m = p.renameAllMode, k = ra.i + j;
     if (m === "Scary") return SCARY_NAMES[Math.floor(Math.random() * SCARY_NAMES.length)];
@@ -2967,12 +3001,14 @@ function renameAllStep(now) {
         notify(ok + "/" + L.length + " renamed to " + t + (ok < L.length ? " (the rest undo it: turn on Keep Renaming Everyone)" : ""), 4, ok < L.length ? "warning" : "success", "Room");
         if (!keep) return;
     }
-    if (now - ra.at < Math.max(200, p.renameAllMs)) return;
-    ra.at = now;
     var spam = keep && !burst && p.renameAllMode !== "Force Name";
+    // Force Name: their game sets the real name back, so look every 100 ms and resend right away (250 ms per player, the echo takes a moment)
+    if (now - ra.at < (spam ? Math.max(200, p.renameAllMs) : 100)) return;
+    ra.at = now;
     others().forEach(function (pl, j) {
         var n = spam ? renameAllPick(j) : cleanName(p.forceName);
         if (!n || (!spam && pname(pl) === n)) return;
+        if (!spam) { var a = actor(pl); if (now - (ra.sent[a] || 0) < 250) return; ra.sent[a] = now; }
         safe("rename all", function () { renamePlayer(pl, n, true); });
     });
     ra.i++;
@@ -3242,11 +3278,11 @@ function chamsStep(now) {
     if (now - ch.at < 400) return; ch.at = now; ch.on = true;
     var mIt = gunMat(CH_IT), mSafe = gunMat(CH_SAFE), seen = {};
     if (p.heatRigs) heatScan(now);
-    var tagged = {}; info.players.forEach(function (e) { tagged[e.a] = e.tagged; });
+    var tagged = {}, ro = {}; info.players.forEach(function (e) { tagged[e.a] = e.tagged; ro[e.a] = e.role; });
     rigsNow().list.forEach(function (e) {
         var skin = fieldOf(e.rig, ["mainSkin"]); if (!alive(skin)) return;
         var k = e.rig.handle.toString(); seen[k] = 1;
-        var want = p.heatRigs ? gunMat(heatCol(heatAt(rigBody(e.rig)))) : tagged[e.actor] ? mIt : mSafe, cur = skin.method("get_sharedMaterial").invoke();
+        var want = p.heatRigs ? gunMat(heatCol(heatAt(rigBody(e.rig)))) : ro[e.actor] ? gunMat(ro[e.actor].col) : tagged[e.actor] ? mIt : mSafe, cur = skin.method("get_sharedMaterial").invoke();
         var ours = alive(cur) && Object.keys(matCache).some(function (q) { return alive(matCache[q]) && matCache[q].handle.equals(cur.handle); });
         if (!ch.saved[k] || (alive(cur) && !ours)) ch.saved[k] = { skin: skin, orig: cur };
         if (!alive(cur) || !cur.handle.equals(want.handle)) skin.method("set_sharedMaterial").invoke(want);
@@ -3263,8 +3299,8 @@ function nameTagStep(now) {
         var t = fieldOf(r, ["playerText"]); if (!alive(t)) return;
         var k = r.handle.toString();
         if (!nt.set[k]) nt.set[k] = { t: t, orig: str(t.method("get_text").invoke()), col: C4(t.method("get_color").invoke()) };
-        t.method("set_text").invoke(Il2Cpp.string((e.tagged ? "[IT] " : "") + (e.master ? "[M] " : "") + e.name));
-        t.method("set_color").invoke(e.tagged ? [1, 0.3, 0.3, 1] : [1, 1, 1, 1]);
+        t.method("set_text").invoke(Il2Cpp.string((e.role ? (e.role.txt ? "[" + e.role.txt + "] " : "") : e.tagged ? "[IT] " : "") + (e.master ? "[M] " : "") + e.name));
+        t.method("set_color").invoke(e.role && e.role.txt ? e.role.col : e.tagged && !e.role ? [1, 0.3, 0.3, 1] : [1, 1, 1, 1]);
     });
 }
 function nameTagsOff() { for (var k in nt.set) { var s0 = nt.set[k]; safe("tags off", function () { s0.t.method("set_text").invoke(Il2Cpp.string(s0.orig)); s0.t.method("set_color").invoke(s0.col); }); } nt.set = {}; nt.on = false; }
@@ -3549,6 +3585,11 @@ function echoStart(pl) {
 function echoStop() {
     if (echo.actor < 0) return;
     echo.actor = -1; echo.buf = []; rigFree("echo");
+    echoBack();
+}
+// your own look again. also runs every frame, since a room change ends the echo without echoStop
+function echoBack() {
+    if (echo.actor >= 0 || !echo.mine) return;
     var m = echo.mine; echo.mine = null;
     if (m) {
         if (m.nick) safe("echo name back", function () { setNick(m.nick); });
@@ -3923,10 +3964,10 @@ function espKill(o) {
 }
 function espClear() { for (var k in esp.map) espKill(esp.map[k]); esp.map = {}; esp.vel = {}; }
 // colours stay on a few fixed steps so gunMat's cache doesn't grow every frame
-function espCol(a, tagged, now) {
+function espCol(a, tagged, now, role) {
     if (p.espColMode === "Rainbow") { var c = hsv((Math.floor(((now / 25 + a * 47) % 360) / 15) * 15) / 360); return [c[0], c[1], c[2], 1]; }
     if (p.espColMode === "Custom") return [p.espCustom[0], p.espCustom[1], p.espCustom[2], 1].map(function (x) { return Math.round(x * 20) / 20; });
-    return tagged ? [1, 0.2, 0.2, 1] : [0.3, 1, 0.4, 1];
+    return role ? role.col : tagged ? [1, 0.2, 0.2, 1] : [0.3, 1, 0.4, 1];
 }
 // closed loops around an axis: two rings + two profile loops (semicircle top, semicircle bottom). origin / axes in
 // world space for ESP, unit axes at 0 for the collider meshes
@@ -4000,13 +4041,13 @@ function espStep(now) {
         var cam = opt(function () { return core().class("UnityEngine.Camera").method("get_main").invoke(); }, null);
         var ct = alive(cam) ? tr(cam) : null, eye = ct ? X(ct.method("get_position").invoke()) : pos3(G.head);
         var cr = ct ? X(ct.method("get_right").invoke()) : [1, 0, 0], cu = ct ? X(ct.method("get_up").invoke()) : [0, 1, 0];
-        var tg = {}; info.players.forEach(function (q) { tg[q.a] = q.tagged; });
+        var tg = {}, ro = {}; info.players.forEach(function (q) { tg[q.a] = q.tagged; ro[q.a] = q.role; });
         rigsNow().list.forEach(function (e) {
             var k = e.rig.handle.toString(); seen[k] = 1;
             var o = esp.map[k] || (esp.map[k] = {});
             var pt = function (n) { return X(e.rig.field(n).value.field("rigTarget").value.method("get_position").invoke()); };
             var body = rigBody(e.rig), pts = [pt("head"), pt("leftHand"), pt("rightHand"), body];
-            var col = espCol(e.actor, !!tg[e.actor], now), w = p.espWidth * (1 + len3(sub3(body, eye)) / 8); // far boxes stay readable
+            var col = espCol(e.actor, !!tg[e.actor], now, ro[e.actor]), w = p.espWidth * (1 + len3(sub3(body, eye)) / 8); // far boxes stay readable
             espDraw(o, "b2", p.box2d === "Off" ? [] : box2d(body, pts, cr, cu, p.box2d), col, w);
             var bt = fieldOf(e.rig, ["bodyTransform"]), f = alive(bt) ? X(bt.method("get_forward").invoke()) : fwd(e.rig);
             espDraw(o, "b3", p.box3d === "Off" ? [] : box3d(body, pts, f, p.box3d), col, w);
@@ -4659,6 +4700,64 @@ function splatStep(now) {
         splatAt(pos3(left ? G.leftHand : G.rightHand));
     }
 }
+// ---- splat text: 3x5 dot font in front of your head, one splat per dot, drained a few per frame (same font as animal_rivals)
+var SPLAT_GLYPHS = {
+    A: "010101111101101", B: "110101110101110", C: "011100100100011", D: "110101101101110", E: "111100110100111",
+    F: "111100110100100", G: "011100101101011", H: "101101111101101", I: "111010010010111", J: "001001001101010",
+    K: "101101110101101", L: "100100100100111", M: "101111111101101", N: "110101101101101", O: "010101101101010",
+    P: "110101110100100", Q: "010101101111011", R: "110101110101101", S: "011100010001110", T: "111010010010010",
+    U: "101101101101111", V: "101101101101010", W: "101101111111101", X: "101101010101101", Y: "101101010010010",
+    Z: "111001010100111", "0": "111101101101111", "1": "010110010010111", "2": "110001010100111", "3": "110001010001110",
+    "4": "101101111001001", "5": "111100110001110", "6": "011100111101111", "7": "111001010010010", "8": "111101111101111",
+    "9": "111101111001110", "!": "010010010000010", "?": "110001010000010", ".": "000000000000010", "-": "000000111000000",
+    " ": "000000000000000"
+};
+var splatQ = [];
+function splatTextPlace() {
+    var chars = String(p.splatText || "").toUpperCase().split("").filter(function (ch) { return SPLAT_GLYPHS[ch] !== undefined; }).slice(0, 16);
+    if (!chars.length) throw new Error("no letters to write");
+    var m = mgr(); if (!m || !hasM(m.class, "SpawnSlingshotPlayerImpactEffect")) throw new Error("this copy has no SpawnSlingshotPlayerImpactEffect RPC");
+    var f = fwd(G.head); f = [f[0], 0, f[2]]; var fl = len3(f) || 1; f = mul3(f, 1 / fl);
+    var r = [f[2], 0, -f[0]], sp = p.splatTextSize / 100;
+    var c = add3(pos3(G.head), mul3(f, p.splatTextDist)), cols = chars.length * 4 - 1;
+    splatQ = [];
+    chars.forEach(function (ch, ci) {
+        var g = SPLAT_GLYPHS[ch];
+        for (var row = 0; row < 5; row++) for (var col = 0; col < 3; col++) {
+            if (g[row * 3 + col] !== "1") continue;
+            var x = (ci * 4 + col - (cols - 1) / 2) * sp;
+            splatQ.push(add3(add3(c, mul3(r, x)), [0, (2 - row) * sp, 0]));
+        }
+    });
+    spl.pts = splatQ.slice(); spl.cycleAt = Date.now(); spl.warned = false;
+    notify("writing \"" + chars.join("") + "\": " + splatQ.length + " splats", 2, "info", "Splats");
+}
+// splats are pooled objects with DelayedDestroy (lifetime float at 0x18): read it off a live one so keep mode
+// repaints each dot before it fades, instead of nonstop
+function splatLife() {
+    if (spl.life) return spl.life;
+    // FindObjectOfType is slow: at most once a second until a live splat answers
+    var now = Date.now(); if (now - (spl.lifeTry || 0) < 1000) return 0; spl.lifeTry = now;
+    var k = tryClass(["DelayedDestroy"]); if (!k) return 0;
+    var o = opt(function () { return C.UObject.method("FindObjectOfType", 1).invoke(k.type.object); }, null);
+    if (!alive(o)) return 0;
+    var fd = k.fields.filter(function (x) { return !x.isStatic && x.offset === 0x18; })[0];
+    var v = fd ? Number(o.field(fd.name).value) : 0;
+    if (v > 0) { spl.life = v; log("splats: last " + v.toFixed(1) + " s"); }
+    return spl.life || 0;
+}
+function splatTextStep(now) {
+    if (!splatQ.length && p.splatTextKeep && spl.pts) {
+        var life = splatLife();
+        // repaint at 60% of the lifetime so the new splat lands before the old one goes (unknown lifetime: nonstop)
+        if (!life || now - (spl.cycleAt || 0) >= life * 600) {
+            if (life && spl.pts.length / 60 > life * 0.9 && !spl.warned) { spl.warned = true; notify("text too long to keep every dot up (" + spl.pts.length + " dots, splats last " + life.toFixed(1) + " s): some will blink", 4, "warning", "Splats"); }
+            splatQ = spl.pts.slice(); spl.cycleAt = now;
+        }
+    }
+    if (!splatQ.length || !due2("splattext", now, 50)) return;
+    for (var n = 0; n < 3 && splatQ.length; n++) splatAt(splatQ.shift());   // ~60 splats / s: fast, but not a Photon flood
+}
 // ---- GorillaThrowable.PlaySurfaceHit(soundIndex, volume) on the map's throwables, everyone hears it
 var thr = { list: [], at: 0 };
 function thrStep(now) {
@@ -5086,6 +5185,7 @@ function extrasRoomStep(now, dt) {
     safe("target spam", function () { if (p.tgSpam !== "Off" && due2("target", now, Math.max(100, p.spamMs))) tgEach(p.tgSpam === "Hit" ? "hit" : p.tgSpam === "Reset" ? "reset" : "rand", false); });
     safe("music spam", function () { musicStep(now); });
     safe("splats", function () { splatStep(now); });
+    safe("splat text", function () { splatTextStep(now); });
     safe("hit sounds", function () { thrStep(now); });
     safe("inspector", function () { inspectStep(now); });
     safe("player preview", function () { pvStep(now); });
@@ -5190,6 +5290,7 @@ function ropeStep(now) {
     rpc(rope.list.view, "SetVelocity", RT.All, [{ i: e.id }, { i: 0 }, { v3: v }, { b: true }]);
 }
 function extrasOff() {
+    safe("echo off", echoStop); safe("echo back", echoBack);
     rigFree(own.by); at.on = false; rd.mode = ""; rgun.at = null; hop.on = false; rj.pending = false;
     safe("chams off", chamsOff); safe("mat off", function () { matStep(Date.now(), true); }); safe("tags off", nameTagsOff);
     stk.actor = -1; b2.hook = null; b2.lag.frozen = false;
@@ -7383,11 +7484,65 @@ function perfLogStep() {
     var top = Object.keys(perf).filter(function (k) { return k !== "perf log"; }).sort(function (a, b) { return perf[b].avg - perf[a].avg; }).slice(0, 8);
     log("perf: " + avg.toFixed(1) + " ms/frame, " + opt(function () { return rigsNow().list.length; }, "?") + " other rigs; " + top.map(function (k) { return k + " " + perf[k].avg.toFixed(1) + " (max " + perf[k].max + ")"; }).join(", "));
 }
+// GorillaComputer.OnReturnCurrentVersion on a server version mismatch calls GeneralFailureMessage, which (WrongVersion()
+// inlined, so no hook point) sets PNC wrongVersion + currentState = WrongVersion; that state's handler drops every join event
+var verDiag = { hooked: false, last: "" };
+// shortcut: diagnostics for the unfinished bypass (logs gate/auth calls + state changes), drop once joins work
+function verDiagStep(c) {
+    if (!verDiag.hooked) {
+        verDiag.hooked = true;
+        var at = function (klass, name, argc) {
+            var m = klass && findM(klass, name, argc);
+            if (!m) { log("version gate: no " + name + " to watch"); return; }
+            var prev = "";
+            Interceptor.attach(m.virtualAddress, { onEnter: function (args) {
+                // ProcessState also runs from FixedUpdate: only log when (event, state) changes
+                var msg = name + (name === "ProcessState" ? " event " + args[1].toInt32() : "") + " called (pnc " + verDiag.last + ")";
+                if (msg !== prev) { prev = msg; log("version gate: " + msg); }
+            } });
+        };
+        at(C.Computer, "GeneralFailureMessage", 1);
+        at(C.Computer, "OnReturnCurrentVersion", 1);
+        var pfa = tryClass(["GorillaNetworking.PlayFabAuthenticator", "PlayFabAuthenticator"]);
+        at(pfa, "RequestPhotonToken", 1);
+        at(pfa, "AuthenticateWithPhoton", 1);
+        at(pfa, "OnPlayFabError", 1);
+        var od = findM(C.PNC, "OnDisconnected", 1);
+        if (od) Interceptor.attach(od.virtualAddress, { onEnter: function (args) { log("version gate: photon disconnected, cause " + args[1].toInt32()); } });
+        at(C.PNC, "ProcessState", 1);
+    }
+    var cur = opt(function () { return c.field("currentState").value + "/" + c.field("wrongVersion").value; }, "?") + " photon " + netState();
+    if (cur !== verDiag.last) { log("version gate: pnc state/wrongVersion " + cur); verDiag.last = cur; }
+}
+function verGateStep() {
+    if (!p.verBypass || !C.PNC) return;
+    var c = staticInstance(C.PNC); if (!alive(c)) return;
+    verDiagStep(c);
+    var st = opt(function () { return c.field("currentState").value; }, null);
+    // enum fields read back as their name here, not the number: ConnectionState 1 = WrongVersion
+    if (String(st) !== "WrongVersion" && Number(st) !== 1) return;
+    opt(function () { c.field("wrongVersion").value = false; });
+    // the gate usually fires before AuthenticateWithPhoton's ProcessState(Initialize), and WrongVersion's handler
+    // swallowed that event, so Photon never starts: go back to Initialization (0) and replay it once auth values exist
+    // bridge throws "expected a pointer" writing a number into this enum field: write the int raw
+    c.handle.add(c.field("currentState").offset).writeS32(0);
+    var auth = opt(function () { return pn("get_AuthValues"); }, null);
+    if (alive(auth)) {
+        try {
+            // enum parameter hits the same bridge write error: call ProcessState(this, Initialize = 0, method) natively
+            var ps = findM(C.PNC, "ProcessState", 1);
+            new NativeFunction(ps.virtualAddress, "void", ["pointer", "int", "pointer"], BOT_NF)(c.handle, 0, ps.handle);
+            log("version gate: cleared, replayed Photon connect");
+        }
+        catch (e) { log("version gate: cleared, connect replay failed: " + e); }
+    } else log("version gate: cleared, waiting for the game's Photon login");
+}
 onFrame(function () {
     perfHist.push(perfTick); perfTick = 0; if (perfHist.length > 120) perfHist.shift();
     safe("perf log", perfLogStep);
     safe("playfab", pfTick);
     safe("mothership", msTick);
+    safe("version gate", verGateStep);
     if (!init()) return;
     if (BOT.list.length || BOT.pending) safe("bots", botsTick);
     safe("tracker", function () { trkTick(Date.now()); });
@@ -7408,6 +7563,8 @@ onFrame(function () {
         if (st !== trans.st) { if (trans.st !== undefined && (rk !== "none" || /join/i.test(st))) trans.quietUntil = Math.max(trans.quietUntil, now + 3000); trans.st = st; }
     }
     if (now < trans.quietUntil) {
+        // the native filter counts until this resets it: without it the whole pause counted as one second and blocked normal players
+        if (FB.dlg) safe("flood block", function () { FB.me = opt(function () { return actor(localP()); }, -1); fbNativeSync(now); });
         // own-body movement is safe while the room tears down / spawns; network and scene scans wait
         if (rk === "none") { safe("extras any", function () { extrasAnyStep(now, dt); }); safe("move+", function () { moveExtraStep(dt); }); safe("move", function () { movementStep(dt); }); }
         safe("silhouettes", ghostsHide); return;
@@ -7417,6 +7574,7 @@ onFrame(function () {
     // not fully in a room (lobby, leaving, joining): only local stuff runs. Network spam during a join was the
     // second-join freeze (projectile spam kept firing at a game manager that was being torn down)
     safe("extras any", function () { extrasAnyStep(now, dt); });
+    safe("echo back", echoBack);
     safe("materials", function () { matStep(now); });
     safe("size", function () { sizeStep(now); });
     safe("holdables", function () { hkStep(now); });
@@ -7474,6 +7632,9 @@ onFrame(function () {
     if (now - afkAt > 5000) { afkAt = now; afkStep(); }
 });
 
+// the cleanup below switches settings off to undo them: remember yours, or turning the plugin off / reloading it wipes them
+var keepSet = {};
+onDisable(function () { for (var k in p) keepSet[k] = p[k]; });
 onDisable(function () {
     try { replayStop("plugin off"); } catch (e) {}
     try { botsStop("plugin off"); } catch (e) {}
@@ -7505,6 +7666,8 @@ onDisable(function () {
     try { if (mv.arms) tr(G.player).method("set_localScale").invoke(G.base.scale); } catch (e) {}
     try { if (mv.tagReach) { if (G.base.tagDist !== null) G.tagger.field("maxTagDistance").value = G.base.tagDist; if (G.base.tagCool !== null) G.tagger.field("tagCooldown").value = G.base.tagCool; } } catch (e) {}
 });
+
+onDisable(function () { for (var k in keepSet) p[k] = keepSet[k]; });
 
 function rpcHas(klass, name) { return klass && hasM(klass, name) ? name : null; }
 var plPick = { a: -1, r: { v: 0 } };

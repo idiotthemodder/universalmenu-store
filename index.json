@@ -1,6 +1,6 @@
 {
  "v": 1,
- "generated": "2026-12-21T08:07:38Z",
+ "generated": "2026-12-22T02:15:29Z",
  "plugins": [
   {
    "id": "buddy-beatdown",
@@ -159,20 +159,20 @@
    "game": [
     "woosterGames.animalCompany"
    ],
-   "version": "3033eb76c0bc",
-   "updated": "2026-12-21",
+   "version": "fc5879341ab1",
+   "updated": "2026-12-22",
    "files": [
     {
      "name": "animal_company.js",
      "path": "official/animal-company/animal_company.js",
-     "sha256": "9016dafdf635598eb847a007d0dd7934fe6a993cdeb88b2ae4cbd7e7cb8ae50a",
-     "size": 745992
+     "sha256": "4f0ceae31af01cd28fe2617eaaa8d997d6c4d230c0b0aff12549d09c1ff664be",
+     "size": 785475
     }
    ],
    "scan": {
     "high": 0,
-    "medium": 3,
-    "low": 2
+    "medium": 2,
+    "low": 3
    }
   },
   {
@@ -332,16 +332,17 @@
    "author": "idiotthemodder",
    "desc": "gorilla_tag.js v3.3 - Gorilla Tag (com.AnotherAxiom.GorillaTag) plugin for the universal menu: self-only movement, rig poses, ESP styles, visuals and projectile tools, ported from the J0ker / Seralyth / hamburbur sources.",
    "game": [
-    "com.AnotherAxiom.GorillaTag"
+    "com.AnotherAxiom.GorillaTag",
+    "com.tacticalV28"
    ],
-   "version": "cdd358409c79",
-   "updated": "2026-12-21",
+   "version": "5fb1b37d2015",
+   "updated": "2026-12-22",
    "files": [
     {
      "name": "gorilla_tag.js",
      "path": "official/gorilla-tag/gorilla_tag.js",
-     "sha256": "6bc25cbd7fcac228969a9151c12d4b64945e936b3bf4aaec1cea83327d220811",
-     "size": 232556
+     "sha256": "82bfb6b23c81c54a16cfb3ca2030cea2858aa90829f05c2cb0b310a4f7b4c6a7",
+     "size": 245762
     }
    ],
    "scan": {
@@ -380,16 +381,20 @@
     "com.prismtag",
     "com.FreakyRat.ogcloudy",
     "com.ogtaggersv2",
-    "com.givemecredslikeagoodboy.yooahhbettagivemecreds"
+    "com.givemecredslikeagoodboy.yooahhbettagivemecreds",
+    "NEW.TAG",
+    "com.TrebStudios.ProjectTrebV4",
+    "com.ProjectFusion.HyperGamesLLC",
+    "com.TrashGames.gtaghorror"
    ],
-   "version": "498fc4b09198",
-   "updated": "2026-12-19",
+   "version": "a041f2bb3190",
+   "updated": "2026-12-22",
    "files": [
     {
      "name": "gtag_copies.js",
      "path": "official/gtag-copies/gtag_copies.js",
-     "sha256": "ec017f2084135840bb14abe973ebf96fbf195840b3c28ab8b1a8199b34c401ae",
-     "size": 540737
+     "sha256": "631961ab4f03c047e865224bf00d880963e05c4dfcb2a993df41aeb382cf560c",
+     "size": 552675
     }
    ],
    "scan": {
@@ -409,6 +414,8 @@
     "beetlemods.somerandomgameidk",
     "com.Leo.Agora",
     "ORIGINAL.GTAG",
+    "ORIGINAL.GTAG.MOD",
+    "ORIGINAL.GTAG.COMP",
     "com.karma.funmonkehorror",
     "com.jukeboystudios.bananataggersv1",
     "com.ProjectApexv5.ProjectApexv5",
@@ -422,14 +429,14 @@
     "com.blitz.tag",
     "com.Milk.CCL.IresTag"
    ],
-   "version": "b30ed04d2bc2",
-   "updated": "2026-12-08",
+   "version": "107ee908dbb9",
+   "updated": "2026-12-22",
    "files": [
     {
      "name": "gtag_anticheat.js",
      "path": "official/gtag-anticheat/gtag_anticheat.js",
-     "sha256": "d0e84b0937721c9b58e1fd3b6ea9944b93c43432a3c2269f2ac5e30cf473f733",
-     "size": 20581
+     "sha256": "c4262afb938217b2cfbb0fb9fc84ba6b112f0438b35cf533f4742a7bdec4fdb9",
+     "size": 20620
     }
    ],
    "scan": {
@@ -449,6 +456,8 @@
     "beetlemods.somerandomgameidk",
     "com.Leo.Agora",
     "ORIGINAL.GTAG",
+    "ORIGINAL.GTAG.MOD",
+    "ORIGINAL.GTAG.COMP",
     "com.MobyStudios.StarSeedTag",
     "com.karma.funmonkehorror",
     "com.jukeboystudios.bananataggersv1",
@@ -464,16 +473,17 @@
     "com.Milk.CCL.IresTag",
     "com.prismtag",
     "com.FreakyRat.ogcloudy",
-    "com.ogtaggersv2"
+    "com.ogtaggersv2",
+    "com.givemecredslikeagoodboy.yooahhbettagivemecreds"
    ],
-   "version": "3d4e91006453",
-   "updated": "2026-12-08",
+   "version": "20709f3836a2",
+   "updated": "2026-12-22",
    "files": [
     {
      "name": "gtag_pcbots.js",
      "path": "official/gtag-pcbots/gtag_pcbots.js",
-     "sha256": "ffeb019bd9918dfe7d4c669234361782488f80736fd9b5bff4bb18a9810ec6af",
-     "size": 78614
+     "sha256": "1f2748999bec6b6f083a0321f78070d3aa63001c8667b706e3164dca04dd5145",
+     "size": 91552
     }
    ],
    "scan": {
@@ -492,16 +502,18 @@
     "com.HyperGamesLLC.HypersGTH",
     "com.Leo.Agora",
     "com.karma.funmonkehorror",
-    "com.BBLDestroyer77.DiddybludHorrorV2"
+    "com.BBLDestroyer77.DiddybludHorrorV2",
+    "com.givemecredslikeagoodboy.yooahhbettagivemecreds",
+    "com.TrashGames.gtaghorror"
    ],
-   "version": "f8c6f1f8de2d",
-   "updated": "2026-12-08",
+   "version": "bfb901252649",
+   "updated": "2026-12-22",
    "files": [
     {
      "name": "gtag_horror.js",
      "path": "official/gtag-horror/gtag_horror.js",
-     "sha256": "b949086884c58fd923f5197562424a378f5bfaef482100cdead0f175b201c3e5",
-     "size": 58587
+     "sha256": "8023bcfd7fbbe0405c66e39282a426227fb79897ca64885dd9a348eae9b5cb0b",
+     "size": 58943
     }
    ],
    "scan": {

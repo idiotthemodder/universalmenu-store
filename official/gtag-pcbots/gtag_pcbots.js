@@ -1,4 +1,4 @@
-// game: com.PEPSI, beetlemods.somerandomgameidk, com.Leo.Agora, ORIGINAL.GTAG, com.MobyStudios.StarSeedTag, com.karma.funmonkehorror, com.jukeboystudios.bananataggersv1, com.ProjectApexv5.ProjectApexv5, nkhhi.gorillatag, com.antifridaroot.antiverityroot, com.HyperGamesLLC.HypersGTH, com.BBLDestroyer77.DiddybludHorrorV2, com.ZoomTagge.ZoomTaggers, com.LuckTaggers.Tricksy, com.sillygames.gorillaroomremastered, com.blitz.tag, com.Milk.CCL.IresTag, com.prismtag, com.FreakyRat.ogcloudy, com.ogtaggersv2
+// game: com.PEPSI, beetlemods.somerandomgameidk, com.Leo.Agora, ORIGINAL.GTAG, ORIGINAL.GTAG.MOD, ORIGINAL.GTAG.COMP, com.MobyStudios.StarSeedTag, com.karma.funmonkehorror, com.jukeboystudios.bananataggersv1, com.ProjectApexv5.ProjectApexv5, nkhhi.gorillatag, com.antifridaroot.antiverityroot, com.HyperGamesLLC.HypersGTH, com.BBLDestroyer77.DiddybludHorrorV2, com.ZoomTagge.ZoomTaggers, com.LuckTaggers.Tricksy, com.sillygames.gorillaroomremastered, com.blitz.tag, com.Milk.CCL.IresTag, com.prismtag, com.FreakyRat.ogcloudy, com.ogtaggersv2, com.givemecredslikeagoodboy.yooahhbettagivemecreds
 // gtag_pcbots.js - PC-hosted bots for Gorilla Tag copies, controlled from the headset (v1.0).
 //
 // The bots run on the PC (~/Mods/pcbots, start it with ./run.sh): each one is its own Photon client with its own
@@ -17,6 +17,7 @@
 // raised with it (that was the kick past 11).
 
 var X = ui.read3;
+var input = ui.input;
 var DANCE_MOVES = ["Bounce", "Spin", "Sway", "Stadium Wave", "Conga", "Hop Spin", "Shuffle", "Pogo", "Wobble", "Random"];
 var NAMES_FORM = ["Orbit", "Ring", "Line Behind", "In Front", "Side", "Wall", "Tower", "Swarm", "Follow Path", "On Me"];
 // short selects become radio rows, small int ranges become - / + steppers (menus before v1.12 ignore style)
@@ -50,6 +51,13 @@ var p = props(autoStyle([
     { type: "button", label: "Rename Bots", onClick: function () { run(function () { sendSet(); send({ t: "rename" }); }); } },
     { type: "button", label: "Set Bots' PlayFab Names", onClick: function () { run(function () { send({ t: "pfname" }); }); } },
 
+    { type: "label", label: "Legs" },
+    { type: "select", key: "legMode", label: "Legs", options: ["Off", "Me + Bot", "Two Bots"], default: "Off", desc: "Me + Bot: one bot under you, its arms are your legs. Two Bots: a bot copies you (raised, where the formation puts it) and a second bot is its legs" },
+    { type: "select", key: "legStyle", label: "Leg Style", options: ["Walk", "Spider"], default: "Walk", desc: "spider: both bodies low, arms spread wide. crouch for it in Me + Bot" },
+    { type: "select", key: "legMove", label: "Move With", options: ["Arms", "Joystick"], default: "Arms", desc: "Me + Bot lifts you onto the legs either way. joystick: left stick walks you, the legs step with you. Two Bots joystick: the left stick walks the creature anywhere (head-relative), you stay put" },
+    { type: "float", key: "legSpeed", label: "Joystick Speed (m/s)", min: 0.5, max: 8, default: 2.5, decimals: 1 },
+    { type: "float", key: "legHeight", label: "Legs Height (m)", min: 0.5, max: 3, default: 1.4, decimals: 1, desc: "how high you (Me + Bot) or the copy of you (Two Bots) ride over the ground, walk style. spider is always low" },
+
     { type: "label", label: "Dance Party" },
     { type: "select", key: "dMove", label: "Dance", options: DANCE_MOVES, default: "Bounce" },
     { type: "select", key: "dLayout", label: "Stand In A", options: ["Circle", "Crowd", "Line"], default: "Circle", desc: "circle faces the middle; crowd and line face the way you faced when you picked the spot (the computer: they face it)" },
@@ -69,6 +77,9 @@ var p = props(autoStyle([
 
     { type: "label", label: "Ghosts" },
     { type: "bool", key: "ghostSound", label: "Ghost Sounds", default: true, desc: "the sounds come from ~/ghosts on the PC. summon ghosts from the PC Bots tab" },
+    { type: "int", key: "scanSize", label: "Map Scan Size (m)", min: 40, max: 300, default: 160, desc: "the square around you that Scan Map covers. bigger takes longer (about 1 s per 50 m at the default size)" },
+    { type: "button", label: "Scan Map For Ghosts", onClick: function () { run(scanStart); }, desc: "one button: finds the ghost spots and measures every floor level in a square around you, then sends it all to the PC. the PC keeps it per game, so the ghosts find their way without asking the headset. scan once per map area (forest, city...)" },
+    { type: "bool", key: "ghostFx", label: "Ghost Abilities", default: true, desc: "ghosts shoot, slow, splat, flicker skins (PBBV, takes master) and switch the game mode (TipToe, only when you're master) like the real ones. they go after the player you pick on, else a random other player, never you" },
     { type: "int", key: "namoN", label: "Namo Count", min: 1, max: 15, default: 12, desc: "how many Namos one tap summons. each takes a player slot" },
 
     { type: "label", label: "Lobby Replay (PC)" },
@@ -198,6 +209,44 @@ function groundY(at) {
     }
     return best === Infinity ? null : at[1] + 1 - best;
 }
+// ---- map scan for the PC's ghosts: every floor level in each 1 m cell of a square around you (highest first), a
+// few rays per frame so the game keeps running, sent in chunks of rows (the link queue keeps 200 lines at most)
+var SCAN = null, SCAN_PER_FRAME = 120;
+function scanStart() {
+    if (SCAN) throw new Error("already scanning");
+    if (!L.hello) throw new Error("not connected to the PC");
+    var me = pos3(headT()), r = Math.round(p.scanSize / 2);
+    groundY(me);   // sets up GND.mask
+    var m5 = null;
+    img("UnityEngine.PhysicsModule").class("UnityEngine.Physics").methods.forEach(function (m) { if (!m5 && m.name === "RaycastAll" && m.parameterCount === 5) m5 = m; });
+    if (!m5) throw new Error("no Physics.RaycastAll(origin, dir, dist, mask, triggers) in this copy");
+    SCAN = { m: m5, x0: Math.floor(me[0]) - r, z0: Math.floor(me[2]) - r, n: r * 2, top: me[1] + 60, x: 0, z: 0, row: [], rows: [], rz: 0, cells: 0, pct: 0 };
+    SPOT.at = {}; SPOT.sent = {}; SPOT.t = 0;   // the ghost spots go again with it
+    send({ t: "mapstart", x0: SCAN.x0, z0: SCAN.z0, cell: 1, w: SCAN.n, h: SCAN.n });
+    notify("scanning " + SCAN.n + " x " + SCAN.n + " m around you", 3, "info", "Map Scan");
+}
+function scanCell(x, z) {
+    var hits = SCAN.m.invoke([x, SCAN.top, z], [0, -1, 0], 140.0, GND.mask, 1), ys = [];   // 1 = ignore triggers
+    for (var i = 0; hits && i < hits.length; i++) ys.push(SCAN.top - Number(hits.get(i).method("get_distance").invoke()));
+    ys.sort(function (a, b) { return b - a; });
+    var out = [];
+    ys.forEach(function (y) { if (out.length < 6 && (!out.length || out[out.length - 1] - y > 0.25)) out.push(Math.round(y * 100) / 100); });
+    return out.length ? out : null;
+}
+function scanStep() {
+    if (!SCAN) return;
+    if (!L.conn) { SCAN = null; notify("PC link dropped: scan stopped", 3, "warning", "Map Scan"); return; }
+    for (var k = 0; k < SCAN_PER_FRAME && SCAN.z < SCAN.n; k++) {
+        var c = scanCell(SCAN.x0 + SCAN.x + 0.5, SCAN.z0 + SCAN.z + 0.5); if (c) SCAN.cells++;
+        SCAN.row.push(c);
+        if (++SCAN.x < SCAN.n) continue;
+        SCAN.rows.push(SCAN.row); SCAN.row = []; SCAN.x = 0; SCAN.z++;
+        if (SCAN.rows.length >= 4 || SCAN.z >= SCAN.n) { send({ t: "maprows", z: SCAN.rz, rows: SCAN.rows }); SCAN.rz = SCAN.z; SCAN.rows = []; }
+    }
+    var pct = Math.floor(SCAN.z * 4 / SCAN.n) * 25;
+    if (pct > SCAN.pct && pct < 100) { SCAN.pct = pct; notify("map scan " + pct + "%", 1, "info", "Map Scan"); }
+    if (SCAN.z >= SCAN.n) { send({ t: "mapend" }); log("map scan: " + SCAN.cells + " cells with ground"); SCAN = null; }
+}
 // can a ghost walk straight from a to b (points at body height): nothing solid in the way at knee to chest height, and
 // ground all along without a big drop. for the PC's ghost pathfinding
 function walkable(a, b) {
@@ -254,7 +303,7 @@ function linkConnect() {
     if (L.busy || L.conn) return;
     L.busy = true; L.state = "connecting";
     Socket.connect({ family: "ipv4", host: String(p.pcHost || "127.0.0.1").trim(), port: p.pcPort2 }).then(function (c) {
-        L.conn = c; L.busy = false; L.state = "connected"; L.buf = ""; L_partial = []; L.hello = false; L.cfgKey = ""; L.setKey = ""; SPOT.sent = {}; trk.sent = "";
+        L.conn = c; L.busy = false; L.state = "connected"; L.buf = ""; L_partial = []; L.hello = false; L.cfgKey = ""; L.setKey = ""; L.legKey = ""; SPOT.sent = {}; trk.sent = "";
         c.setNoDelay(true).catch(function () {});
         linkWrite({ t: "hello", v: "gtag_pcbots 1.0" });
         readLoop(c);
@@ -315,15 +364,15 @@ function authTemplate(cli) {
     var av = cli.method("get_AuthValues").invoke(); if (!alive(av)) return { type: 0, params: [] };
     var user = opt(function () { return str(av.method("get_UserId").invoke()); }, "");
     var qs = opt(function () { return str(av.method("get_AuthGetParameters").invoke()); }, "");
-    var out = [];
+    var out = [], own = { token: "", pid: user };
     qs.split("&").forEach(function (kv) {
         if (!kv) return;
         var i = kv.indexOf("="), k = decodeURIComponent(i < 0 ? kv : kv.slice(0, i)), v = i < 0 ? "" : decodeURIComponent(kv.slice(i + 1));
-        if (/token|ticket/i.test(k)) v = "{token}";
-        else if ((user && v === user) || /^(user(name|id)?|id|playfabid)$/i.test(k)) v = "{pid}";
+        if (/token|ticket/i.test(k)) { own.token = v; v = "{token}"; }
+        else if ((user && v === user) || /^(user(name|id)?|id|playfabid)$/i.test(k)) { own.pid = v; v = "{pid}"; }
         out.push([k, v]);
     });
-    return { type: enumNum(opt(function () { return av.method("get_AuthType").invoke(); }, 0)), params: out };
+    return { type: enumNum(opt(function () { return av.method("get_AuthType").invoke(); }, 0)), params: out, own: own };
 }
 function goComp(go, klass) {
     var gc = null; C.GO.methods.forEach(function (m) { if (!gc && m.name === "GetComponent" && m.parameterCount === 1 && m.parameters[0].type.name === "System.Type") gc = m; });
@@ -390,7 +439,7 @@ function buildCfg() {
     return {
         t: "cfg", appId: str(cli.method("get_AppId").invoke()), appVersion: str(cli.method("get_AppVersion").invoke()),
         region: str(pn("get_CloudRegion")).split("/")[0] || "us", room: roomName(), titleId: titleId(), customId: baseId() + "_pc",
-        authType: auth.type, authParams: auth.params, myActor: actorOf(localP()), myViews: views, prefab: rigPrefab(),
+        authType: auth.type, authParams: auth.params, ownToken: (auth.own || {}).token || "", ownPid: (auth.own || {}).pid || "", myActor: actorOf(localP()), myViews: views, prefab: rigPrefab(),
         myName: opt(function () { return str(localP().method("get_NickName").invoke()); }, ""),
         voiceAppId: vi.appId, voiceAppVersion: vi.appVersion, voiceSuffix: vi.suffix, voiceView: vi.view, voicePrefab: vi.prefab, voiceTransport: vi.transport || "",
     };
@@ -873,6 +922,45 @@ function attackStep(now) {
     }
     ATK.rr += 8;
 }
+// ghost abilities from the PC (Ghosts.cs Do): the game's own RPCs from the ghost's client, on the player you pick on,
+// else a random other real player (never you). the PC sends one per ghost every 1.5 s or more; at most 4 a second here
+var GFX = { at: 0, vic: {}, rig: {}, modeAt: 0 };
+var GFX_SHOT = { sling: { v: true }, shotgun: { v: false }, rainbow: { v: false }, above: { v: false } }, GFX_SG = { sling: { v: false }, shotgun: { v: true }, rainbow: { v: true }, above: { v: false } };
+function gfxVictim(bi) {
+    if (TGT.actor >= 0 && alive(TGT.rig)) return { actor: TGT.actor, r: TGT.rig, pv: TGT.pv };
+    var bots = {}; L.status.bots.forEach(function (b) { bots[b.actor] = 1; });
+    var arr = opt(function () { return pn("get_PlayerListOthers"); }, null), ok = [];
+    for (var i = 0; arr && i < arr.length; i++) { var a = actorOf(arr.get(i)); if (a > 0 && !bots[a]) ok.push(a); }
+    if (!ok.length) return null;
+    var v = GFX.vic[bi]; if (ok.indexOf(v) < 0) v = GFX.vic[bi] = ok[rnd(ok.length)];
+    // rigs are pooled: look again every 5 s
+    var c = GFX.rig[v]; if (!c || !alive(c.r) || Date.now() - c.t > 5000) { var f = rigOfActor(v); if (!f) return null; c = GFX.rig[v] = { r: f.r, pv: f.pv, t: Date.now() }; }
+    return { actor: v, r: c.r, pv: c.pv };
+}
+function ghostFx(m) {
+    var now = Date.now();
+    if (!p.ghostFx || !inRoom() || !L.status || now - GFX.at < 250) return;
+    var b = L.status.bots.filter(function (x) { return x.i === m.bot && x.stage === "room" && x.actor > 0; })[0]; if (!b) return;
+    if (m.fx === "mode") {   // TipToe: Hunt <-> Infection, through gtag_copies' safe switch. master only, once a minute
+        if (now - GFX.modeAt < 60000 || !isMaster() || typeof globalThis.__gtcGhostMode !== "function") return;
+        GFX.at = GFX.modeAt = now; globalThis.__gtcGhostMode(); return;
+    }
+    if (m.fx === "flicker") {   // PBBV: through gtag_copies, which takes master for it
+        var fv = typeof globalThis.__gtcGhostMat === "function" && gfxVictim(m.bot); if (!fv) return;
+        GFX.at = now; globalThis.__gtcGhostMat(fv.actor); return;
+    }
+    var v = gfxVictim(m.bot), mg = atkMgr(now); if (!v || !mg) return;
+    GFX.at = now;
+    // the attack helpers aim at TGT: point it at the victim for this one call
+    var ta = TGT.actor, tp = TGT.pv; TGT.actor = v.actor; TGT.pv = v.pv;
+    try {
+        var at = pos3(v.r);
+        if (m.fx === "sling" || m.fx === "shotgun") atkShoot(mg, b, at, m.fx === "sling" ? GFX_SHOT : GFX_SG);
+        else if (m.fx === "slow") atkStatus(mg, b, ["SetSlowedTime"]);
+        else if (m.fx === "splat") atkSplat(mg, b, at);
+        else if (m.fx === "tagsnd") atkTagSound(b);
+    } finally { TGT.actor = ta; TGT.pv = tp; }
+}
 function ghost(name) {
     if (!inRoom()) throw new Error("join a room first");
     send(buildCfg()); L.cfgKey = cfgKey();
@@ -946,6 +1034,7 @@ function handle(m) {
     switch (m.t) {
         case "hello": L.hello = true; L.sounds = m.sounds || []; L.replays = m.replays || []; log("PC: " + m.v); notify("connected to the PC (" + m.v + ")", 3, "success", "PC Bots"); L.ghosts = m.ghosts || []; break;
         case "status": L.status = m; break;
+        case "gfx": safe("ghost " + m.fx, function () { ghostFx(m); }); break;
         case "ground": safe("ground", function () {
             var r = []; m.q.forEach(function (q) { var y = groundY([q[1], q[2], q[3]]); if (y !== null) r.push([q[0], q[1], y, q[3]]); });
             if (r.length) linkWrite({ t: "ground", r: r });
@@ -982,6 +1071,7 @@ onFrame(function () {
     if (!L.conn) { if (now >= L.retryAt) linkConnect(); return; }
     while (L.inbox.length) { var m = L.inbox.shift(); try { handle(m); } catch (e) { log("PC message failed: " + e); } }
     if (!L.hello) return;
+    safe("map scan", function () { try { scanStep(); } catch (e) { SCAN = null; throw e; } });
     // the game / room for the PC whenever it changes (the bots follow you between rooms)
     if (now - ME.cfgAt > 1000) {
         ME.cfgAt = now;
@@ -1003,14 +1093,26 @@ onFrame(function () {
         var rn = roomName();
         if (rn && rn !== GN.room) { GN.room = rn; if (botsActive()) safe("make room", function () { makeRoom(p.botCount - botsInRoom()); }); }
     }
-    // where you are, 10 Hz
-    if (now - ME.at >= 100 && inRoom()) {
-        ME.at = now;
+    // where you are, 10 Hz (every frame for Me + Bot legs: the PC sends the legs the moment it hears, so they keep up)
+    var legsMe = p.legMode === "Me + Bot";
+    var lk = JSON.stringify([p.legMode, p.legStyle, p.legHeight, p.legMove]);
+    if (lk !== L.legKey) safe("legs", function () { send({ t: "legs", mode: p.legMode, style: p.legStyle, height: p.legHeight, move: p.legMove }); L.legKey = lk; });
+    safe("legs ride", legRide);
+    if ((legsMe || now - ME.at >= 100) && inRoom()) {
+        var slow = now - ME.at >= 100;
+        if (slow) ME.at = now;
         safe("me", function () {
             var r = myNetRig(), h = headT(); if (!r || !h) return;
             var f = X(h.method("get_forward").invoke());
             var at = pos3(r);
-            linkWrite({ t: "me", p: at, f: [f[0], f[2]], g: botsActive() ? opt(function () { return groundY(at); }, null) : null });
+            if (slow) ME.g = botsActive() ? opt(function () { return groundY(at); }, null) : null;   // the ground ray stays at 10 Hz
+            var msg = { t: "me", p: at, f: [f[0], f[2]], g: ME.g === undefined ? null : ME.g };
+            // Two Bots joystick: left stick as a world speed (m/s, head-relative), the PC walks the creature with it
+            if (p.legMode === "Two Bots" && p.legMove === "Joystick") {
+                var l = input.stick(0), lx = Math.abs(l[0]) < 0.15 ? 0 : l[0], ly = Math.abs(l[1]) < 0.15 ? 0 : l[1], fl = Math.hypot(f[0], f[2]) || 1, fx = f[0] / fl, fz = f[2] / fl;
+                msg.j = [(fx * ly + fz * lx) * p.legSpeed, (fz * ly - fx * lx) * p.legSpeed];
+            }
+            linkWrite(msg);
         });
     }
     safe("dance", function () { danceStep(now); });
@@ -1020,6 +1122,46 @@ onFrame(function () {
     safe("probe", function () { probeStep(now); });
 });
 onDisable(function () { try { if (L.conn) linkDrop("plugin off"); } catch (e) {} });
+
+// Me + Bot legs: you ride the bot. your player is held this high over the ground (no falling: you sit on it) and
+// with Move With Joystick the left stick walks you (head-relative). moved like a teleport: the locomotion's last
+// head / hand positions move along, or it would read the jump as an arm push
+var LEG = { pl: null, rb: null, at: 0, gy: null, gAt: 0, moving: false };
+function legHeightNow() { return p.legStyle === "Spider" ? 0.55 : p.legHeight; }
+function setV(v, x, y, z) { v.field("x").value = x; v.field("y").value = y; v.field("z").value = z; }
+function legRide() {
+    if (p.legMode !== "Me + Bot" || !inRoom()) { LEG.at = 0; LEG.moving = false; return; }
+    var now = Date.now(), dt = LEG.at ? Math.min(0.05, (now - LEG.at) / 1000) : 0; LEG.at = now;
+    if (!alive(LEG.pl)) { LEG.pl = staticInstance(tryClass(["GorillaLocomotion.Player", "GorillaLocomotion.GTPlayer"])); LEG.rb = null; }
+    var pl = LEG.pl; if (!pl) return;
+    if (!alive(LEG.rb)) {
+        LEG.rb = fieldOf(pl, ["playerRigidBody", "playerRigidbody", "<playerRigidBody>k__BackingField"]);
+        if (!alive(LEG.rb)) { LEG.rb = null; pl.class.fields.forEach(function (fd) { if (!LEG.rb && fd.type.name === "UnityEngine.Rigidbody" && !fd.isStatic) LEG.rb = pl.field(fd.name).value; }); }
+        if (!alive(LEG.rb)) { LEG.rb = null; return; }
+    }
+    var r = myNetRig(), h = headT(); if (!r || !h) return;
+    var rp = pos3(r);
+    if (now - LEG.gAt >= 100) { LEG.gAt = now; LEG.gy = opt(function () { return groundY(rp); }, null); }
+    var d = [0, 0, 0], v = X(LEG.rb.method("get_velocity").invoke()), stick = false;
+    if (p.legMove === "Joystick") {
+        var l = input.stick(0), lx = Math.abs(l[0]) < 0.15 ? 0 : l[0], ly = Math.abs(l[1]) < 0.15 ? 0 : l[1];
+        if (lx || ly) {
+            var f = X(h.method("get_forward").invoke()), fl = Math.hypot(f[0], f[2]) || 1, fx = f[0] / fl, fz = f[2] / fl, sp = p.legSpeed * dt;
+            d[0] = (fx * ly + fz * lx) * sp; d[2] = (fz * ly - fx * lx) * sp; stick = true;
+        }
+    }
+    if (LEG.gy !== null && dt > 0) { var dy = LEG.gy + legHeightNow() - rp[1]; if (Math.abs(dy) > 0.005) d[1] = dy * Math.min(1, dt * 12); }   // ease up onto the legs
+    // hovering on the legs: no fall speed builds up; joystick: the stick is the only sideways speed
+    LEG.rb.method("set_velocity").invoke([p.legMove === "Joystick" ? 0 : v[0], 0, p.legMove === "Joystick" ? 0 : v[2]]);
+    LEG.moving = stick;
+    if (!d[0] && !d[1] && !d[2]) return;
+    [["lastHeadPosition"], ["lastLeftHandPosition", "dfzb"], ["lastRightHandPosition", "dfzc"]].forEach(function (ns) {
+        for (var i = 0; i < ns.length; i++) { try { var fv = pl.field(ns[i]).value, c = X(fv); setV(fv, c[0] + d[0], c[1] + d[1], c[2] + d[2]); return; } catch (e) {} }
+    });
+    var np = pos3(pl); np = [np[0] + d[0], np[1] + d[1], np[2] + d[2]];
+    try { LEG.rb.method("set_position").invoke(np); } catch (e) {}
+    tr(pl).method("set_position").invoke(np);
+}
 
 // a setting drawn in the tab as well as under More Settings
 function pref(k) { return { get v() { return p[k]; }, set v(x) { p[k] = x; } }; }
@@ -1037,6 +1179,7 @@ tab(function (ui) {
     var here = s.bots.filter(function (b) { return b.stage === "room"; }).length, stuck = s.bots.filter(function (b) { return b.stage !== "room" && b.msg; })[0];
     if (s.want) ui.text(here + " of " + s.want + " here" + (stuck ? "   (" + stuck.msg.slice(0, 70) + ")" : ""));
     ui.checkbox("Ghost Sounds", pref("ghostSound"));
+    ui.checkbox("Ghost Abilities", pref("ghostFx"));
     ui.sliderInt("Namo Count", pref("namoN"), 1, 15);
     ui.checkbox("Bot Holds Master (tagging stops)", pref("botMaster"));
 
@@ -1044,6 +1187,15 @@ tab(function (ui) {
         ui.sliderInt("How Many", pref("botCount"), 1, 60);
         act(ui, "Spawn Bots", spawn);
         pick(ui, "They", "botMode", NAMES_FORM);
+    }
+    if (ui.collapsingHeader("Legs", false)) {
+        pick(ui, "Legs##leg", "legMode", ["Off", "Me + Bot", "Two Bots"]);
+        pick(ui, "Style##leg", "legStyle", ["Walk", "Spider"]);
+        if (p.legMode !== "Off") { pick(ui, "Move With##leg", "legMove", ["Arms", "Joystick"]); if (p.legMove === "Joystick") ui.sliderFloat("Speed##leg", pref("legSpeed"), 0.5, 8); }
+        if (p.legMode !== "Off" && p.legStyle === "Walk") ui.sliderFloat("Height##leg", pref("legHeight"), 0.5, 3);
+        if (p.legMode === "Two Bots") pick(ui, "Stands##leg", "botMode", NAMES_FORM);
+        if (p.legMode !== "Off") act(ui, "Spawn " + (p.legMode === "Two Bots" ? "2 Bots" : "1 Bot") + "##leg", function () { p.botCount = p.legMode === "Two Bots" ? 2 : 1; spawn(); });
+        ui.textDisabled(p.legMode === "Me + Bot" ? "the first normal bot is your legs" : p.legMode === "Two Bots" ? "first normal bot = the top (copies you), second = its legs" + (p.legMove === "Joystick" ? ". left stick walks it" : "") : "pick a mode");
     }
     if (ui.collapsingHeader("Pick On Player", false)) {
         ui.combo("Bots Do", TGT.doI, TGT_DO);

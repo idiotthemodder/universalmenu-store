@@ -1,7 +1,7 @@
 // gtag_horror.js - horror mods for Gorilla Tag horror copies (fan games built on old Gorilla Tag with a monster
 // that chases you) for the universal menu (v1.0). Checked against com.HyperGamesLLC.HypersGTH 2.1.1 (monster
 // scripts EnemyManager / NavMeshEnemyManager / MonsterAiByOxg / GorillaEnemyAI, JumpscareManager, LocalFogVolume).
-// game: com.HyperGamesLLC.HypersGTH, com.Leo.Agora, com.karma.funmonkehorror, com.BBLDestroyer77.DiddybludHorrorV2
+// game: com.HyperGamesLLC.HypersGTH, com.Leo.Agora, com.karma.funmonkehorror, com.BBLDestroyer77.DiddybludHorrorV2, com.givemecredslikeagoodboy.yooahhbettagivemecreds, com.TrashGames.gtaghorror
 //
 // Loads in every game, but stays idle unless it finds Gorilla Tag's own classes (GorillaTagger + a GorillaLocomotion
 // player). Monsters are not looked up by one game's class name: it takes every MonoBehaviour in Assembly-CSharp
@@ -946,6 +946,9 @@ onFrame(function () {
     safe("fog", fogStep);
 });
 
+// the cleanup below switches settings off to undo them: remember yours, or turning the plugin off / reloading it wipes them
+var keepSet = {};
+onDisable(function () { for (var k in p) keepSet[k] = p[k]; });
 onDisable(function () {
     try { for (var k in pools) poolClear(pools[k]); } catch (e) {}
     try { if (radar.tag) destroyNow(radar.tag.go); radar.tag = null; } catch (e) {}
@@ -960,6 +963,7 @@ onDisable(function () {
     // the touch / quit hooks stay installed but check their switch, and the switches are off now
     p.noCatch = false; p.noQuit = false;
 });
+onDisable(function () { for (var k in keepSet) p[k] = keepSet[k]; });
 
 tab(function (ui) {
     ui.separator();

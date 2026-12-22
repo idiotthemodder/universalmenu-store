@@ -11,6 +11,48 @@
 //   - starts once the local player (GorillaLocomotion) exists instead of on a timer
 // The game quits at the first loading screen when SELinux is permissive: `su -c 'setenforce 1'` first.
 
+// controller buttons, read once per frame for both modules. The old per-module readers did 20 method/field
+// lookups + an Il2Cpp.alloc (never freed) every frame each.
+var __XR = null;
+function __xr() {
+    var x = __XR;
+    if (!x) {
+        var img = Il2Cpp.domain.assembly("UnityEngine.XRModule").image, cu = img.class("UnityEngine.XR.CommonUsages");
+        var names = ["primaryButton", "secondaryButton", "gripButton", "triggerButton", "primary2DAxisClick"];
+        x = __XR = { getDev: img.class("UnityEngine.XR.InputDevices").method("GetDeviceAtXRNode", 1),
+            frameM: Il2Cpp.domain.assembly("UnityEngine.CoreModule").image.class("UnityEngine.Time").method("get_frameCount"),
+            usages: names.map(function (n) { return cu.field(n).value; }), buf: Il2Cpp.alloc(1),
+            dev: [null, null], tg: [null, null], devAt: -999, frame: -1, v: [[false, false, false, false, false], [false, false, false, false, false]] };
+    }
+    var f = x.frameM.invoke();
+    if (f === x.frame) return x.v;
+    x.frame = f;
+    if (f - x.devAt > 120 || !x.tg[0] || !x.tg[1]) {   // controllers can reconnect: refetch now and then
+        x.devAt = f;
+        for (var s = 0; s < 2; s++) { x.dev[s] = x.getDev.invoke(s ? 5 : 4); x.tg[s] = x.dev[s] ? x.dev[s].method("TryGetFeatureValue", 2) : null; }
+    }
+    for (var h = 0; h < 2; h++) for (var i = 0; i < 5; i++) {
+        var on = false;
+        if (x.tg[h]) { x.buf.writeU8(0); x.tg[h].invoke(x.usages[i], x.buf); on = x.buf.readU8() !== 0; }
+        x.v[h][i] = on;
+    }
+    return x.v;
+}
+// A C# error inside a call reaches us as "abort was called": Frida jumps out of Android's abort(), which has already blocked
+// every signal on this thread. The GC pauses threads with a signal, so the next collection waited forever and the game froze
+// some seconds later. Unblock again (all but the four Unity's own threads keep blocked).
+(function () {
+    var mask = new NativeFunction(Process.getModuleByName("libc.so").getExportByName("pthread_sigmask"), "int", ["int", "pointer", "pointer"]);
+    var set = Memory.alloc(8).writeU64(uint64("0xffffffff7fffedfb")), proto = Il2Cpp.Method.prototype, orig = proto.invokeRaw;
+    proto.invokeRaw = function () {
+        try { return orig.apply(this, arguments); }
+        catch (e) { mask(1, set, ptr(0)); throw e; }   // 1 = SIG_UNBLOCK
+    };
+})();
+var __TM = null;   // cached Time getters (method lookups every frame add up)
+function __tm() { if (!__TM) { var T = Il2Cpp.domain.assembly("UnityEngine.CoreModule").image.class("UnityEngine.Time"); __TM = { dt: T.method("get_deltaTime"), t: T.method("get_time") }; } return __TM; }
+function __dt() { return __tm().dt.invoke(); }
+function __time() { return __tm().t.invoke(); }
 // shared by both modules. 1.104 changed spawning: SpawnItem takes a bare item id (not "item_prefab/x") or a
 // GrabbableItemPrefab, mobs go through GetMobPrefab(MobID), other prefabs through GetSpawnablePrefab.
 // Every old-style path the copy menus pass ("item_prefab/x", "mob_prefab/x", "prefab/x", bare names) lands here.
@@ -26,7 +68,58 @@ function __pg() {
     return __PG;
 }
 function __ok(o) { return o && !(o.isNull && o.isNull()) && !(o.handle && o.handle.isNull()); }
-var __NULLDEL = null, __neutHooked = false;
+// a destroyed Unity object keeps its C# side: m_CachedPtr (its first field) is what goes null
+function __alive(o) { return __ok(o) && !o.handle.add(Il2Cpp.Object.headerSize).readPointer().isNull(); }
+// every live T in the scene as a JS array (with .get(i), like the Il2Cpp one). Mods ask for this every frame and a scene
+// scan is slow, so one scan is shared for 250 ms. The C# array sits in
+// a slot of __HOLD that long, or the GC could free it (SetValue, not a raw write: the incremental GC needs its barrier).
+var __SCANS = new Map(), __FIND = null, __HOLD = null, __SCAN_MS = 250;
+function __hold(slot, arr) {
+    if (!__HOLD) {
+        var h = Il2Cpp.array(Il2Cpp.corlib.class("System.Object"), 64);
+        h.object.ref(false);   // one handle, never freed
+        __HOLD = h.object.method("SetValue", 2).overload("System.Object", "System.Int32");
+    }
+    __HOLD.invoke(arr, slot);
+}
+function __scan(T) {
+    var key = T.handle.toString(), c = __SCANS.get(key), now = Date.now();
+    if (!c || now - c.at >= __SCAN_MS) {
+        if (!__FIND) __FIND = Il2Cpp.domain.assembly("UnityEngine.CoreModule").image.class("UnityEngine.Object");
+        var arr = __gen(__FIND, "FindObjectsByType", 1, T).invoke(0), list = [], slot = c ? c.slot : __SCANS.size, held = false;
+        for (var i = 0; __ok(arr) && i < arr.length; i++) list.push(arr.get(i));
+        try { if (list.length) __hold(slot, arr); held = true; } catch (e) { __modErr("scan cache off", e); }
+        c = { at: held ? now : -1e15, list: list, slot: slot };   // couldn't hold it: scan again next time
+        __SCANS.set(key, c);
+    }
+    var out = c.list.filter(__alive);
+    out.get = function (i) { return i < out.length ? out[i] : null; };
+    return out;
+}
+function __dropScans() { __SCANS.forEach(function (c) { c.at = -1e15; c.list = []; }); }
+// o.method(name, n).inflate(T), remembered per class: inflate goes through C# reflection every time
+var __GENS = new Map();
+function __gen(o, name, n, T) {
+    var stat = o instanceof Il2Cpp.Class, k = (stat ? o : o.class).handle + "/" + name + "/" + n + "/" + T.handle, m = __GENS.get(k);
+    if (!m) { m = new Il2Cpp.Method(o.method(name, n).inflate(T).handle); __GENS.set(k, m); }
+    return stat ? m : m.bind(o);
+}
+var __PREFABS = null;
+function __prefabIndex(sources, count, name) {
+    if (!__PREFABS || __PREFABS.length !== count) {
+        __PREFABS = [];
+        for (var i = 0; i < count; i++) try { __PREFABS.push(String(sources.method("get_Item").invoke(i).method("get_Description").invoke())); } catch (_) { __PREFABS.push(""); }
+    }
+    // whole name first: "RPGRocket" must not pick RPGRocketEgg
+    var esc = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), re = new RegExp("(^|[^A-Za-z0-9_])" + esc + "($|[^A-Za-z0-9_])");
+    var at = __PREFABS.findIndex(function (d) { return re.test(d); });
+    if (at < 0) at = __PREFABS.findIndex(function (d) { return d.indexOf(name) >= 0; });
+    if (at < 0) { __modErr("prefab " + name, "not in this game version"); __note("not in this game version: " + name); }
+    return at;
+}
+var __errSeen = {};
+function __modErr(name, e) { if (!__errSeen[name]) { __errSeen[name] = true; console.log("[" + name + "] " + e); } }   // once per mod, not per frame
+var __NULLDEL = null, __gatesOn = false;
 function __spawnItem(what, pos, rot) {
     var PG = __pg();
     if (!__NULLDEL) __NULLDEL = new Il2Cpp.Object(ptr(0));
@@ -41,25 +134,40 @@ function __spawnItem(what, pos, rot) {
     console.log("[spawn] unknown id: " + s);
     return null;
 }
+// 1.104.5 deletes a mob as it spawns unless its spawner put it on MobSpawnValidator's list, and in safe zones, no-mob
+// areas or outside its event. Patched in place, not hooked: mods run inside the menu's frame hook, and Frida skips every
+// other hook for calls made from there, so .implementation never applied to our own spawns.
+function __mobGates() {
+    if (__gatesOn) return;
+    var img = Il2Cpp.domain.assembly("AnimalCompany").image, G = img.class("AnimalCompany.SpawnGuardPolicy");
+    var set = function (m, v) {
+        Memory.patchCode(m.virtualAddress, 8, function (c) { c.writeU32(v ? 0x52800020 : 0x52800000); c.add(4).writeU32(0xd65f03c0); });   // mov w0, #v ; ret
+    };
+    set(img.class("AnimalCompany.MobSpawnValidator").method("IsMobAllowed", 1), true);
+    set(G.method("IsContextLegitimate", 2), true);
+    set(G.method("IsNoMobArea", 1), false);
+    G.methods.forEach(function (m) { if (m.name === "IsEventMobAllowed") set(m, true); });
+    __gatesOn = true;
+}
 function __spawnMob(name, pos, rot) {
     var PG = __pg(), f = __MobEnum.fields.find(function (x) { return x.isStatic && x.name === name; });
     if (!f) { console.log("[spawn] unknown mob: " + name); return null; }
     if (!__NULLDEL) __NULLDEL = new Il2Cpp.Object(ptr(0));
     var prefab = PG.method("GetMobPrefab").invoke(f.value);
-    if (!__ok(prefab)) { console.log("[spawn] no prefab for mob " + name); return null; }
+    if (!__ok(prefab)) { __note("not in this game version: " + name); return null; }
     // the game's own mob spawn (sets the mob up); SpawnMobAsync(MobID, ...) not the NetworkObject overload
     var async = PG.methods.find(function (m) { return m.name === "SpawnMobAsync" && m.parameterCount === 6 && m.parameters[0].type.name === "AnimalCompany.MobID"; });
-    // 1.104.5 SpawnGuardPolicy: SpawnMobAsyncInternal drops mobs in no-mob areas (lobby...) and event mobs out of
-    // their event; the checks run synchronously, so open them just for this call
-    var G = Il2Cpp.domain.assembly("AnimalCompany").image.class("AnimalCompany.SpawnGuardPolicy");
-    var gates = [[G.method("IsNoMobArea", 1), false], [G.method("IsInNoMobArea", 1), false]]
-        .concat(G.methods.filter(function (m) { return m.name === "IsEventMobAllowed"; }).map(function (m) { return [m, true]; }));
-    var neut = G.method("NeutralizeLocally", 1);
-    if (!__neutHooked) { neut.implementation = function (_go) { }; __neutHooked = true; }   // rare call: keep our mobs alive
-    gates.forEach(function (g) { var v = g[1]; g[0].implementation = function () { return v; }; });
-    try { async.invoke(f.value, pos, rot, __NULLDEL, __NULLDEL, Il2Cpp.string("menu")); return prefab; }
+    __mobGates();
+    try {
+        var op = async.invoke(f.value, pos, rot, __NULLDEL, __NULLDEL, Il2Cpp.string("menu"));
+        if (!__ok(op.field("Runner").value)) { console.log("[spawn] refused: " + name); __note("the game won't spawn " + name + " here"); return null; }   // empty op = refused
+        var o = op.field("_data").value;
+        var got = __ok(o) && o.class.name === "NetworkObject";
+        console.log("[spawn] " + name + ": " + (got ? "spawned" : "status " + op.field("_status").value));
+        if (got) setTimeout(function () { try { if (!__alive(o)) console.log("[spawn] " + name + " was removed again within 2 s"); } catch (_) { } }, 2000);
+        return got ? o : op;   // the mob itself, or the op while it is still queued
+    }
     catch (e) { console.log("[spawn] SpawnMobAsync " + name + ": " + e); }
-    finally { gates.forEach(function (g) { g[0].implementation = null; }); }
     return __SNO.invoke(prefab, pos, rot);
 }
 // kick: 1.104 RPC_KickPlayer takes (Guid, RpcInfo); KickPlayer(string userID) is the static entry
@@ -92,9 +200,15 @@ function __gameItemIDs() {
         return out.sort();
     } catch (err) { console.log("[items] " + err); return null; }
 }
+// guns and spam mods notify on every shot: same kind of message (digits / item ids ignored) at most once per 4 s
+var __noteLast = {};
 function __note(t) {
     var s = String(t == null ? "" : t).replace(/<[^>]*>/g, "").trim();
-    if (s) notify(s, 3, "info", "Animal Company");
+    if (!s) return;
+    var k = s.split(":")[0].replace(/[0-9]+/g, "#"), now = Date.now();
+    if (now - (__noteLast[k] || 0) < 4000) return;
+    __noteLast[k] = now;
+    notify(s, 3, "info", "Animal Company");
 }
 function __menuOpen() { try { return !!(globalThis.__imguiOpen && globalThis.__imguiOpen()); } catch (_) { return false; } }
 
@@ -772,20 +886,6 @@ return function __initAccopy() {
             const result = __spawnItem(Il2Cpp.string("mob_prefab/" + mobID), pos, rot, NULL);
             if (result && !result.isNull()) return result;
         } catch (_) { }
-
-        const PG = AssemblyCSharp.class("AnimalCompany.PrefabGenerator");
-        const inst = PG.field("_instance").value;
-        if (!inst || inst.isNull()) return null;
-
-        const spawnMethod = tryMethod(inst, "SpawnMobAsync", 6) ||
-                            tryMethod(inst, "SpawnMob", 6) ||
-                            tryMethod(inst, "SpawnMobInternal", 6);
-
-        if (spawnMethod) {
-            spawnMethod.invoke(mobID, pos, rot, NULL, NULL, Il2Cpp.string("mod_menu"));
-            return true;
-        }
-        console.log("[SPAWNER] Could not find a valid Mob Spawn method.");
     } catch (e) {
         console.error("spawnMobAtPos Error: " + e);
     }
@@ -795,7 +895,7 @@ return function __initAccopy() {
     // This replaces the crashing FindObjectOfType
     function findActiveObject(klass) {
         try {
-            const all = Object.method("FindObjectsByType", 1).inflate(klass).invoke(0);
+            const all = __scan(klass);
             return (all && all.length > 0) ? all.get(0) : null;
         } catch (e) { return null; }
     }
@@ -812,7 +912,7 @@ try {
                 const gbo = getComponentInParent(this, GBOClass);
                 if (gbo && !gbo.handle.isNull()) {
                     droppedGbo = gbo;
-                    const gbi = gbo.method("GetComponent", 1).inflate(GBIClass).invoke();
+                    const gbi = __gen(gbo, "GetComponent", 1, GBIClass).invoke();
                     const idStr = gbi.method("get_itemID").invoke()?.content;
                     if (idStr) {
                         lastHeldID = idStr; // Save it to memory!
@@ -821,7 +921,8 @@ try {
                 }
             }
         } catch (e) { }
-        const result = dropHook.invoke(this, id, pos, rot, vel, ang, death);
+        // call the original on this anchor with all 7 args (dropHook.invoke(this, ...) passed the anchor as objectID: drops never went through)
+        const result = this.method("RPC_DropObject", 7).invoke(id, pos, rot, vel, ang, death, sfx);
         try {
             if (droppedGbo && !droppedGbo.isNull()) {
                 const rb = getRigidbodySafe(droppedGbo);
@@ -960,6 +1061,64 @@ try {
         if (type === undefined) return; // name no longer in the enum
         ParticleManager.method("RPC_PlayVFX", 6).invoke(runner, type, pos, rot, vfxPlayTime, __rpcInfo());
     }
+    // ---- world RPC helpers (1.104.5) ----
+    const acCls = n => AssemblyCSharp.class("AnimalCompany." + n);
+    function acAll(n) {
+        return __scan(acCls(n));
+    }
+    // run fn on every live instance of AnimalCompany.<n>; notify when the map has none
+    function acEach(n, fn, what) {
+        const l = acAll(n);
+        l.forEach(o => { try { fn(o); } catch (e) { console.log("[" + n + "] " + e); } });
+        if (!l.length) sendNotification("no " + (what || n) + " in this map", false);
+        return l.length;
+    }
+    const playerRefOf = np => np.method("get_Object").invoke().method("get_InputAuthority").invoke();
+    const dmgSrc = () => acCls("DamageSourceInfo").alloc().unbox();
+    function aimDir(scale) { const a = plugin.gun.aim(); return a ? ui.vec3(a.dir[0] * scale, a.dir[1] * scale, a.dir[2] * scale) : zeroVector; }
+    // explosion ids = index into ExplosionManager's sheet
+    let boomNames = [], boomIdx = 0;
+    try {
+        const res = acCls("ExplosionManager").method("get_instance").invoke().field("_explosionSheet").value.field("_resources").value;
+        for (let i = 0; i < res.length; i++) { const e = res.get(i); boomNames.push(e && !e.isNull() ? String(e.method("get_name").invoke().content) : "#" + i); }
+    } catch (e) { console.log("[boom] sheet read failed: " + e); }
+    try {   // the ids move with every game version, so take the names from the game's own list
+        const res = SFXManager.field("_instance").value.field("_sfxResources").value.field("_resources").value, names = [];
+        for (let i = 0; i < res.length; i++) { const e = res.get(i); names.push(e && !e.isNull() ? String(e.method("get_name").invoke().content) : "#" + i); }
+        if (names.length) {
+            for (const k in sfxNameMap) delete sfxNameMap[k];
+            names.forEach((n, i) => { sfxNameMap[i] = n; });
+            sfxIDList.splice(0, sfxIDList.length, ...names.keys());
+            sfxIndex = sfxListPointer = Math.max(0, names.indexOf("BasicPistol"));
+        }
+        console.log("[sfx] " + names.length + " sounds");
+    } catch (e) { console.log("[sfx] sheet read failed: " + e); }
+    let songNames = [], songIdx = 0;
+    try {
+        const list = acAll("JukeboxView")[0].field("_songs").value, arr = list.field("_songs").value;
+        for (let i = 0; i < arr.length; i++) songNames.push(String(arr.get(i).field("title").value.content));
+    } catch (e) {
+        let max = 20; try { max = acCls("JukeboxSongList").field("MAX_SONGS").value; } catch (_) { }
+        for (let i = 0; i < max; i++) songNames.push("Song " + i);
+    }
+    let worldGunDelay = 0;
+    // shared gun body: fires fn(ray, hitPos, collider) on trigger, throttled
+    function worldGun(fn, delay) {
+        if (!rightGrab) return;
+        const ray = renderGun().ray;
+        if (!(rightTrigger && ray && !ray.isNull() && time > worldGunDelay)) return;
+        worldGunDelay = time + (delay || 0.25);
+        try { fn(ray, ray.method("get_point").invoke(), ray.method("get_collider").invoke()); } catch (e) { console.log("[gun] " + e); }
+    }
+    function playerGun(fn) {
+        worldGun((ray, pos, col) => { const np = getComponentInParent(col, NetPlayer); if (np && !np.isNull()) fn(np, pos); });
+    }
+    function setCosmeticsOwned(on) {
+        // the game only lets its own actions change this state, so queue one (writing the value directly threw)
+        const act = acCls("SetDevOwnAllAvatarItemsOverrideAction").alloc();
+        act.method(".ctor", 1).invoke(on);
+        acCls("App").method("ScheduleAction", 1).invoke(Il2Cpp.array(acCls("BaseAction"), [act]));
+    }
     const Canvas = UnityEngineUIModule.class("UnityEngine.Canvas");
     const CanvasScaler = UnityEngineUI.class("UnityEngine.UI.CanvasScaler");
     const GraphicRaycaster = UnityEngineUI.class("UnityEngine.UI.GraphicRaycaster");
@@ -967,29 +1126,21 @@ try {
     const Font = UnityEngineTextRendering.class("UnityEngine.Font");
     //const NakamaSession = Nakama ? Nakama.class("Nakama.Session") : null;
     // ---- Core instances ----
-    const GTPlayer = GTPlayerClass.field("<Instance>k__BackingField").value;
+    let GTPlayer = GTPlayerClass.field("<Instance>k__BackingField").value;
     const UberShader = Shader.method("Find").invoke(Il2Cpp.string("Universal Render Pipeline/Unlit"));
     const TextShader = Shader.method("Find").invoke(Il2Cpp.string("UI/Default"));
     const zeroVector = Vector3.field("zeroVector").value;
     const oneVector = Vector3.field("oneVector").value;
     const identityQuaternion = Quaternion.field("identityQuaternion").value;
-    const leftHandTransform = GTPlayer.field("leftHandTransform").value;
-    const rightHandTransform = GTPlayer.field("rightHandTransform").value;
-    // Replacement logic for the Loop inside Kill All Players:
-const allPlayers = Object.method("FindObjectsByType", 1).inflate(NetPlayer).invoke(0);
-for (let i = 0; i < allPlayers.length; i++) {
-    const target = allPlayers.get(i);
-    if (!target || target.handle.isNull() || playerIsLocal(target)) continue;
-    
-    // ... rest of your kill logic (RPC_DoPlayerDie) ...
-}
-    const headCollider = GTPlayer.field("headCollider").value;
-    const bodyCollider = GTPlayer.field("bodyCollider").value;
+    let leftHandTransform = GTPlayer.field("leftHandTransform").value;
+    let rightHandTransform = GTPlayer.field("rightHandTransform").value;
+    let headCollider = GTPlayer.field("headCollider").value;
+    let bodyCollider = GTPlayer.field("bodyCollider").value;
     let arial = null; try { arial = Resources.method("GetBuiltinResource", 2).invoke(Font.type.object, Il2Cpp.string("Arial.ttf")); } catch (_) { }
     // ---- Helpers ----
     function Destroy(object) { Object.method("Destroy", 1).invoke(object); }
-    function getComponent(obj, type) { return obj.method("GetComponent", 1).inflate(type).invoke(); }
-    function getComponentInParent(obj, type) { return obj.method("GetComponentInParent", 0).inflate(type).invoke(); }
+    function getComponent(obj, type) { return __gen(obj, "GetComponent", 1, type).invoke(); }
+    function getComponentInParent(obj, type) { return __gen(obj, "GetComponentInParent", 0, type).invoke(); }
     function addComponent(obj, type) { return obj.method("AddComponent", 1).inflate(type).invoke(); }
     function getTransform(obj) { return obj.method("get_transform").invoke(); }
     function playerIsLocal(player) { return player.method("get_IsMine").invoke(); }
@@ -1002,7 +1153,7 @@ for (let i = 0; i < allPlayers.length; i++) {
             () => target.method("get_Object").invoke(),
             () => target.method("get_NetworkObject").invoke(),
             () => target.method("get_networkObject").invoke(),
-            () => target.method("GetComponent", 1).inflate(Il2Cpp.domain.assembly("Fusion.Runtime").image.class("Fusion.NetworkObject")).invoke()
+            () => __gen(target, "GetComponent", 1, Il2Cpp.domain.assembly("Fusion.Runtime").image.class("Fusion.NetworkObject")).invoke()
         ];
         for (const getter of getters) {
             try {
@@ -1013,7 +1164,7 @@ for (let i = 0; i < allPlayers.length; i++) {
         try {
             const go = target.method("get_gameObject").invoke();
             if (go && !go.isNull()) {
-                const obj = go.method("GetComponent", 1).inflate(Il2Cpp.domain.assembly("Fusion.Runtime").image.class("Fusion.NetworkObject")).invoke();
+                const obj = __gen(go, "GetComponent", 1, Il2Cpp.domain.assembly("Fusion.Runtime").image.class("Fusion.NetworkObject")).invoke();
                 if (obj && !obj.isNull()) return obj;
             }
         } catch (_) { }
@@ -1032,7 +1183,28 @@ for (let i = 0; i < allPlayers.length; i++) {
     let cachedSpawnPrefab = null;
         // --- CORE MOD HELPERS (PASTE AT TOP OF IL2CPP.PERFORM) ---
 
+    let shieldOn = false, shieldHooked = false, arenaKeep = false, arenaHooked = false;
+    let invincibleOn = false, killsHooked = false;
+    function blockInstantKills() {                                   // the kill card, mall crusher and pizza press never check the invincible switch
+        if (killsHooked) return;
+        killsHooked = true;
+        try {
+            PlayerController.method("PlayerDie", 4).implementation = function (sound, name, fromKillTrigger, force) {
+                if (invincibleOn && !fromKillTrigger) return;        // kill triggers still work: they get you out of the void
+                return this.method("PlayerDie", 4).invoke(sound, name, fromKillTrigger, force);
+            };
+            // these two call themselves kill triggers, so stop them before that
+            acCls("MallExtractorController").method("CrushLocalPlayerIfInside").implementation = function () {
+                if (!invincibleOn) this.method("CrushLocalPlayerIfInside").invoke();
+            };
+            acCls("PizzaPress").method("IsLocalPlayerUnderHead").implementation = function () {
+                return !invincibleOn && this.method("IsLocalPlayerUnderHead").invoke();
+            };
+        } catch (e) { console.log("[invincible] " + e); }
+    }
     function blockrpc() {
+        if (shieldHooked) return;
+        shieldHooked = true;
         try {
             const NetPlayerCls = AssemblyCSharp.class("AnimalCompany.NetPlayer");
             // List of RPCs to block on ourselves
@@ -1041,7 +1213,7 @@ for (let i = 0; i < allPlayers.length; i++) {
                 const m = NetPlayerCls.method(rpc);
                 if (m) {
                     m.implementation = function (...args) {
-                        if (this.method("get_IsMine").invoke() && !_selfRPCBypass) return;
+                        if (shieldOn && !_selfRPCBypass && this.method("get_IsMine").invoke()) return;
                         return this.method(rpc).invoke(...args);
                     };
                 }
@@ -1144,7 +1316,7 @@ for (let i = 0; i < allPlayers.length; i++) {
                 const allRecorders = Resources.method("FindObjectsOfTypeAll", 1).inflate(RecorderClass).invoke();
                 if (allRecorders && allRecorders.length > 0) photonRecorder = allRecorders.get(0);
             } catch (_) { }
-            const player = GTPlayer || getLivePlayer();
+            const player = GTPlayer;
             if (!player || player.isNull()) return false;
             const go = player.method("get_gameObject").invoke();
             let source = null;
@@ -1198,7 +1370,7 @@ for (let i = 0; i < allPlayers.length; i++) {
             }
             stopSoundboardPlayback(false);
             const url = "file://" + resolvedPath + fileName;
-            const MultimediaModule = Il2Cpp.domain.assembly("UnityEngine.UnityWebRequestMultimediaModule").image;
+            const MultimediaModule = Il2Cpp.domain.assembly("UnityEngine.UnityWebRequestAudioModule").image;
             const UWRMultimedia = MultimediaModule.class("UnityEngine.Networking.UnityWebRequestMultimedia");
             const request = UWRMultimedia.method("GetAudioClip", 2).invoke(Il2Cpp.string(url), getAudioTypeFromName(fileName));
             request.method("SendWebRequest").invoke();
@@ -1322,7 +1494,7 @@ for (let i = 0; i < allPlayers.length; i++) {
                 return false;
             }
             const NOClass = Il2Cpp.domain.assembly("Fusion.Runtime").image.class("Fusion.NetworkObject");
-            const allNetObjs = Object.method("FindObjectsByType", 1).inflate(NOClass).invoke(0);
+            const allNetObjs = __scan(NOClass);
             if (!allNetObjs || allNetObjs.length === 0) {
                 sendNotification("No prefabs found to delete.", false);
                 return false;
@@ -1373,7 +1545,7 @@ for (let i = 0; i < allPlayers.length; i++) {
             const runner = getCurrentRunnerSafe();
             if (!runner || runner.isNull()) return;
             const NOClass = Il2Cpp.domain.assembly("Fusion.Runtime").image.class("Fusion.NetworkObject");
-            const allNetObjs = Object.method("FindObjectsByType", 1).inflate(NOClass).invoke(0);
+            const allNetObjs = __scan(NOClass);
             if (!allNetObjs || allNetObjs.length === 0) return;
             for (let i = 0; i < allNetObjs.length; i++) {
                 const netObj = allNetObjs.get(i);
@@ -1402,7 +1574,7 @@ for (let i = 0; i < allPlayers.length; i++) {
             const runner = getCurrentRunnerSafe();
             if (!runner || runner.isNull()) return;
             const NOClass = Il2Cpp.domain.assembly("Fusion.Runtime").image.class("Fusion.NetworkObject");
-            const allNetObjs = Object.method("FindObjectsByType", 1).inflate(NOClass).invoke(0);
+            const allNetObjs = __scan(NOClass);
             if (!allNetObjs || allNetObjs.length === 0) return;
             let count = 0;
             const nameSet = new Set(targetNames.map(n => n.toLowerCase()));
@@ -1447,11 +1619,11 @@ for (let i = 0; i < allPlayers.length; i++) {
         for (const type of tryTypes) {
             if (!type) continue;
             try {
-                const direct = go.method("GetComponent", 1).inflate(type).invoke();
+                const direct = __gen(go, "GetComponent", 1, type).invoke();
                 if (direct && !direct.isNull()) return direct;
             } catch (_) { }
             try {
-                const child = go.method("GetComponentInChildren", 1).inflate(type).invoke();
+                const child = __gen(go, "GetComponentInChildren", 1, type).invoke();
                 if (child && !child.isNull()) return child;
             } catch (_) { }
         }
@@ -1496,7 +1668,7 @@ for (let i = 0; i < allPlayers.length; i++) {
         requestStateAuthoritySafe(container);
         requestStateAuthoritySafe(itemObj);
         const itemGbi = (() => {
-            try { return itemObj.method("GetComponent", 1).inflate(GBIClass).invoke(); } catch (_) { return null; }
+            try { return __gen(itemObj, "GetComponent", 1, GBIClass).invoke(); } catch (_) { return null; }
         })();
         const actions = [
             () => itemGbi && !itemGbi.isNull() && itemGbi.method("AddToBag").invoke(container),
@@ -1549,7 +1721,7 @@ for (let i = 0; i < allPlayers.length; i++) {
         } catch (_) { }
         try {
             if (NetPlayerColliderClass) {
-                const colliders = Object.method("FindObjectsByType", 1).inflate(NetPlayerColliderClass).invoke(0);
+                const colliders = __scan(NetPlayerColliderClass);
                 for (let i = 0; i < colliders.length; i++) {
                     const npc = colliders.get(i);
                     if (npc && !npc.isNull()) roots.push(npc);
@@ -1563,7 +1735,7 @@ for (let i = 0; i < allPlayers.length; i++) {
     function setPlayerCollidersEnabled(enabled) {
         let touchedAny = false;
         forEachPlayerColliderRoot(root => {
-            const allCols = root.method("GetComponentsInChildren", 1).inflate(Collider).invoke(true);
+            const allCols = __gen(root, "GetComponentsInChildren", 1, Collider).invoke(true);
             for (let i = 0; i < allCols.length; i++) {
                 try {
                     const col = allCols.get(i);
@@ -1601,11 +1773,11 @@ for (let i = 0; i < allPlayers.length; i++) {
         for (const source of sources) {
             if (!source || source.isNull()) continue;
             try {
-                const rb = source.method("GetComponent", 1).inflate(Rigidbody).invoke();
+                const rb = __gen(source, "GetComponent", 1, Rigidbody).invoke();
                 if (rb && !rb.isNull()) return rb;
             } catch (_) { }
             try {
-                const rb = source.method("GetComponentInChildren", 1).inflate(Rigidbody).invoke();
+                const rb = __gen(source, "GetComponentInChildren", 1, Rigidbody).invoke();
                 if (rb && !rb.isNull()) return rb;
             } catch (_) { }
         }
@@ -1618,11 +1790,11 @@ for (let i = 0; i < allPlayers.length; i++) {
         for (const klass of checks) {
             if (!klass) continue;
             try {
-                const hit = go.method("GetComponent", 1).inflate(klass).invoke();
+                const hit = __gen(go, "GetComponent", 1, klass).invoke();
                 if (hit && !hit.isNull()) return true;
             } catch (_) { }
             try {
-                const hit = go.method("GetComponentInParent", 0).inflate(klass).invoke();
+                const hit = __gen(go, "GetComponentInParent", 0, klass).invoke();
                 if (hit && !hit.isNull()) return true;
             } catch (_) { }
         }
@@ -1658,7 +1830,7 @@ for (let i = 0; i < allPlayers.length; i++) {
         for (let i = 0; i < entries.length; i++) {
             const entry = entries[i];
             const obj = entry?.obj ?? entry;
-            if (!obj || obj.isNull()) continue;
+            if (!__alive(obj)) { entries.splice(i--, 1); continue; }   // died: drop it before the GC reuses its memory
             try {
                 requestStateAuthoritySafe(obj);
                 const tf = getTransform(obj);
@@ -1750,10 +1922,8 @@ for (let i = 0; i < allPlayers.length; i++) {
     }
     function playSelectedSFXAt(position, rotation = identityQuaternion) {
         try {
-            const runner = getCurrentRunnerSafe();
-            if (!runner || runner.isNull()) return false;
-            // sector 0 = AreaGroupID.Unidentified
-            SFXManager.method("RPC_PlaySFX", 5).invoke(runner, sfxIndex, 0, position, 1.0);
+            // plays here and for everyone else (RPC_PlaySFX alone only reaches the others). Area 0 = heard in any area
+            SFXManager.method("PlaySFXNetworked", 4).overload("System.Int16", "UnityEngine.Vector3", "System.Single", "AnimalCompany.AreaGroupID").invoke(sfxIndex, position, 1.0, 0);
             return true;
         } catch (e) {
             console.log("[sfx] " + e);
@@ -1790,7 +1960,7 @@ for (let i = 0; i < allPlayers.length; i++) {
     function getItemIDFromGrabbable(grabbable) {
         if (!grabbable || grabbable.isNull()) return null;
         try {
-            const gbi = grabbable.method("GetComponent", 1).inflate(GBIClass).invoke();
+            const gbi = __gen(grabbable, "GetComponent", 1, GBIClass).invoke();
             if (!gbi || gbi.isNull()) return null;
             const idObj = gbi.method("get_itemID").invoke();
             if (!idObj || idObj.isNull()) return null;
@@ -1811,7 +1981,7 @@ for (let i = 0; i < allPlayers.length; i++) {
         if (!target || target.isNull()) return false;
         requestStateAuthoritySafe(target);
         try {
-            target.method("RPC_Teleport").invoke(worldPos);
+            target.method("RPC_Teleport", 2).invoke(worldPos, __rpcInfo());   // 1.104.5 added the RpcInfo
             return true;
         } catch (_) { }
         return trySetWorldPosition(target, worldPos);
@@ -1867,7 +2037,7 @@ for (let i = 0; i < allPlayers.length; i++) {
                 if (!itemAnchor || itemAnchor.isNull()) continue;
                 const grabbable = itemAnchor.method("get_grabbableObject").invoke();
                 if (!grabbable || grabbable.isNull()) continue;
-                const crossbow = grabbable.method("GetComponent", 1).inflate(CrossbowClass).invoke();
+                const crossbow = __gen(grabbable, "GetComponent", 1, CrossbowClass).invoke();
                 if (crossbow && !crossbow.isNull()) return crossbow;
             }
         } catch (_) { }
@@ -1936,7 +2106,7 @@ for (let i = 0; i < allPlayers.length; i++) {
     function teleportAllPlayersTo(worldPos) {
         let moved = 0;
         try {
-            const allNetPlayers = Object.method("FindObjectsByType", 1).inflate(NetPlayer).invoke(0);
+            const allNetPlayers = __scan(NetPlayer);
             for (let i = 0; i < allNetPlayers.length; i++) {
                 const target = allNetPlayers.get(i);
                 if (!target || target.handle.isNull()) continue;
@@ -1976,7 +2146,7 @@ for (let i = 0; i < allPlayers.length; i++) {
             const child = spawnItemPrefab(itemID, spawnPos, identityQuaternion);
             if (!child || child.isNull()) continue;
             try {
-                const childGBO = child.method("GetComponent", 1).inflate(GBOClass).invoke();
+                const childGBO = __gen(child, "GetComponent", 1, GBOClass).invoke();
                 if (childGBO && !childGBO.isNull()) {
                     childGBO.method("set_scaleModifier").invoke(randInt(-50, 50));
                     childGBO.method("set_colorHue").invoke(randInt(-127, 127));
@@ -1998,7 +2168,7 @@ for (let i = 0; i < allPlayers.length; i++) {
             const quiverIDs = ["item_quiver", "item_quiver_heart"];
             const quiverResult = spawnItemPrefab(quiverIDs[randInt(0, quiverIDs.length - 1)], spawnPos, spawnRot);
             if (!quiverResult || quiverResult.isNull()) return null;
-            const quiverGBO = quiverResult.method("GetComponent", 1).inflate(GBOClass).invoke();
+            const quiverGBO = __gen(quiverResult, "GetComponent", 1, GBOClass).invoke();
             if (quiverGBO && !quiverGBO.isNull()) {
                 quiverGBO.method("set_scaleModifier").invoke(randInt(-50, 50));
                 quiverGBO.method("set_colorHue").invoke(randInt(-127, 127));
@@ -2024,7 +2194,7 @@ for (let i = 0; i < allPlayers.length; i++) {
             const quiverIDs = ["item_quiver", "item_quiver_heart"];
             const quiverResult = spawnItemPrefab(quiverIDs[randInt(0, quiverIDs.length - 1)], spawnPos, identityQuaternion);
             if (!quiverResult || quiverResult.isNull()) return null;
-            const quiverGBO = quiverResult.method("GetComponent", 1).inflate(GBOClass).invoke();
+            const quiverGBO = __gen(quiverResult, "GetComponent", 1, GBOClass).invoke();
             if (quiverGBO && !quiverGBO.isNull()) {
                 quiverGBO.method("set_scaleModifier").invoke(randInt(-50, 50));
                 quiverGBO.method("set_colorHue").invoke(randInt(-127, 127));
@@ -2043,13 +2213,443 @@ for (let i = 0; i < allPlayers.length; i++) {
             return null;
         }
     }
+    // a big bag stuffed with items from a pool (ids the game doesn't have are skipped). The game only takes items
+    // through BackpackItem.TryAddItem(GrabbableItem) once both bag and item are live on the network, so the fill is
+    // staged: bag spawns, ~1 s later its items spawn beside it (15 a frame), ~1 s after that each one goes in.
+    const pendingBags = [];
+    // nest = { left: bags still to wrap around this one, total, prev: the bag that goes inside this one }
+    // goal: where the full bag gets teleported
+    function spawnStuffedBag(pool, count, nest, bagId, goal) {
+        pool = pool.filter(id => itemIDs.indexOf(id) >= 0);
+        if (!pool.length) { sendNotification("none of those items exist in this version", false); return null; }
+        const bag = spawnItemPrefab(bagId || "item_backpack_large_base", leftHandTransform.method("get_position").invoke(), identityQuaternion);
+        if (!bag || bag.isNull()) { sendNotification("bag spawn failed", false); return null; }
+        pendingBags.push({ bag, pool, count: Math.min(count, 30), want: count, at: Date.now() + 1000, stage: 0, items: [], c: null, n: 0, err: "", nest, goal });   // TryAddItem caps every bag at 30
+        return count;
+    }
+    function bagStep(job) {
+        if (!job.c) {
+            const c = job.bag.method("GetComponentInChildren", 2).invoke(BackpackItemClass.type.object, true);
+            if (!c || c.isNull()) { console.log("bag fill: no BackpackItem"); return true; }
+            job.c = c;
+            try { c.method("set_capacity").invoke(job.nest ? 30 : job.count); } catch (e) { job.err = "capacity: " + e; }
+            if (!job.nest) setContainerOpen(c, true);            // an open bag can pour its items back out
+        }
+        const c = job.c;
+        if (job.stage === 0) {                                   // spawn the items next to the bag, a few per frame
+            const at = job.bag.method("get_transform").invoke().method("get_position").invoke();
+            for (let k = 0; k < 15 && job.items.length < job.count; k++) {
+                const it = spawnItemPrefab(job.pool[randInt(0, job.pool.length - 1)], at, identityQuaternion);
+                if (it && !it.isNull()) job.items.push(it); else job.count--;
+            }
+            if (job.items.length >= job.count) { job.stage = 1; job.at = Date.now() + 1000; }
+            else job.at = 0;
+            return false;
+        }
+        if (job.stage === 1) {                                   // stage 1: put them in the game's own way
+            const prev = job.nest && job.nest.prev;
+            for (const it of prev ? [prev, ...job.items] : job.items) {
+                try {
+                    const gbi = it.method("GetComponentInChildren", 2).invoke(GBIClass.type.object, true);
+                    if (!gbi || gbi.isNull()) continue;
+                    if (job.nest) {
+                        gbi.method("set_allowAddToBag").invoke(true);
+                        if (it !== prev) gbi.method("set_scaleModifier").invoke(127);   // biggest size; only now, so they don't shove the bag around
+                    }
+                    c.method("TryAddItem").invoke(gbi);
+                    job.n++;
+                } catch (e) { if (!job.err) job.err = String(e); }
+            }
+            // TryAddItem despawns the item with the bag as despawner; the bag stores it when that despawn lands
+            job.stage = 2; job.at = Date.now() + 1500;
+            return false;
+        }
+        const inBag = rootCount(c);
+        setContainerOpen(c, false);
+        console.log("bag fill: tried " + job.n + "/" + job.items.length + ", inside " + inBag + ", capacity " + (() => { try { return c.method("get_capacity").invoke(); } catch (_) { return "?"; } })() + (job.err ? ", error " + job.err : ""));
+        const nest = job.nest;
+        if (!nest) {
+            if (job.goal) tryTeleportGrabbable(job.bag.method("GetComponentInChildren", 2).invoke(GBIClass.type.object, true), job.goal);
+            sendNotification("bag filled: " + inBag + " items inside" + (job.goal ? ", it's in the machine" : ""), false);
+            return true;
+        }
+        const p = nest.prev, layer = nest.total - nest.left;
+        if (inBag < 1 || (p && __alive(p) && p.method("get_IsValid").invoke())) {   // still in the world = it didn't go in
+            console.log("nested bag: stopped at bag " + layer + "/" + nest.total);
+            sendNotification("nesting stopped at bag " + layer + "/" + nest.total, false);
+        } else if (nest.left > 0) spawnStuffedBag(job.pool, job.want, { left: nest.left - 1, total: nest.total, prev: job.bag });
+        else sendNotification("nested bag done: " + nest.total + " bags deep", false);
+        return true;
+    }
+    function rootCount(c) { try { return c.method("get_rootItems").invoke().method("get_Count").invoke(); } catch (e) { return -1; } }
+    function processPendingBags() {
+        const now = Date.now();
+        for (let i = pendingBags.length - 1; i >= 0; i--) {
+            const j = pendingBags[i];
+            if (now < j.at) continue;
+            let done = true;
+            try { done = bagStep(j); } catch (e) { console.log("bag fill: " + e); }
+            if (done) pendingBags.splice(i, 1);
+        }
+    }
+    // --- stash: the game keeps and saves it on this client; its own actions add, delete and buy space ---
+    const stashState = () => acCls("App").method("get_state").invoke().method("get_user").invoke().method("get_inventory").invoke().method("get_stash").invoke();
+    const stateVal = (o, name) => o.method("get_" + name).invoke().field("_value").value;
+    const strVal = v => (v && !v.isNull() ? v.content || "" : "");
+    const stashFree = st => st.method("get_capacity").invoke() - st.method("get_slotsFilled").invoke();
+    function runAction(act) {
+        const pin = act.ref(true);
+        try { acCls("App").method("ScheduleAction", 1).invoke(Il2Cpp.array(acCls("BaseAction"), [act])); } finally { pin.free(); }
+    }
+    // every item the game lets you save (anything else is deleted on the next login), read once
+    let savable = null;
+    function savableItems() {
+        if (savable) return savable;
+        const out = [], e = acCls("App").method("get_state").invoke().method("get_gameplayItems").invoke().method("get_all").invoke().method("get_Values").invoke().method("GetEnumerator").invoke();
+        while (e.method("MoveNext").invoke()) {
+            const it = e.method("get_Current").invoke();
+            if (!it.method("get_allowSaving").invoke()) continue;
+            const id = it.method("get_id").invoke();             // the game holds this string for good, so its pointer stays valid
+            out.push({ id: id.content, str: id.handle, value: stateVal(it, "value"), price: stateVal(it, "price"), cat: strVal(stateVal(it, "categoryV2")), sub: strVal(stateVal(it, "subcategoryV2")),
+                bag: it.method("get_isBag").invoke(), room: stateVal(it, "baseCapacity"), inBag: it.method("get_allowAddToBag").invoke() });
+        }
+        if (out.length) savable = out;
+        return out;
+    }
+    // items: [{ str, kids, stuck }], kids = array of ApiUserLoadoutItem to put inside, stuck = array of ApiUserLoadoutStuckChild glued on.
+    // Everything left at zero is the game's default.
+    function stashAdd(items) {
+        const Append = acCls("StashMachine.StashMachineAppendItemAction"), Item = acCls("API.ApiUserLoadoutItem");
+        const at = Append.field("_item").offset, kidsAt = Item.field("children").offset - Il2Cpp.Object.headerSize;
+        const stuckAt = Item.field("stuckChildren").offset - Il2Cpp.Object.headerSize;
+        const n = Math.min(items.length, stashFree(stashState()));   // the append action throws on a full stash
+        for (let i = 0; i < n; i++) {
+            const act = Append.alloc();                              // its constructor only copies the item in, so write that field directly
+            act.handle.add(at).writePointer(items[i].str);
+            if (items[i].kids) act.handle.add(at + kidsAt).writePointer(items[i].kids.handle);
+            if (items[i].stuck) act.handle.add(at + stuckAt).writePointer(items[i].stuck.handle);
+            runAction(act);
+        }
+        return n;
+    }
+    let stashBusy = 0;
+    function stashRun(fn) {                                          // actions land a frame later, so ignore double presses
+        if (Date.now() < stashBusy) return;
+        stashBusy = Date.now() + 1000;
+        try { fn(); } catch (e) { console.log("[stash] " + e); sendNotification("that didn't work, try again in a bit", false); }
+    }
+    // the roomiest bag and the most valuable thing that fits in one (dragon backpack + diamond jade koi in 1.104.5)
+    function moneyBag() {
+        const all = savableItems(), bag = all.filter(i => i.bag).sort((a, b) => b.room - a.room)[0];
+        const best = all.filter(i => i.inBag && !i.bag).sort((a, b) => b.value - a.value)[0];
+        if (!bag || !best) sendNotification("couldn't find a bag or loot to use", false);
+        return bag && best ? { bag, best } : null;
+    }
+    function spawnMoneyBag(goal) {
+        const m = moneyBag();
+        return m && spawnStuffedBag([m.best.id], 30, undefined, m.bag.id, goal);
+    }
+    function fillSellMachine() {
+        if (pendingBags.length) { sendNotification("still filling bags, wait a bit", false); return; }
+        const hand = leftHandTransform.method("get_position").invoke(), all = __scan(ItemSellingMachineController);
+        let near = null, best = Infinity;
+        for (let i = 0; i < all.length; i++) {
+            const pos = all.get(i).method("get_transform").invoke().method("get_position").invoke();
+            const d = Vector3.method("Distance").invoke(hand, pos);
+            if (d < best) { best = d; near = all.get(i); }
+        }
+        if (!near) { sendNotification("no selling machine in this map", false); return; }
+        const lo = near.method("get__capsulePoint0").invoke(), hi = near.method("get__capsulePoint1").invoke();   // the space it sells from
+        // 3 bags: the machine only checks the first 20 colliders inside it
+        for (let i = 0; i < 3; i++) {
+            if (!spawnMoneyBag(Vector3.method("Lerp").invoke(lo, hi, 0.5 + i * 0.08))) return;
+            pendingBags[pendingBags.length - 1].at += i * 1500;      // one after another, 90 fish at once is a lot
+        }
+        sendNotification("filling the selling machine, about 8 seconds", false);
+    }
+    let stashKids = null;
+    function stashMoneyBags() {
+        const m = moneyBag();
+        if (!m) return;
+        const { bag, best } = m;
+        if (!stashKids) {
+            const kids = Il2Cpp.array(acCls("API.ApiUserLoadoutItem"), Math.min(bag.room, 30));
+            kids.object.ref(true);                                   // one array, reused for every bag, never freed
+            for (let i = 0; i < kids.length; i++) kids.elements.handle.add(i * kids.elementSize).writePointer(best.str);
+            stashKids = kids;
+        }
+        const n = stashAdd(Array(Math.max(0, stashFree(stashState()))).fill({ str: bag.str, kids: stashKids }));
+        const each = stashKids.length * best.value + bag.value;
+        console.log("[stash] " + n + " x " + bag.id + " with " + stashKids.length + " x " + best.id + ", " + each + " each");
+        sendNotification(n ? n + " money bags in your stash, " + each + " each, " + n * each + " total" : "stash is full", false);
+    }
+    function stashWeapons() {
+        const guns = savableItems().filter(i => i.cat === "Weapons" && i.sub !== "Ammo").sort((a, b) => b.price - a.price).slice(0, 24);
+        const n = stashAdd(guns);
+        console.log("[stash] weapons: " + guns.slice(0, n).map(g => g.id).join(", "));
+        sendNotification(n ? n + " of the best weapons in your stash" : "stash is full", false);
+    }
+    function stashSelected() {
+        const it = savableItems().find(i => i.id === itemIDs[itemIndex]);
+        if (!it) { sendNotification("the game won't save " + itemIDs[itemIndex], false); return; }
+        const n = stashAdd(Array(Math.max(0, stashFree(stashState()))).fill(it));
+        sendNotification(n ? n + " x " + it.id + " in your stash" : "stash is full", false);
+    }
+    let stashClearUntil = 0;
+    function stashClear() {
+        const keys = [], e = stashState().method("get_items").invoke().method("get_Keys").invoke().method("GetEnumerator").invoke();
+        while (e.method("MoveNext").invoke()) keys.push(e.method("get_Current").invoke());
+        if (!keys.length) { sendNotification("stash is already empty", false); return; }
+        if (Date.now() > stashClearUntil) {
+            stashClearUntil = Date.now() + 6000;
+            sendNotification("deletes all " + keys.length + " stash items, press again to do it", false);
+            return;
+        }
+        stashClearUntil = 0;
+        if (!stashSave("stash_undo")) { sendNotification("couldn't save an undo copy, nothing deleted", false); return; }
+        const Dispose = acCls("StashMachine.StashMachineDisposeItemAction"), at = Dispose.field("_source").offset;
+        for (const k of keys) {
+            const act = Dispose.alloc();
+            act.handle.add(at).writeS32(1);                          // StashMachineItemLocation.Stash
+            act.handle.add(at + 4).writeS32(acCls("UserStashState").method("StashPosToIndex", 1).invoke(k));
+            runAction(act);
+        }
+        sendNotification("deleted " + keys.length + " stash items", false);
+    }
+    // Columns cost cash, so those are bought and kept for good. Rows cost gold, so they are only added to this client's
+    // list of owned upgrades: no gold is spent, but the server's list replaces it on the next login (or purchase).
+    let stashBuy = null;
+    function stashBuyTick() {
+        const now = Date.now(), b = stashBuy;
+        if (now < b.next) return;
+        b.next = now + 500;
+        const st = stashState(), id = strVal(stateVal(st, "nextStashColUpgradeID"));
+        if (id && id === b.id && now < b.until) return;
+        if (id && id !== b.id) {                                     // the next id only changes once the server says yes
+            b.id = id; b.until = now + 12000;
+            const cmd = acCls("PurchaseUpgradeCommand").alloc(), pin = cmd.ref(true);
+            try { cmd.method(".ctor", 1).invoke(Il2Cpp.string(id)); acCls("App").method("ExecuteCommand", 2).invoke(cmd, false); } finally { pin.free(); }
+            return;
+        }
+        stashBuy = null;
+        const stuck = id ? "couldn't buy " + id + " (" + stateVal(st, "nextStashColPrice") + " cash), rows unlocked" : "whole stash unlocked";
+        unlockStashRows();
+        console.log("[stash] " + stuck);
+        sendNotification(stuck, false);
+    }
+    function unlockStashRows() {
+        const inv = acCls("App").method("get_state").invoke().method("get_user").invoke().method("get_inventory").invoke();
+        const ids = new Set(), e = inv.method("get_upgrades").invoke().field("_items").value.method("GetEnumerator").invoke();
+        while (e.method("MoveNext").invoke()) ids.add(e.method("get_Current").invoke().content);
+        for (let i = 1; i <= 8; i++) ids.add("row_" + i);
+        const arr = Il2Cpp.array(Il2Cpp.corlib.class("System.String"), ids.size), pin = arr.object.ref(true);
+        try {
+            let n = 0;
+            for (const id of ids) arr.set(n++, Il2Cpp.string(id));
+            const act = acCls("UpdateUserUpgradesInventoryAction").alloc();
+            act.method(".ctor", 1).invoke(arr);
+            runAction(act);
+        } finally { pin.free(); }
+    }
+    // backups are the exact text the game itself saves to its server, read back with the game's own parser
+    function stashFile(name) {
+        const app = Il2Cpp.domain.assembly("UnityEngine.CoreModule").image.class("UnityEngine.Application");
+        return app.method("get_persistentDataPath").invoke().content + "/" + name + ".json";
+    }
+    function stashSave(name) {                                       // returns how many items were saved
+        const text = stashState().method("ToApiModel").invoke().method("ToString", 0).invoke().content;
+        const n = (JSON.parse(text).items || []).length;
+        if (n) File.writeAllText(stashFile(name), text);             // an empty stash never replaces a backup
+        return n;
+    }
+    function stashRead(name) {
+        try { const text = File.readAllText(stashFile(name)), n = JSON.parse(text).items.length; if (n) return { text, n }; } catch (_) { }
+        return null;
+    }
+    // swaps the whole stash for a saved one; edit(items) can change the items first
+    function stashApply(b, edit) {
+        const parse = Il2Cpp.domain.assembly("Nakama").image.class("Nakama.TinyJson.JsonParser").method("FromJson", 1).inflate(acCls("API.ApiUserStash"));
+        const data = parse.invoke(Il2Cpp.string(b.text)), items = data.field("items").value;
+        if (items.isNull() || items.length !== b.n) { sendNotification("your stash didn't load right, nothing changed", false); return false; }
+        const pin = items.object.ref(true);
+        try {
+            if (edit) edit(items);
+            const Update = acCls("UpdateUserStashAction"), act = Update.alloc(), at = Update.field("_stash").offset;
+            act.handle.add(at).writeS32(data.field("version").value);
+            act.handle.add(at + 8).writePointer(items.handle);
+            runAction(act);
+        } finally { pin.free(); }
+        return true;
+    }
+    function stashLoad(name) {
+        const b = stashRead(name);
+        if (!b) { sendNotification("no backup saved yet", false); return; }
+        if (name !== "stash_undo") stashSave("stash_undo");
+        if (!stashApply(b)) return;
+        console.log("[stash] loaded " + name + ", " + b.n + " items");
+        sendNotification("stash restored, " + b.n + " items", false);
+    }
+    function setScales(items, size) {                                // the items and everything inside them
+        const Item = acCls("API.ApiUserLoadoutItem"), off = f => Item.field(f).offset - Il2Cpp.Object.headerSize;
+        const scaleAt = off("scaleModifier"), kidsAt = off("children"), first = items.elements.handle, step = items.elementSize;
+        for (let i = 0; i < items.length; i++) {
+            const p = first.add(i * step), kids = p.add(kidsAt).readPointer();
+            p.add(scaleAt).writeS32(size);
+            if (!kids.isNull()) setScales(new Il2Cpp.Array(kids), size);
+        }
+    }
+    function stashResize(size, word) {
+        if (!stashSave("stash_undo")) { sendNotification("your stash is empty", false); return; }
+        if (stashApply(stashRead("stash_undo"), items => setScales(items, size))) sendNotification("everything in your stash is " + word + " now", false);
+    }
+    function stashBackup() {
+        const n = stashSave("stash_backup");
+        console.log("[stash] backup " + stashFile("stash_backup") + ", " + n + " items");
+        sendNotification(n ? "stash backed up, " + n + " items" : "stash is empty, kept your old backup", false);
+    }
+    // --- broom machines. A broom is a BoxFan: while on it pushes the item it's glued to (or whoever holds that) toward its
+    // own +z, and glued items get their trigger from the item they're stuck to, so one trigger starts them all. ---
+    // each part: [x, y, z, points up?], in metres from the broom you hold
+    const BROOM_MACHINES = {
+        // 4 brooms forward; the upright one cancels gravity (200 x 1.25 of lift against 9.8 x 20 kg), more than one shoots you up
+        "Flying Machine": [[-0.16, 0, 0], [0.16, 0, 0], [0, -0.16, 0], [0, 0, 0.4, true]],
+        "Rocket Broom": [0, 1, 2, 3, 4, 5, 6, 7].map(i => [0.18 * Math.cos(i * Math.PI / 4), 0.18 * Math.sin(i * Math.PI / 4), 0]),
+    };
+    const glueBuilt = {};
+    function glueParts(name, broom, goop) {                          // broom > goop > broom, like gluing it by hand
+        if (glueBuilt[name]) return glueBuilt[name];
+        const Item = acCls("API.ApiUserLoadoutItem"), Stuck = acCls("API.ApiUserLoadoutStuckChild"), Single = Il2Cpp.corlib.class("System.Single");
+        const off = (c, f) => c.field(f).offset - Il2Cpp.Object.headerSize;
+        const keep = a => { a.object.ref(true); return a; };         // built once and reused, never freed
+        const floats = v => keep(Il2Cpp.array(Single, v)).handle;
+        const put = (arr, i, str, pos, rot) => {                     // subParentID 0 = the item's main body
+            const p = arr.elements.handle.add(i * arr.elementSize);
+            p.add(off(Stuck, "item")).writePointer(str);
+            p.add(off(Stuck, "pos")).writePointer(floats(pos));
+            p.add(off(Stuck, "rot")).writePointer(floats(rot));
+            p.add(off(Stuck, "posePos")).writePointer(floats([0, 0, 0]));
+            p.add(off(Stuck, "poseRot")).writePointer(floats([0, 0, 0, 1]));
+            return p.add(off(Stuck, "item"));
+        };
+        const parts = BROOM_MACHINES[name], goops = keep(Il2Cpp.array(Stuck, parts.length));
+        parts.forEach(([x, y, z, up], i) => {
+            const on = keep(Il2Cpp.array(Stuck, 1)), half = [x / 2, y / 2, z / 2];
+            put(on, 0, broom.str, half, up ? [-Math.SQRT1_2, 0, 0, Math.SQRT1_2] : [0, 0, 0, 1]);
+            put(goops, i, goop.str, half, [0, 0, 0, 1]).add(off(Item, "stuckChildren")).writePointer(on.handle);
+        });
+        return glueBuilt[name] = goops;
+    }
+    function broomMachine(name, toStash) {
+        const all = savableItems(), broom = all.find(i => i.id === "item_broom"), goop = all.find(i => i.id === "item_goop");
+        if (!broom || !goop) { sendNotification("this version has no broom or goop", false); return; }
+        const item = { str: broom.str, stuck: glueParts(name, broom, goop) };
+        if (toStash) { sendNotification(stashAdd([item]) ? name + " is in your stash" : "stash is full", false); return; }
+        const net = spawnItemPrefab("item_broom", leftHandTransform.method("get_position").invoke(), identityQuaternion);
+        if (!net || net.isNull()) { sendNotification("broom spawn failed", false); return; }
+        // same steps the game uses for an item poured out of a bag
+        const Item = acCls("API.ApiUserLoadoutItem"), off = f => Item.field(f).offset - Il2Cpp.Object.headerSize;
+        const pins = [], pin = o => { pins.push(o.ref(true)); return o; };
+        try {
+            const box = Il2Cpp.array(Item, 1), p = box.elements.handle;
+            pin(box.object);
+            p.add(off("itemID")).writePointer(item.str);
+            p.add(off("stuckChildren")).writePointer(item.stuck.handle);
+            const root = pin(acCls("GrabbableItemState").parent.image.class("SpatialSys.ObservableState.TempStateRoot`1").inflate(acCls("GrabbableItemState")).alloc());
+            root.method(".ctor", 1).invoke(ptr(0));
+            const state = root.field("<state>k__BackingField").value;
+            state.method("FromAPI", 5).invoke(new Il2Cpp.ValueType(p, Item.type), 1, false, true, true);
+            net.method("GetComponentInChildren", 2).invoke(GBIClass.type.object, true).method("Deserialize", 5).invoke(state, false, false, false, false);
+        } finally { pins.forEach(h => h.free()); }
+        console.log("[broom] spawned " + name);
+        sendNotification(name + " spawned, grab the middle broom and press trigger", false);
+    }
+    // the push is worked out by whoever holds the broom, so changing it here is enough
+    const fanPower = new Map();                                      // fan -> its normal power
+    let fanNext = 0;
+    function strongBrooms(on) {
+        if (on && Date.now() < fanNext) return;
+        fanNext = Date.now() + 2000;
+        const f = o => o.field("_heldBasePowerForce");
+        for (const o of __scan(acCls("BoxFan"))) {
+            const k = o.handle.toString(), now = f(o).value, was = fanPower.get(k), ours = was !== undefined && Math.abs(now - was * 3) < 0.1;
+            if (on && !ours) { fanPower.set(k, now); f(o).value = now * 3; }
+            else if (!on && ours) f(o).value = was;
+        }
+        if (!on) fanPower.clear();
+    }
+    // --- pets: the server owns the real list. These are only added to this client's copy, and their ids aren't GUIDs, so
+    // the game never asks the server about them. The game drops them whenever it reloads the list, so they get put back. ---
+    const petsState = () => acCls("App").method("get_state").invoke().method("get_user").invoke().method("get_pets").invoke();
+    let petList = null, petNext = 0;
+    function allPets() {                                             // every species in every rarity it has a look for
+        if (petList) return petList;
+        const values = n => acCls(n).fields.filter(f => f.isStatic).map(f => f.value);
+        const sheet = acCls("PetDataSheet").method("get_instance").invoke(), names = acCls("PetRarityNames").method("Get");
+        const tiers = values("PetRarity").map(t => ({ t, name: names.invoke(t).content })), species = values("PetSpeciesID"), out = [];
+        acCls("PetPassives").method("get_all").invoke();             // makes sure the list below is filled in
+        const passives = acCls("PetPassives").field("ALL").value;
+        for (let i = 0; i < species.length; i++) {
+            const pet = sheet.method("GetBySpeciesID").invoke(species[i]);
+            if (!pet || pet.isNull()) continue;
+            const itemID = pet.field("itemID").value.content;
+            tiers.forEach((t, r) => {
+                const look = pet.method("GetVariant", 1).invoke(t.t);
+                if (!look || look.isNull()) return;
+                const passive = passives.length ? passives.get(out.length % passives.length).field("id").value.content : "";
+                out.push({ id: "mod_pet_" + i + "_" + r, itemID, rarity: t.name, r, eye: out.length % 6, passive });
+            });
+        }
+        if (out.length) petList = out;
+        return out;
+    }
+    function addPet(pet) {
+        const Api = acCls("API.ApiUserPet"), off = f => Api.field(f).offset - Il2Cpp.Object.headerSize;
+        const box = Il2Cpp.array(Api, 1), p = box.elements.handle, pin = box.object.ref(true);
+        try {
+            p.add(off("id")).writePointer(Il2Cpp.string(pet.id).handle);
+            p.add(off("speciesID")).writePointer(Il2Cpp.string(pet.itemID).handle);
+            p.add(off("rarity")).writePointer(Il2Cpp.string(pet.rarity).handle);
+            p.add(off("eyeShape")).writeS32(pet.eye);
+            p.add(off("passiveID")).writePointer(Il2Cpp.string(pet.passive).handle);
+            const act = acCls("AddMintedPetAction").alloc();
+            act.method(".ctor", 4).invoke(new Il2Cpp.ValueType(p, Api.type), 0, ptr(0), ptr(0));   // 0 = not summoned; no resolver = the game's own
+            runAction(act);
+        } finally { pin.free(); }
+    }
+    const hasPet = (st, id) => st.method("get_all").invoke().method("ContainsKey").invoke(Il2Cpp.string(id));
+    function petsTick() {
+        if (Date.now() < petNext) return;
+        petNext = Date.now() + 500;
+        const st = petsState();
+        if (!st.method("get_isReady").invoke()) return;              // still loading the real list
+        const missing = allPets().filter(p => !hasPet(st, p.id));
+        missing.slice(0, 12).forEach(addPet);                        // a few at a time, each one redraws the pet machine
+        if (missing.length && missing.length <= 12) { console.log("[pets] added all " + petList.length); sendNotification("all " + petList.length + " pets are in your pet machine", false); }
+    }
+    function summonRarePet() {
+        const st = petsState(), best = allPets().filter(p => p.r === Math.max(...petList.map(x => x.r)));
+        if (!st.method("get_isReady").invoke() || !best.length) { sendNotification("pets aren't loaded yet, try again in a bit", false); return; }
+        const pick = best[randInt(0, best.length - 1)];
+        if (!hasPet(st, pick.id)) addPet(pick);
+        petSummon = { pick, until: Date.now() + 5000 };              // the add lands a frame later
+    }
+    let petSummon = null;
+    function petSummonTick() {
+        const { pick, until } = petSummon, st = petsState();
+        if (!hasPet(st, pick.id)) { if (Date.now() > until) { petSummon = null; sendNotification("the pet didn't load", false); } return; }
+        petSummon = null;
+        const Sum = acCls("PetSummoner"), pet = st.method("get_all").invoke().method("get_Item").invoke(Il2Cpp.string(pick.id));
+        const ok = Sum.method("TrySummon", 7).invoke(Sum.method("ResolveChassis").invoke(), pet, leftHandTransform.method("get_position").invoke(), identityQuaternion, zeroVector, zeroVector, 0);
+        console.log("[pets] summon " + pick.rarity + " " + pick.itemID + ": " + ok);
+        sendNotification(ok ? pick.rarity + " pet summoned" : "couldn't summon it here", false);
+    }
     function spawnGiveawayBag() {
         try {
             const spawnPos = leftHandTransform.method("get_position").invoke();
             const bagIDs = ["item_backpack_large_clover", "item_backpack_large_basketball", "item_backpack_large_base"];
             const bagResult = spawnItemPrefab(bagIDs[randInt(0, bagIDs.length - 1)], spawnPos, identityQuaternion);
             if (!bagResult || bagResult.isNull()) return null;
-            const bagGBO = bagResult.method("GetComponent", 1).inflate(GBOClass).invoke();
+            const bagGBO = __gen(bagResult, "GetComponent", 1, GBOClass).invoke();
             if (bagGBO && !bagGBO.isNull()) {
                 bagGBO.method("set_scaleModifier").invoke(randInt(-50, 50));
                 bagGBO.method("set_colorHue").invoke(randInt(-127, 127));
@@ -2083,7 +2683,7 @@ for (let i = 0; i < allPlayers.length; i++) {
             tf.method("SetParent", 2).invoke(NULL, true);
         } catch (_) { }
         try {
-            const rb = obj.method("GetComponent", 1).inflate(Rigidbody).invoke();
+            const rb = __gen(obj, "GetComponent", 1, Rigidbody).invoke();
             if (rb && !rb.isNull()) {
                 rb.method("set_isKinematic").invoke(false);
                 try { rb.method("WakeUp").invoke(); } catch (_) { }
@@ -2139,6 +2739,7 @@ for (let i = 0; i < allPlayers.length; i++) {
     function updateFollowedPrefab() {
         updateFollowedPrefabByName(prefabList[prefabIndex]);
     }
+    let followedMobRetry = 0;
     function clearFollowedMob() {
         try { despawnNetworkThing(followedMobObject); } catch (_) { }
         followedMobObject = null;
@@ -2148,7 +2749,7 @@ for (let i = 0; i < allPlayers.length; i++) {
     function findClosestMobToPosition(position, preferredName = null) {
         try {
             if (!MobControllerBase) return null;
-            const allMobs = Object.method("FindObjectsByType", 1).inflate(MobControllerBase).invoke(0);
+            const allMobs = __scan(MobControllerBase);
             let nearest = null;
             let nearestDist = Number.MAX_SAFE_INTEGER;
             for (let i = 0; i < allMobs.length; i++) {
@@ -2179,8 +2780,11 @@ for (let i = 0; i < allPlayers.length; i++) {
     function updateFollowedMobWithOffset(zOffset = 0.0) {
         const name = mobIDs[mobIndex];
         if (!name) return;
-        if (!followedMobObject || followedMobObject.isNull() || followedMobName !== name) {
+        if (!__alive(followedMobObject) || followedMobName !== name) {
+            followedMobObject = __alive(followedMobObject) ? followedMobObject : null;
             clearFollowedMob();
+            if (time < followedMobRetry) return;
+            followedMobRetry = time + 1;
             const spawnPos = getRightHandFollowPosition(zOffset);
             const spawnRot = rightHandTransform.method("get_rotation").invoke();
             const spawned = spawnMobAtPos(name, spawnPos, spawnRot);
@@ -2205,11 +2809,10 @@ for (let i = 0; i < allPlayers.length; i++) {
                 return null;
             const sources = runner.field("_config").value.field("PrefabTable").value.field("_sources").value;
             const count = sources.method("get_Count").invoke();
-            for (let i = 0; i < count; i++) {
+            for (let i = __prefabIndex(sources, count, prefabName); i >= 0; i = -1) {
                 try {
                     const source = sources.method("get_Item").invoke(i);
-                    const desc = source.method("get_Description").invoke().toString();
-                    if (desc.includes(prefabName)) {
+                    {
                         const no = source.method("WaitForResult").invoke();
                         if (!no || no.isNull())
                             return null;
@@ -2842,7 +3445,7 @@ new ButtonInfo({
                     trySetMasterClient();
                 },
                 isTogglable: false,
-                toolTip: "Attempts to make you the current masterclient/host."
+                toolTip: "Tries to make you the lobby's master client."
             }),
             new ButtonInfo({
                 buttonText: "Log Held Item Modifiers",
@@ -2984,7 +3587,7 @@ new ButtonInfo({
                     netplayer.method("set_displayName").invoke(Il2Cpp.string("hi"));
                 },
                 isTogglable: true,
-                toolTip: "self explanatory"
+                toolTip: "Sets your name to: hi"
             }),
             new ButtonInfo({
                 buttonText: "set name to oxygen",
@@ -2993,8 +3596,8 @@ new ButtonInfo({
                     netplayer.method("set_displayName").invoke(Il2Cpp.string("oxygen real"));
                 },
                 isTogglable: true,
-                enabled: true,
-                toolTip: "self explanatory"
+                enabled: false,
+                toolTip: "Sets your name to: oxygen real"
             }),
         ],
         [
@@ -3007,7 +3610,7 @@ new ButtonInfo({
             new ButtonInfo({
                 buttonText: "TFly",
                 method: () => {
-                    const rb = GTPlayer.method("GetComponent", 1).inflate(Rigidbody).invoke();
+                    const rb = __gen(GTPlayer, "GetComponent", 1, Rigidbody).invoke();
                     if (!rb)
                         return;
                     if (rightTrigger) {
@@ -3022,12 +3625,12 @@ new ButtonInfo({
                     }
                 },
                 isTogglable: true,
-                toolTip: "Hold triggers to fly where your hands point"
+                toolTip: "Hold a trigger to push yourself where that hand points."
             }),
             new ButtonInfo({
                 buttonText: "BFly",
                 method: () => {
-                    const rb = GTPlayer.method("GetComponent", 1).inflate(Rigidbody).invoke();
+                    const rb = __gen(GTPlayer, "GetComponent", 1, Rigidbody).invoke();
                     if (!rb)
                         return;
                     if (rightSecondary) {
@@ -3038,7 +3641,7 @@ new ButtonInfo({
 
                 },
                 isTogglable: true,
-                toolTip: "Hold triggers to fly where your hands point"
+                toolTip: "Hold B to push yourself where your right hand points."
             }),
             new ButtonInfo({
                     buttonText: "uhh flying",
@@ -3162,7 +3765,7 @@ new ButtonInfo({
                             }
                         } catch (e) { }
                     },
-                    toolTip: "Hold b to fly. Hold BOTH triggers for a massive speed boost."
+                    toolTip: "Hold B to fly where your left hand points (hold right trigger too: right hand)."
                 }),
 
                 // --- ADD THIS BUTTON TO CHANGE SPEED ---
@@ -3174,7 +3777,7 @@ new ButtonInfo({
                         const speedNames = ["Slow", "Medium", "FAST", "NUCLEAR"];
                         sendNotification("Fly Speed: " + speedNames[flySpeedIndex], false);
                     },
-                    toolTip: "Switch between 10, 25, 60, and 150 speed."
+                    toolTip: "Next fly speed: slow, medium, fast, nuclear."
                 }),
                 new ButtonInfo({
     buttonText: "noclip (click B)",
@@ -3192,7 +3795,7 @@ new ButtonInfo({
         } catch(e) {}
         sendNotification("Noclip Mod Disabled.", false, 2);
     },
-    toolTip: "When ON, press the B button on your controller to pass through walls."
+    toolTip: "Press B to switch walking through walls on and off."
 }),
 new ButtonInfo({
     buttonText: "platforms",
@@ -3252,7 +3855,7 @@ new ButtonInfo({
             leftPlatformLatched = false;
         }
     },
-    toolTip: "Hold Grip to spawn a platform under your hand. Rotate your hand to tilt the platform."
+    toolTip: "Hold grip for a platform under that hand."
 }),
             new ButtonInfo({
                 buttonText: "Long Arms",
@@ -3331,10 +3934,20 @@ new ButtonInfo({
                 buttonText: "invincible",
                 method: () => {
                     const localcontroller = PlayerController.method("get_instance").invoke();
+                    if (!__alive(localcontroller)) return;
+                    // the game's own dev switch: hits do nothing while it's on. Reviving turns it back off, so it's checked every frame
+                    if (!localcontroller.method("get_isInvincible").invoke()) localcontroller.method("set_isInvincible").invoke(true);
+                    // some effects take health without a hit
                     if (localcontroller.method("get_healthLost").invoke() !== 0) localcontroller.method("set_healthLost").invoke(0);
                 },
+                enableMethod: () => { invincibleOn = true; blockInstantKills(); },
+                disableMethod: () => {
+                    invincibleOn = false;
+                    const localcontroller = PlayerController.method("get_instance").invoke();
+                    if (__alive(localcontroller)) localcontroller.method("set_isInvincible").invoke(false);
+                },
                 isTogglable: true,
-                toolTip: "Keeps your health full (resets lost health every frame)."
+                toolTip: "nothing can hurt or kill you, except kill zones like falling out of the map"
             }),
             new ButtonInfo({
                 buttonText: "no red watch test",
@@ -3349,7 +3962,7 @@ new ButtonInfo({
                     LocalPlayer.method("set_isWanted").invoke(false);
                 },
                 isTogglable: true,
-                toolTip: "hi"
+                toolTip: "Keeps you from being wanted."
             }),
         ],
         [
@@ -3489,7 +4102,7 @@ new ButtonInfo({
                             console.error("Randomizer Error: " + e);
                         }
                     },
-                    toolTip: "Hold an item and pull Trigger to randomize its Hue, Saturation, and Scale."
+                    toolTip: "Hold a trigger: held items get random color and size."
                 }),
             new ButtonInfo({
                 buttonText: "Custom hue Held Item",
@@ -3507,24 +4120,16 @@ new ButtonInfo({
                         const grabbable = itemAnchor.method("get_grabbableObject").invoke();
                         if (!grabbable)
                             return;
-                        if (rightGrab) {
-                            scaleVal++;
-                            if (hueVal > 127)
-                                hueVal = -127;
-                        }
-                        if (leftGrab) {
-                            scaleVal--;
-                            if (hueVal < -127)
-                                hueVal = 127;
-                        }
-                        grabbable.method("set_colorHue").invoke(scaleVal);
+                        if (rightGrab && ++hueVal > 127) hueVal = -127;
+                        if (leftGrab && --hueVal < -127) hueVal = 127;
+                        grabbable.method("set_colorHue").invoke(hueVal);
                     }
                     catch (e) {
                         console.error(e);
                     }
                 },
                 isTogglable: true,
-                toolTip: "Hold A to increase, grip to decrease scale of held item."
+                toolTip: "Left hand item: right grip = hue up, left grip = hue down."
             }),
             new ButtonInfo({
                 buttonText: "Custom saturation Held Item",
@@ -3542,24 +4147,16 @@ new ButtonInfo({
                         const grabbable = itemAnchor.method("get_grabbableObject").invoke();
                         if (!grabbable)
                             return;
-                        if (rightGrab) {
-                            satVal++;
-                            if (satVal > 127)
-                                scaleVal = -127;
-                        }
-                        if (leftGrab) {
-                            satVal--;
-                            if (satVal < -127)
-                                scaleVal = 127;
-                        }
-                        grabbable.method("set_colorSaturation").invoke(scaleVal);
+                        if (rightGrab && ++satVal > 127) satVal = -127;
+                        if (leftGrab && --satVal < -127) satVal = 127;
+                        grabbable.method("set_colorSaturation").invoke(satVal);
                     }
                     catch (e) {
                         console.error(e);
                     }
                 },
                 isTogglable: true,
-                toolTip: "Hold A to increase, grip to decrease scale of held item."
+                toolTip: "Left hand item: right grip = saturation up, left grip = down."
             }),
             new ButtonInfo({
                 buttonText: "Custom Scale Held Item",
@@ -3594,7 +4191,7 @@ new ButtonInfo({
                     }
                 },
                 isTogglable: true,
-                toolTip: "Hold A to increase, grip to decrease scale of held item."
+                toolTip: "Left hand item: right grip = bigger, left grip = smaller."
             }),
             new ButtonInfo({
                 buttonText: "Rainbow Held Item",
@@ -3636,7 +4233,7 @@ new ButtonInfo({
                     }
                 },
                 isTogglable: true,
-                toolTip: "Hold A to increase, grip to decrease hue of held item."
+                toolTip: "Left hand item: right grip / left grip cycle the color."
             }),
             new ButtonInfo({
                 buttonText: "Rainbow All Items",
@@ -3660,9 +4257,7 @@ new ButtonInfo({
                             if (satVal > 127)
                                 satVal = -127;
                         }
-                        if (frameCount % 60 == 0 || !cachedItems) {
-                            cachedItems = Object.method("FindObjectsByType", 1).inflate(GBOClass).invoke(0);
-                        }
+                        if (frameCount % 5 == 0) cachedItems = __scan(GBOClass);
                         if (frameCount % 5 != 0)
                             return;
                         if (cachedItems) {
@@ -3680,7 +4275,7 @@ new ButtonInfo({
                     }
                 },
                 isTogglable: true,
-                toolTip: "Hold grip to cycle rainbow on all items."
+                toolTip: "Right grip / left grip cycle the color of every item."
             }),
             new ButtonInfo({
                 buttonText: "random Held Item",
@@ -3729,7 +4324,7 @@ new ButtonInfo({
                     }
                 },
                 isTogglable: true,
-                toolTip: "Hold A to increase, grip to decrease hue of held item."
+                toolTip: "Left hand item: right grip / left grip cycle color and size together."
             }),
             new ButtonInfo({
                 buttonText: "Custom Scale Held Item",
@@ -3804,9 +4399,7 @@ new ButtonInfo({
                             if (scaleVal > 127)
                                 scaleVal = -127;
                         }
-                        if (frameCount % 60 == 0 || !cachedItems) {
-                            cachedItems = Object.method("FindObjectsByType", 1).inflate(GBOClass).invoke(0);
-                        }
+                        if (frameCount % 5 == 0) cachedItems = __scan(GBOClass);
                         if (frameCount % 5 != 0)
                             return;
                         if (cachedItems) {
@@ -3825,17 +4418,13 @@ new ButtonInfo({
                     }
                 },
                 isTogglable: true,
-                toolTip: "Hold grip to cycle rainbow on all items."
+                toolTip: "Right grip / left grip cycle color and size of every item."
             }),
             new ButtonInfo({
                 buttonText: "Huge All Items",
                 method: () => {
                     try {
-                        if (frameCount % 60 == 0 || !cachedItems) {
-                            cachedItems = Object.method("FindObjectsByType", 1)
-                            .inflate(GBOClass)
-                            .invoke(0);
-                        }
+                        if (frameCount % 5 == 0) cachedItems = __scan(GBOClass);
 
                         if (frameCount % 5 != 0)
                             return;
@@ -3884,7 +4473,7 @@ new ButtonInfo({
 
                             const result = __spawnItem(Il2Cpp.string("item_prefab/item_snowball"), spawnPosFinal, finalRot, NULL);
                             if (result && !result.isNull()) {
-                                const g = result.method("GetComponent", 1).inflate(GBOClass).invoke();
+                                const g = __gen(result, "GetComponent", 1, GBOClass).invoke();
                                 if (g && !g.isNull()) {
                                     g.method("set_colorHue").invoke(143);
                                     g.method("set_colorSaturation").invoke(56);
@@ -3914,7 +4503,8 @@ new ButtonInfo({
                 buttonText: "Spawn Items",
                 method: () => {
                     const handTransform = rightHandTransform;
-                    if (rightSecondary && rightGrab) {
+                    if (rightSecondary && rightGrab && time > itemGunDelay) {
+                        itemGunDelay = time + getItemSpawnDelay();
                         try {
                             const result = __spawnItem(Il2Cpp.string("item_prefab/" + itemIDs[itemIndex]), handTransform.method("get_position").invoke(), handTransform.method("get_rotation").invoke(), 
                             // @ts-ignore
@@ -3957,7 +4547,7 @@ new ButtonInfo({
                         if (!grabbable || grabbable.isNull())
                             return;
                         let itemIDStr = "item_treestick";
-                        const grabbableItem = grabbable.method("GetComponent", 1).inflate(GBIClass).invoke();
+                        const grabbableItem = __gen(grabbable, "GetComponent", 1, GBIClass).invoke();
                         if (grabbableItem && !grabbableItem.isNull()) {
                             const idObj = grabbableItem.method("get_itemID").invoke();
                             if (idObj && !idObj.isNull())
@@ -3969,7 +4559,7 @@ new ButtonInfo({
                         NULL);
                         if (!result || result.isNull())
                             return;
-                        const spawnedGrabbable = result.method("GetComponent", 1).inflate(GBOClass).invoke();
+                        const spawnedGrabbable = __gen(result, "GetComponent", 1, GBOClass).invoke();
                         if (spawnedGrabbable && !spawnedGrabbable.isNull()) {
                             spawnedGrabbable.method("set_scaleModifier").invoke(rand(-128, 127));
                             spawnedGrabbable.method("set_colorHue").invoke(rand(-127, 127));
@@ -4051,7 +4641,7 @@ new ButtonInfo({
                         }
                     },
                     isTogglable: true,
-                    toolTip: "Launches selected item with random effects."
+                    toolTip: "Hold B to shoot the picked item with random looks."
                 }),
                 new ButtonInfo({
     buttonText: "entirely randomized item launcher (launches literally random items)",
@@ -4086,7 +4676,7 @@ new ButtonInfo({
 
             if (!result || result.isNull()) return;
 
-            const spawnedGrabbable = result.method("GetComponent", 1).inflate(GBOClass).invoke();
+            const spawnedGrabbable = __gen(result, "GetComponent", 1, GBOClass).invoke();
             if (!spawnedGrabbable || spawnedGrabbable.isNull()) return;
 
             // 4. NETWORK SYNC: Request Authority so others see the launch
@@ -4111,7 +4701,7 @@ new ButtonInfo({
             
             if (velMethod) velMethod.invoke(velocity);
             else {
-                const rb = result.method("GetComponent", 1).inflate(Rigidbody).invoke();
+                const rb = __gen(result, "GetComponent", 1, Rigidbody).invoke();
                 if (rb && !rb.isNull()) {
                     rb.method("set_isKinematic").invoke(false);
                     try { rb.method("WakeUp").invoke(); } catch (_) { }
@@ -4146,7 +4736,7 @@ new ButtonInfo({
                                 pos, identityQuaternion, NULL
                             );
                             if (!result || result.handle.isNull()) return;
-                            const g = result.method("GetComponent", 1).inflate(GBOClass).invoke();
+                            const g = __gen(result, "GetComponent", 1, GBOClass).invoke();
                             if (g && !g.isNull()) {
                                 g.method("set_colorHue").invoke(rand(-120, 120));
                                 g.method("set_colorSaturation").invoke(rand(-127, 127));
@@ -4157,7 +4747,7 @@ new ButtonInfo({
                             }
                         } catch (e) { console.error("sperm error:", e); }
                     },
-                    toolTip: "Spawns white snowballs in a stream (hold right grip)."
+                    toolTip: "Hold right grip + trigger to shoot big colored snowballs."
                 }),
                 new ButtonInfo({
                     buttonText: "quiver giveaway (15 items)",
@@ -4168,6 +4758,66 @@ new ButtonInfo({
                     },
                     isTogglable: true, toolTip: "Spawns a random closed quiver with up to 15 items."
                 }),
+                new ButtonInfo({ buttonText: "Shield", isTogglable: true, toolTip: "blocks stun, hits, knockback, teleports and stinky on you (also blocks your own teleport mods)",
+                    enableMethod: () => { shieldOn = true; blockrpc(); }, disableMethod: () => { shieldOn = false; } }),
+                new ButtonInfo({ buttonText: "Arena Items Stay", isTogglable: true, toolTip: "arena items don't despawn",
+                    enableMethod: () => { arenaKeep = true; try { ArenaItemKilla(); } catch (e) { console.log("arena: " + e); } }, disableMethod: () => { arenaKeep = false; } }),
+                new ButtonInfo({ buttonText: "Ammo Bag", isTogglable: false, toolTip: "bag with 30 ammo (revolver, shotgun, rpg)",
+                    method: () => { const n = spawnStuffedBag(["item_revolver_ammo", "item_shotgun_ammo", "item_rpg_ammo", "item_rpg_ammo_egg", "item_rpg_ammo_spear"], 60);  } }),
+                new ButtonInfo({ buttonText: "Loot Bag", isTogglable: false, toolTip: "dragon bag with 30 of the most valuable fish, about 105k to sell",
+                    method: () => stashRun(() => spawnMoneyBag()) }),
+                new ButtonInfo({ buttonText: "Fill Selling Machine", isTogglable: false, toolTip: "puts 3 full money bags in the closest selling machine, about 315k",
+                    method: () => stashRun(fillSellMachine) }),
+                new ButtonInfo({ buttonText: "Selected Item Bag", isTogglable: false, toolTip: "bag with 30 of the item picked in Selected",
+                    method: () => { const n = spawnStuffedBag([itemIDs[itemIndex]], 60);  } }),
+                new ButtonInfo({ buttonText: "Random Mega Bag", isTogglable: false, toolTip: "bag with 30 random items",
+                    method: () => { const n = spawnStuffedBag(itemIDs.slice(), 80);  } }),
+                new ButtonInfo({ buttonText: "Unlock All Stash", isTogglable: false, toolTip: "buys the columns with cash (about 880k, use Get 10M Cash first) and unlocks the gold rows for free until you restart",
+                    method: () => { if (!stashBuy) { stashBuy = { id: "", next: 0, until: 0 }; sendNotification("unlocking your stash...", false); } } }),
+                new ButtonInfo({ buttonText: "Stash Money Bags", isTogglable: false, toolTip: "fills your free stash slots with bags full of the most valuable loot",
+                    method: () => stashRun(stashMoneyBags) }),
+                new ButtonInfo({ buttonText: "Stash Best Weapons", isTogglable: false, toolTip: "puts the 24 most expensive weapons in your stash",
+                    method: () => stashRun(stashWeapons) }),
+                new ButtonInfo({ buttonText: "Stash Selected Item", isTogglable: false, toolTip: "fills your free stash slots with the item picked in Selected",
+                    method: () => stashRun(stashSelected) }),
+                new ButtonInfo({ buttonText: "Clear Stash", isTogglable: false, toolTip: "deletes everything in your stash (press twice)",
+                    method: () => stashRun(stashClear) }),
+                new ButtonInfo({ buttonText: "Backup Stash", isTogglable: false, toolTip: "saves a copy of your stash, replaces the last backup",
+                    method: () => stashRun(stashBackup) }),
+                new ButtonInfo({ buttonText: "Restore Stash Backup", isTogglable: false, toolTip: "replaces your stash with the backup",
+                    method: () => stashRun(() => stashLoad("stash_backup")) }),
+                new ButtonInfo({ buttonText: "Undo Stash Change", isTogglable: false, toolTip: "puts back what you had before the last Clear, Restore, Huge, Tiny or Normal",
+                    method: () => stashRun(() => stashLoad("stash_undo")) }),
+                new ButtonInfo({ buttonText: "Huge Stash", isTogglable: false, toolTip: "everything in your stash becomes max size, bag contents too",
+                    method: () => stashRun(() => stashResize(127, "huge")) }),
+                new ButtonInfo({ buttonText: "Tiny Stash", isTogglable: false, toolTip: "everything in your stash becomes tiny, bag contents too",
+                    method: () => stashRun(() => stashResize(-128, "tiny")) }),
+                new ButtonInfo({ buttonText: "Normal Size Stash", isTogglable: false, toolTip: "everything in your stash goes back to normal size",
+                    method: () => stashRun(() => stashResize(0, "normal size")) }),
+                // the outer bag stores every nested item in one table of at most 97: 10 bags x 5 items + 9 bags = 59
+                new ButtonInfo({ buttonText: "Nested Wall Bag", isTogglable: false, toolTip: "10 bags inside each other, 5 huge wall pieces in each (takes about 30 seconds)",
+                    method: () => {
+                        if (pendingBags.some(j => j.nest)) { sendNotification("still making the last one", false); return; }
+                        spawnStuffedBag(["item_castle_wall", "item_castle_wall_ice", "item_castle_tower", "item_castle_archway", "item_backrooms_wall_1m", "item_backrooms_wall_2m", "item_cyberpunk_wall", "item_halloween_wall", "item_halloween_wall_light"], 5, { left: 9, total: 10, prev: null });
+                    } }),
+                new ButtonInfo({ buttonText: "Flying Machine", isTogglable: false, toolTip: "5 brooms glued together, one points up so you float. hold the middle one, trigger turns it on",
+                    method: () => stashRun(() => broomMachine("Flying Machine")) }),
+                new ButtonInfo({ buttonText: "Rocket Broom", isTogglable: false, toolTip: "9 brooms glued together, all pointing forward",
+                    method: () => stashRun(() => broomMachine("Rocket Broom")) }),
+                new ButtonInfo({ buttonText: "Stash Flying Machine", isTogglable: false, toolTip: "puts a flying machine in your stash",
+                    method: () => stashRun(() => broomMachine("Flying Machine", true)) }),
+                new ButtonInfo({ buttonText: "Stash Rocket Broom", isTogglable: false, toolTip: "puts a rocket broom in your stash",
+                    method: () => stashRun(() => broomMachine("Rocket Broom", true)) }),
+                new ButtonInfo({ buttonText: "Strong Brooms", isTogglable: true, toolTip: "brooms and fans you hold push 3x harder",
+                    method: () => strongBrooms(true), disableMethod: () => strongBrooms(false) }),
+                new ButtonInfo({ buttonText: "Unlock All Pets", isTogglable: true, toolTip: "every pet in every rarity in your pet machine while this is on",
+                    enableMethod: () => { petNext = 0; }, method: petsTick }),
+                new ButtonInfo({ buttonText: "Summon Rare Pet", isTogglable: false, toolTip: "summons a random pet of the highest rarity",
+                    method: () => stashRun(summonRarePet) }),
+                new ButtonInfo({ buttonText: "Get 10M Cash", isTogglable: false, toolTip: "adds 10,000,000 to your money",
+                    method: () => { AssemblyCSharp.class("AnimalCompany.GameManager").method("AddPlayerMoney").invoke(int64(10000000)); sendNotification("+10M cash", false); } }),
+                new ButtonInfo({ buttonText: "Get 1M Fishy", isTogglable: false, toolTip: "adds 1,000,000 fishy",
+                    method: () => { AssemblyCSharp.class("AnimalCompany.GameManager").method("AddPlayerFishy").invoke(int64(1000000)); sendNotification("+1M fishy", false); } }),
                 new ButtonInfo({
                     buttonText: "giveaway bags",
                     method: () => {
@@ -4190,13 +4840,9 @@ new ButtonInfo({
                 }),
                 new ButtonInfo({
                     buttonText: "Spawn Ore Quiver",
-                    method: () => {
-                        if (!rightSecondary) return;
-                        const result = spawnOreQuiver();
-                        if (result) sendNotification("Spawned ore quiver with " + result.insertedCount + " ores!", false);
-                    },
-                    isTogglable: true,
-                    toolTip: "Spawns a randomized quiver filled with randomized ores."
+                    method: () => { spawnStuffedBag(ORE_ITEM_IDS, 30); },
+                    isTogglable: false,
+                    toolTip: "Bag with 30 random ores."
                 }),
 new ButtonInfo({
     buttonText: "quiver launcher",
@@ -4219,7 +4865,7 @@ new ButtonInfo({
             if (!result || !result.netObj || result.netObj.isNull()) return;
 
             // 3. LAUNCH PHYSICS
-            const quiverGBO = result.netObj.method("GetComponent", 1).inflate(GBOClass).invoke();
+            const quiverGBO = __gen(result.netObj, "GetComponent", 1, GBOClass).invoke();
             
             if (quiverGBO && !quiverGBO.isNull()) {
                 // Request Authority (Mandatory for newer updates)
@@ -4234,7 +4880,7 @@ new ButtonInfo({
                 
                 if (velMethod) velMethod.invoke(velocity);
                 else {
-                    const rb = result.netObj.method("GetComponent", 1).inflate(Rigidbody).invoke();
+                    const rb = __gen(result.netObj, "GetComponent", 1, Rigidbody).invoke();
                     if (rb && !rb.isNull()) {
                         rb.method("set_isKinematic").invoke(false);
                         try { rb.method("WakeUp").invoke(); } catch (_) { }
@@ -4272,8 +4918,7 @@ new ButtonInfo({
                                 sendNotification("Spawn returned null: " + itemIDs[itemIndex], false);
                             }
                             else {
-                                console.log("\u2713 Spawned item:", itemIDs[itemIndex]);
-                                sendNotification("Spawned: " + itemIDs[itemIndex], false);
+                                                                sendNotification("Spawned: " + itemIDs[itemIndex], false);
                             }
                         }
                         catch (e) {
@@ -4350,7 +4995,7 @@ new ButtonInfo({
                             if (!runner || runner.isNull()) return;
 
                             // Find every GrabbableObject in the scene
-                            const allItems = Object.method("FindObjectsByType", 1).inflate(GBOClass).invoke(0);
+                            const allItems = __scan(GBOClass);
                             let count = 0;
 
                             for (let i = 0; i < allItems.length; i++) {
@@ -4375,7 +5020,7 @@ new ButtonInfo({
                         } catch (e) { console.error("Nuclear Delete Error: " + e); }
                     },
                     isTogglable: false,
-                    toolTip: "Takes authority and deletes EVERY item, including those in players' hands."
+                    toolTip: "Deletes every item right away, even held ones."
                 }),
         ],
         [
@@ -4492,7 +5137,7 @@ new ButtonInfo({
                         const hitCollider = gunData.ray.method("get_collider").invoke();
                         const target = getComponentInParent(hitCollider, NetPlayer);
                         if (!target || target.isNull()) return;
-                        if (tryTeleportNetPlayer(target, TELEPORT_TO_WATER_TOWER)) {
+                        if (tryTeleportNetPlayer(target, TELEPORT_TO_WATERTOWER)) {
                             sendNotification("Teleported target to WaterTower.", false);
                         }
                     } catch (_) { }
@@ -4598,7 +5243,7 @@ new ButtonInfo({
                     }
                 },
                 isTogglable: true,
-                toolTip: "Disintegrates player nearest to gun pointer with ALL VFX (hold grip, pull trigger)"
+                toolTip: "Hold right grip to aim, trigger to send the nearest player to the void with every effect."
             }),
             new ButtonInfo({
                     buttonText: "apply all buffs gun",
@@ -4619,7 +5264,7 @@ new ButtonInfo({
                             } catch (e) { }
                         }
                     },
-                    toolTip: "Shoots a networked buff at a player. Try changing the ID (1, 2, 3...)."
+                    toolTip: "Hold right grip to aim, trigger to give the player a buff (ID 1)."
                 }),
                 new ButtonInfo({
                     buttonText: "haunted house light thingy gun",
@@ -4663,7 +5308,7 @@ new ButtonInfo({
                             }
                         }
                     },
-                    toolTip: "Aim at a flashlight and pull trigger to make it flicker/glitch for everyone."
+                    toolTip: "Hold right grip to aim, trigger to make a flashlight flicker."
                 }),
                 new ButtonInfo({
                     buttonText: "instakill gun",
@@ -4691,7 +5336,7 @@ new ButtonInfo({
                             } catch (e) { }
                         }
                     },
-                    toolTip: "Sends a lethal damage packet to the target player via RPC."
+                    toolTip: "Hold right grip to aim, trigger to kill the player."
                 }),
                 new ButtonInfo({
                     buttonText: "pop balloon gun idk",
@@ -4743,7 +5388,7 @@ new ButtonInfo({
                     method: () => {
                         try {
                             const BoomboxClass = AssemblyCSharp.class("AnimalCompany.Boombox");
-                            const allRadios = Object.method("FindObjectsByType", 1).inflate(BoomboxClass).invoke(0);
+                            const allRadios = __scan(BoomboxClass);
 
                             for (let i = 0; i < allRadios.length; i++) {
                                 const radio = allRadios.get(i);
@@ -4754,7 +5399,7 @@ new ButtonInfo({
                         } catch (e) { }
                     },
                     isTogglable: false,
-                    toolTip: "Toggles every boombox on the map simultaneously."
+                    toolTip: "Switches every boombox on or off."
                 }),
                 new ButtonInfo({
                     buttonText: "unlock/use all doors or machines",
@@ -4762,7 +5407,7 @@ new ButtonInfo({
                         try {
                             // 1. Unlock Duplication Machines
                             const DupClass = AssemblyCSharp.class("AnimalCompany.DuplicationMachine");
-                            const machines = Object.method("FindObjectsByType", 1).inflate(DupClass).invoke(0);
+                            const machines = __scan(DupClass);
                             for (let i = 0; i < machines.length; i++) {
                                 machines.get(i).method("get_Object").invoke().method("RequestStateAuthority").invoke();
                                 machines.get(i).method("RPC_KeycardEnter").invoke();
@@ -4770,7 +5415,7 @@ new ButtonInfo({
 
                             // 2. Unlock High-Hazard Doors
                             const LockDoorClass = AssemblyCSharp.class("AnimalCompany.LockedDoor");
-                            const doors = Object.method("FindObjectsByType", 1).inflate(LockDoorClass).invoke(0);
+                            const doors = __scan(LockDoorClass);
                             for (let i = 0; i < doors.length; i++) {
                                 try { doors.get(i).method("RPC_RequestOpen").invoke(); } catch (_) { }
                             }
@@ -4799,7 +5444,7 @@ new ButtonInfo({
                             } catch (e) { }
                         }
                     },
-                    toolTip: "Forces a held grenade to pull its own pin via RPC."
+                    toolTip: "Hold right grip to aim, trigger to pull the grenade's pin."
                 }),
                 new ButtonInfo({
                     buttonText: "fling gun",
@@ -4830,7 +5475,7 @@ new ButtonInfo({
                             } catch (e) { }
                         }
                     },
-                    toolTip: "Shoots a massive upward force via RPC. Works on players and items."
+                    toolTip: "Hold right grip to aim, trigger to launch the player or item up."
                 }),
                 new ButtonInfo({
                     buttonText: "rainbow player gun",
@@ -4850,7 +5495,7 @@ new ButtonInfo({
                             } catch (e) { }
                         }
                     },
-                    toolTip: "Forces the target player to change color via RPC."
+                    toolTip: "Hold right grip to aim, trigger to change the player's color."
                 }),
                 new ButtonInfo({
                     buttonText: "heavy item gun",
@@ -4877,22 +5522,7 @@ new ButtonInfo({
                                 // We use GBIClass (GrabbableItem) from your Part 1 setup
                                 const gbi = getComponentInParent(hitCollider, GBIClass);
                                 if (gbi && !gbi.isNull()) {
-                                    try {
-                                        // In most of these games, '1.0' is normal weight. 
-                                        // '100.0' usually makes the player unable to move.
-                                        // We try the method first, then the field if method fails.
-                                        const setWeight = tryMethod(gbi, "set_itemWeight", 1) || tryMethod(gbi, "set_weight", 1);
-
-                                        if (setWeight) {
-                                            setWeight.invoke(100.0);
-                                        } else {
-                                            // Fallback: Try to find the field directly if the method name is different
-                                            gbi.field("itemWeight").value = 100.0;
-                                        }
-                                    } catch (_) {
-                                        // If 'itemWeight' isn't the name, we use the dumper to find it
-                                        console.log("Could not find weight field, check dumper for 'weight' name");
-                                    }
+                                    gbi.method("SetMass", 1).invoke(10000.0);
                                 }
 
                                 // Visual Feedback
@@ -4906,7 +5536,7 @@ new ButtonInfo({
                             }
                         }
                     },
-                    toolTip: "Makes ANY object impossible to move or carry (Sets Physics Mass & Inventory Weight)."
+                    toolTip: "Hold right grip to aim, trigger to make the item too heavy to move."
                 }),
                 new ButtonInfo({
                     buttonText: "zero weight gun",
@@ -4926,17 +5556,8 @@ new ButtonInfo({
                                 const gbi = getComponentInParent(hitCollider, GBIClass);
                                 if (gbi && !gbi.isNull()) {
                                     // We try to find the weight setter method (set_itemWeight or set_weight)
-                                    const setWeight = tryMethod(gbi, "set_itemWeight", 1) ||
-                                        tryMethod(gbi, "set_weight", 1);
-
-                                    if (setWeight) {
-                                        setWeight.invoke(0.0);
-                                    } else {
-                                        // Fallback: Try setting the field directly if the method isn't found
-                                        try { gbi.field("itemWeight").value = 0.0; } catch (_) { }
-                                        try { gbi.field("_itemWeight").value = 0.0; } catch (_) { }
-                                        try { gbi.field("_addToPlayerMassWhenHeld").value = false; } catch (_) { }   // 1.104.5
-                                    }
+                                    gbi.method("SetMass", 1).invoke(0.001);
+                                    gbi.field("_addToPlayerMassWhenHeld").value = false;
                                 }
 
                                 // --- PART B: PHYSICS MASS (Throwing) ---
@@ -4957,7 +5578,7 @@ new ButtonInfo({
                             }
                         }
                     },
-                    toolTip: "Point and pull trigger to make any item weigh 0kg (won't slow you down)."
+                    toolTip: "Hold right grip to aim, trigger to make the item weigh nothing."
                 }),
                 new ButtonInfo({
                     buttonText: "max sell gun",
@@ -5014,7 +5635,7 @@ new ButtonInfo({
                             } catch (e) { }
                         }
                     },
-                    toolTip: "Uses the game's Network RPC to set an item's value to 999,999."
+                    toolTip: "Hold right grip to aim, trigger to make the item sell for 999,999."
                 }),
 
             new ButtonInfo({
@@ -5066,7 +5687,7 @@ new ButtonInfo({
                     }
                 },
                 isTogglable: true,
-                toolTip: "Kicks whoever your hand desires."
+                toolTip: "Hold right grip to aim, trigger to kick the player."
             }),
             new ButtonInfo({
                 buttonText: "Stinky Gun",
@@ -5085,7 +5706,7 @@ new ButtonInfo({
                     }
                 },
                 isTogglable: true,
-                toolTip: "Stinkies whoever your hand desires."
+                toolTip: "Hold right grip to aim, trigger to make the player stinky."
             }),
         ],
         [
@@ -5116,73 +5737,47 @@ new ButtonInfo({
                     sendNotification("[MENU] New eject dupe amount: " + ejectDupeAmount, false);
                 },
                 isTogglable: false,
-                toolTip: "Cycles through preset dupe amounts."
+                toolTip: "Next amount for Stash Dupe."
             }),
             new ButtonInfo({
                 buttonText: "Infinite Ammo",
                 enableMethod: () => { weaponHooks(); InfAmmo = true; },
                 disableMethod: () => { InfAmmo = false; },
                 isTogglable: true,
-                toolTip: "Infinite ammo"
+                toolTip: "Guns and jetpack never run out."
             }),
             new ButtonInfo({
                 buttonText: "Rapid Fire",
                 method: () => {
-                    try {
-                        const rapidDelay = getRapidFireDelay();
-                        const player = NetPlayer.method("get_localPlayer").invoke();
-                        if (!player)
-                            return;
-                        const interactor = player.method("GetHandInteractor", 1).invoke(1);
-                        if (!interactor)
-                            return;
-                        const itemAnchor = interactor.field("_itemAnchor").value;
-                        if (!itemAnchor)
-                            return;
-                        const grabbable = itemAnchor.method("get_grabbableObject").invoke();
-                        if (!grabbable)
-                            return;
-                        const interactor2 = player.method("GetHandInteractor", 1).invoke(0);
-                        if (!interactor2)
-                            return;
-                        const itemAnchor2 = interactor2.field("_itemAnchor").value;
-                        if (!itemAnchor2)
-                            return;
-                        const grabbable2 = itemAnchor2.method("get_grabbableObject").invoke();
-                        if (!grabbable2)
-                            return;
-                        if (rightTrigger && time >= lastRapidFireRightTime) {
-                            lastRapidFireRightTime = time + rapidDelay;
-                            grabbable.method("HandleTriggerUse").invoke();
-                        }
-                        if (leftTrigger && time >= lastRapidFireLeftTime) {
-                            lastRapidFireLeftTime = time + rapidDelay;
-                            grabbable2.method("HandleTriggerUse").invoke();
-                        }
-                    }
-                    catch (e) {
-                        console.error(e);
-                    }
+                    const player = NetPlayer.method("get_localPlayer").invoke();
+                    if (!player || player.isNull()) return;
+                    const fire = hand => {
+                        const anchor = player.method("GetHandInteractor", 1).invoke(hand).field("_itemAnchor").value;
+                        const item = anchor && !anchor.isNull() ? anchor.method("get_grabbableObject").invoke() : null;
+                        if (item && !item.isNull()) item.method("HandleTriggerUse").invoke();
+                    };
+                    if (rightTrigger && time >= lastRapidFireRightTime) { lastRapidFireRightTime = time + getRapidFireDelay(); fire(1); }
+                    if (leftTrigger && time >= lastRapidFireLeftTime) { lastRapidFireLeftTime = time + getRapidFireDelay(); fire(0); }
                 },
                 isTogglable: true,
-                toolTip: "Rapid fire any item used with trigger button."
+                toolTip: "Hold trigger: the item in that hand fires over and over."
             }),
             new ButtonInfo({
                 buttonText: "Inf Damage",
                 enableMethod: () => { weaponHooks(); infDamage = true; },
                 disableMethod: () => { infDamage = false; },
                 isTogglable: true,
-                toolTip: "Makes all weapons deal 999999 damage per shot/hit."
+                toolTip: "Your weapons do max damage."
             }),
             new ButtonInfo({
                 buttonText: "No Recoil",
                 enableMethod: () => { weaponHooks(); noRecoil = true; },
                 disableMethod: () => { noRecoil = false; },
                 isTogglable: true,
-                toolTip: "Removes recoil force and spread on all guns (Revolver, Shotgun, Arena guns)."
+                toolTip: "No recoil or spread."
             }),
             new ButtonInfo({
-    buttonText: "VFX gun",
+    buttonText: "VFX gun", toolTip: "Hold right grip to aim, trigger to play the picked VFX.",
     isTogglable: true,
     method: () => {
         if (!rightGrab) return;
@@ -5202,7 +5797,7 @@ new ButtonInfo({
     }
 }),
 new ButtonInfo({
-    buttonText: "spawn VFX at hand boi",
+    buttonText: "spawn VFX at hand boi", toolTip: "Hold right grip + B to play the picked VFX at your hand.",
     isTogglable: true,
     method: () => {
         if (rightGrab && rightSecondary && time > tagGunDelay) {
@@ -5218,7 +5813,7 @@ new ButtonInfo({
     }
 }),
 new ButtonInfo({
-    buttonText: "sfx",
+    buttonText: "sfx", toolTip: "Hold right grip + B to play the picked SFX at your hand.",
     isTogglable: true,
     method: () => {
         // TRIGGER: Hold Right Grip + Right Secondary (B)
@@ -5254,6 +5849,184 @@ new ButtonInfo({
     },
     toolTip: "Aim and pull trigger to play the selected SFX where your laser lands."
 }),
+// ---- world RPC mods (1.104.5) ----
+new ButtonInfo({
+    buttonText: "Fire Gun",
+    isTogglable: true,
+    method: () => worldGun((ray, pos) => acCls("FireManager").method("get_instance").invoke()
+        .method("RPC_IgniteAt").invoke(pos, dmgSrc(), 10, 0, 3, 10.0)),
+    toolTip: "Aim + trigger: sets fire where the laser lands."
+}),
+new ButtonInfo({
+    buttonText: "Extinguish Near Me", isTogglable: false,
+    method: () => {
+        const p = rightHandTransform.method("get_position").invoke();
+        acCls("FireManager").method("get_instance").invoke().method("RPC_ExtinguishInVolume").invoke(p, p, 30.0);
+    },
+    toolTip: "Puts out fires within 30m of your hand."
+}),
+new ButtonInfo({
+    buttonText: "Real Explosion Gun",
+    isTogglable: true,
+    method: () => worldGun((ray, pos) => acCls("ExplosionManager").method("RPC_SpawnExplosion")
+        .invoke(getCurrentRunnerSafe(), boomIdx, pos, dmgSrc(), __rpcInfo()), 0.3),
+    toolTip: "Aim + trigger: spawns the selected Boom explosion through the game's ExplosionManager."
+}),
+new ButtonInfo({
+    buttonText: "Shrink Ray Gun",
+    isTogglable: true,
+    method: () => worldGun((ray, pos) => acCls("NetSessionRPCs").field("_instance").value
+        .method("RPC_FireShrinkRay").invoke(pos, __rpcInfo()), 0.5),
+    toolTip: "Aim + trigger: fires the shrink ray machine's blast at the laser point."
+}),
+new ButtonInfo({
+    buttonText: "Lightning Strike", isTogglable: false,
+    method: () => acEach("ThunderController", t => t.method("RPC_Strike").invoke(1, Math.floor(Math.random() * 256)), "thunder (storm maps only)"),
+    toolTip: "Calls a lightning strike on every thunder controller."
+}),
+new ButtonInfo({
+    buttonText: "Launch Player Gun",
+    isTogglable: true,
+    method: () => playerGun(np => np.method("RPC_LaunchGhost").invoke(ui.vec3(0, 30, 0))),
+    toolTip: "Aim at a player + trigger: launches them up."
+}),
+new ButtonInfo({
+    buttonText: "Trampoline Bounce Gun",
+    isTogglable: true,
+    method: () => playerGun(np => {
+        const t = acAll("Trampoline")[0];
+        if (!t) { sendNotification("place a trampoline first", false); return; }
+        t.method("RPC_BouncePlayer").invoke(playerRefOf(np));
+    }),
+    toolTip: "Aim at a player + trigger: bounces them off a trampoline (needs one spawned anywhere)."
+}),
+new ButtonInfo({
+    buttonText: "Wet Gun",
+    isTogglable: true,
+    method: () => playerGun(np => np.method("RPC_SetWetActive").invoke(15.0)),
+    toolTip: "Aim at a player + trigger: makes them wet for 15s."
+}),
+new ButtonInfo({
+    buttonText: "Tomato Splat Gun",
+    isTogglable: true,
+    method: () => playerGun(np => {
+        const t = acAll("TomatoItem")[0];
+        if (!t) { sendNotification("spawn a tomato first", false); return; }
+        t.method("RPC_Splat").invoke(playerRefOf(np));
+    }),
+    toolTip: "Aim at a player + trigger: tomato splat on them (needs a tomato in the lobby)."
+}),
+new ButtonInfo({
+    buttonText: "Voodoo Prick Gun",
+    isTogglable: true,
+    method: () => playerGun(np => {
+        const v = acAll("VoodooDollItem")[0];
+        if (!v) { sendNotification("spawn a voodoo doll first", false); return; }
+        v.method("RPC_Pricked").invoke(playerRefOf(np), ui.vec3(0, 0.5, 0), aimDir(1), __rpcInfo());
+    }),
+    toolTip: "Aim at a player + trigger: voodoo prick (needs a voodoo doll in the lobby)."
+}),
+new ButtonInfo({
+    buttonText: "Push Gun",
+    isTogglable: true,
+    method: () => worldGun((ray, pos, col) => {
+        const g = getComponentInParent(col, GBOClass);
+        if (g && !g.isNull()) { g.method("RPC_AddExternalForceAtPosition").invoke(aimDir(40), pos, 1); return; }
+        const r = getComponentInParent(col, acCls("NetPhysicsReceiver"));
+        if (r && !r.isNull()) r.method("RPC_ApplyForce").invoke(aimDir(40), pos);
+    }, 0.15),
+    toolTip: "Aim + trigger: shoves items and physics objects away from you."
+}),
+new ButtonInfo({
+    buttonText: "Wireframe Gun",
+    isTogglable: true,
+    method: () => worldGun(ray => {
+        const w = acAll("WireframeGun")[0];
+        if (!w) { sendNotification("spawn a wireframe gun first", false); return; }
+        const a = plugin.gun.aim();
+        w.method("RPC_ShootWireframe").invoke(ui.vec3(a.from[0], a.from[1], a.from[2]), aimDir(1), Math.floor(Math.random() * 4));
+    }, 0.2),
+    toolTip: "Aim + trigger: shoots wireframe shots (needs a wireframe gun in the lobby)."
+}),
+new ButtonInfo({
+    buttonText: "Mob Stun Gun",
+    isTogglable: true,
+    method: () => worldGun((ray, pos, col) => {
+        for (const n of ["MobController", "Monsters.Monster"]) {
+            const m = getComponentInParent(col, acCls(n));
+            if (m && !m.isNull()) { m.method("RPC_Stun").invoke(10.0); return; }
+        }
+    }),
+    toolTip: "Aim at a mob + trigger: stuns it for 10s."
+}),
+new ButtonInfo({
+    buttonText: "Stun All Mobs", isTogglable: false,
+    method: () => { acEach("MobController", m => m.method("RPC_Stun").invoke(10.0), "mobs"); acAll("Monsters.Monster").forEach(m => { try { m.method("RPC_Stun").invoke(10.0); } catch (_) { } }); },
+    toolTip: "Stuns every mob for 10s."
+}),
+new ButtonInfo({
+    buttonText: "Thick Reactor Fog",
+    isTogglable: true,
+    enableMethod: () => acEach("ReactorCoreFogNetObject", f => f.method("RPC_SetFogDensity").invoke(1.0), "reactor fog"),
+    disableMethod: () => acEach("ReactorCoreFogNetObject", f => f.method("RPC_SetFogDensity").invoke(0.0), "reactor fog"),
+    toolTip: "Reactor fog all the way up (off clears it)."
+}),
+new ButtonInfo({
+    buttonText: "Flip Gravity", isTogglable: false,
+    method: () => acEach("EscherPuzzle.GravitySwitcher", g => g.method("RPC_SwitchGravity").invoke(), "gravity switcher (Escher area)"),
+    toolTip: "Flips the Escher puzzle gravity."
+}),
+new ButtonInfo({
+    buttonText: "Play Selected Song", isTogglable: false,
+    method: () => acCls("NetSessionRPCs").method("RequestJukeboxSong").invoke(songIdx),
+    toolTip: "Plays the selected Song on the jukebox."
+}),
+new ButtonInfo({
+    buttonText: "Jukebox Volume Up", isTogglable: false,
+    method: () => acCls("NetSessionRPCs").field("_instance").value.method("RPC_RequestJukeboxVolumeChange").invoke(true, __rpcInfo()),
+    toolTip: "Jukebox volume +1 step."
+}),
+new ButtonInfo({
+    buttonText: "Jukebox Volume Down", isTogglable: false,
+    method: () => acCls("NetSessionRPCs").field("_instance").value.method("RPC_RequestJukeboxVolumeChange").invoke(false, __rpcInfo()),
+    toolTip: "Jukebox volume -1 step."
+}),
+new ButtonInfo({
+    buttonText: "Claim Narrator Mic", isTogglable: false,
+    method: () => acEach("NarratorMic", m => m.method("TryClaim").invoke(), "narrator mic"),
+    toolTip: "Grabs the narrator mic so your voice goes over it."
+}),
+new ButtonInfo({
+    buttonText: "Yeet Board Gun",
+    isTogglable: true,
+    method: () => playerGun(np => {
+        const id = np.method("get_Object").invoke().method("get_Id").invoke().field("Raw").value;
+        acEach("SplineUsernameDisplay", d => d.method("RPC_TriggerYeet").invoke(id), "yeet board");
+    }),
+    toolTip: "Aim at a player + trigger: yeets them on the username board."
+}),
+new ButtonInfo({
+    buttonText: "Yeet Board: My Name", isTogglable: false,
+    method: () => {
+        const n = String(NetPlayer.method("get_localPlayer").invoke().method("get_displayName").invoke().content);
+        acEach("SplineUsernameDisplay", d => d.method("RPC_DisplayUsername").invoke(Il2Cpp.string(n)), "yeet board");
+    },
+    toolTip: "Shows your name on the username board."
+}),
+new ButtonInfo({
+    buttonText: "Bad News",
+    isTogglable: true,
+    enableMethod: () => acEach("NewsroomNewController", c => c.method("RPC_SetBadNews").invoke(true), "newsroom"),
+    disableMethod: () => acEach("NewsroomNewController", c => c.method("RPC_SetBadNews").invoke(false), "newsroom"),
+    toolTip: "Flips the newsroom screen to bad news."
+}),
+new ButtonInfo({
+    buttonText: "Unlock All Cosmetics",
+    isTogglable: true,
+    enableMethod: () => setCosmeticsOwned(true),
+    disableMethod: () => setCosmeticsOwned(false),
+    toolTip: "Your wardrobe shows everything as owned."
+}),
 new ButtonInfo({
     buttonText: "All Items Grabbable",
     enableMethod: () => {
@@ -5264,8 +6037,6 @@ new ButtonInfo({
             try { GBOClass.method("get_forceDisableGrab").implementation = function () { return false; }; } catch (_) { }
             try { GBOClass.method("set_forceDisableGrab").implementation = function (_v) { }; } catch (_) { }
             try { GBOClass.method("CanBeGrabbedBy", 1).implementation = function (_who) { return true; }; } catch (_) { }
-            try { GBOClass.method("get_canBePickedUp").implementation = function () { return true; }; } catch (_) { }
-            try { GBIClass.method("get_canBePickedUp").implementation = function () { return true; }; } catch (_) { }
             try { GBIClass.method("get_canGrab").implementation = function () { return true; }; } catch (_) { }
             try { AssemblyCSharp.class("AnimalCompany.ItemGrabHandle").method("get_canGrab").implementation = function () { return true; }; } catch (_) { }
             
@@ -5281,8 +6052,6 @@ new ButtonInfo({
             try { GBOClass.method("get_forceDisableGrab").implementation = null; } catch (_) { }
             try { GBOClass.method("set_forceDisableGrab").implementation = null; } catch (_) { }
             try { GBOClass.method("CanBeGrabbedBy", 1).implementation = null; } catch (_) { }
-            try { GBOClass.method("get_canBePickedUp").implementation = null; } catch (_) { }
-            try { GBIClass.method("get_canBePickedUp").implementation = null; } catch (_) { }
             try { GBIClass.method("get_canGrab").implementation = null; } catch (_) { }
             try { AssemblyCSharp.class("AnimalCompany.ItemGrabHandle").method("get_canGrab").implementation = null; } catch (_) { }
             
@@ -5449,14 +6218,14 @@ new ButtonInfo({
                     }
                 },
                 isTogglable: true,
-                toolTip: "Whitelisted players can fly by pointing fist (all fingers down)."
+                toolTip: "Whitelisted players fly where they point with their thumb down."
             }),
 new ButtonInfo({
     buttonText: "Whitelist: Orbit Test",
     isTogglable: true,
     method: () => {
         const selectedName = prefabList[prefabIndex];
-        const delta = Time.method("get_deltaTime").invoke();
+        const delta = __dt();
 
         // 1. Loop through everyone you have whitelisted
         for (let i = 0; i < whitelist.length; i++) {
@@ -5570,7 +6339,7 @@ new ButtonInfo({
                                     const no = spawnNetworkPrefab("FlareGunProjectile", hand.method("get_position").invoke(), hand.method("get_rotation").invoke());
                                     if (!no)
                                         continue;
-                                    const rb = no.method("GetComponent", 1).inflate(Rigidbody).invoke();
+                                    const rb = __gen(no, "GetComponent", 1, Rigidbody).invoke();
                                     if (rb && !rb.isNull()) {
                                         rb.method("set_isKinematic").invoke(false);
                                         rb.method("WakeUp").invoke();
@@ -5605,7 +6374,7 @@ new ButtonInfo({
                                     const no = spawnNetworkPrefab("Vehicle_Buggy", hand.method("get_position").invoke(), hand.method("get_rotation").invoke());
                                     if (!no)
                                         continue;
-                                    const rb = no.method("GetComponent", 1).inflate(Rigidbody).invoke();
+                                    const rb = __gen(no, "GetComponent", 1, Rigidbody).invoke();
                                     if (rb && !rb.isNull()) {
                                         rb.method("set_isKinematic").invoke(false);
                                         rb.method("WakeUp").invoke();
@@ -5694,7 +6463,7 @@ new ButtonInfo({
                                     const no = spawnNetworkPrefab("BombController", hand.method("get_position").invoke(), hand.method("get_rotation").invoke());
                                     if (!no)
                                         continue;
-                                    const rb = no.method("GetComponent", 1).inflate(Rigidbody).invoke();
+                                    const rb = __gen(no, "GetComponent", 1, Rigidbody).invoke();
                                     if (rb && !rb.isNull()) {
                                         rb.method("set_isKinematic").invoke(false);
                                         rb.method("WakeUp").invoke();
@@ -5729,7 +6498,7 @@ new ButtonInfo({
                                     const no = spawnNetworkPrefab("ExplosiveEgg", hand.method("get_position").invoke(), hand.method("get_rotation").invoke());
                                     if (!no)
                                         continue;
-                                    const rb = no.method("GetComponent", 1).inflate(Rigidbody).invoke();
+                                    const rb = __gen(no, "GetComponent", 1, Rigidbody).invoke();
                                     if (rb && !rb.isNull()) {
                                         rb.method("set_isKinematic").invoke(false);
                                         rb.method("WakeUp").invoke();
@@ -5888,102 +6657,8 @@ new ButtonInfo({
             new ButtonInfo({
                 buttonText: "Spawn Prefab",
                 method: () => {
-                    try {
-                        const position = rightHandTransform.method("get_position").invoke();
-                        const rotation = rightHandTransform.method("get_rotation").invoke();
-                        const runner = PrefabGen.field("_instance").value.method("get_runner").invoke();
-                        if (!runner || runner.isNull()) {
-                            console.error("runner null");
-                            return;
-                        }
-                        const sources = runner.field("_config").value.field("PrefabTable").value.field("_sources").value;
-                        const count = sources.method("get_Count").invoke();
-                        const name = prefabList[prefabIndex];
-                        let found = false;
-                        for (let i = 0; i < count; i++) {
-                            try {
-                                const source = sources.method("get_Item").invoke(i);
-                                const desc = source.method("get_Description").invoke().toString();
-                                if (desc.includes(name)) {
-                                    const no = source.method("WaitForResult").invoke();
-                                    if (!no || no.isNull()) {
-                                        console.error("prefab null");
-                                        return;
-                                    }
-                                    const makeZeroForType = (type) => {
-                                        if (type.class.isEnum || type.isPrimitive)
-                                            return 0;
-                                        if (!type.class.isValueType)
-                                            return NULL;
-                                        const fields = type.class.fields.filter(f => !f.isStatic);
-                                        if (fields.length === 0)
-                                            return 0;
-                                        return fields.map(f => makeZeroForType(f.type));
-                                    };
-                                    const buildNullableArg = (nullableType, hasValue, value) => {
-                                        const fields = nullableType.class.fields.filter(f => !f.isStatic);
-                                        return fields.map(f => {
-                                            const lname = f.name.toLowerCase();
-                                            if (lname.includes("hasvalue"))
-                                                return hasValue ? 1 : 0;
-                                            if (lname === "value")
-                                                return hasValue ? value : makeZeroForType(f.type);
-                                            return makeZeroForType(f.type);
-                                        });
-                                    };
-                                    const normalizeValue = (type, value) => {
-                                        if (typeof value === "boolean")
-                                            return value ? 1 : 0;
-                                        if (value instanceof Il2Cpp.ValueType) {
-                                            const fields = type.class.fields.filter(f => !f.isStatic);
-                                            if (fields.length === 0)
-                                                return 0;
-                                            return fields.map(f => normalizeValue(f.type, f.bind(value).value));
-                                        }
-                                        if (Array.isArray(value))
-                                            return value.map(v => normalizeValue(type, v));
-                                        return value;
-                                    };
-                                    const buildNullableFromValueType = (nullableType, valueType) => {
-                                        return buildNullableArg(nullableType, true, normalizeValue(valueType.type, valueType));
-                                    };
-                                    let spawnMethod = null;
-                                    for (const m of runner.method("Spawn").overloads()) {
-                                        if (m.parameterCount !== 6 || m.isGeneric)
-                                            continue;
-                                        const p = m.parameters;
-                                        if (p[0].type.name.includes("Fusion.NetworkObject") &&
-                                            p[1].type.name.startsWith("System.Nullable") && p[1].type.name.includes("Vector3") &&
-                                            p[2].type.name.startsWith("System.Nullable") && p[2].type.name.includes("Quaternion") &&
-                                            p[3].type.name.startsWith("System.Nullable") && p[3].type.name.includes("PlayerRef") &&
-                                            p[4].type.name.includes("OnBeforeSpawned") &&
-                                            p[5].type.name.includes("NetworkSpawnFlags")) {
-                                            spawnMethod = m;
-                                            break;
-                                        }
-                                    }
-                                    if (!spawnMethod) {
-                                        console.error("spawn method not found");
-                                        return;
-                                    }
-                                    const posArg = buildNullableFromValueType(spawnMethod.parameters[1].type, position);
-                                    const rotArg = buildNullableFromValueType(spawnMethod.parameters[2].type, rotation);
-                                    const authArg = buildNullableArg(spawnMethod.parameters[3].type, false, makeZeroForType(spawnMethod.parameters[3].type));
-                                    const onBeforeArg = spawnMethod.parameters[4].type.class.isValueType ? makeZeroForType(spawnMethod.parameters[4].type) : NULL;
-                                    spawnMethod.bind(runner).invoke(no, posArg, rotArg, authArg, onBeforeArg, 0);
-                                    sendNotification("Spawned: " + name, false);
-                                    found = true;
-                                    break;
-                                }
-                            }
-                            catch (_) { }
-                        }
-                        if (!found)
-                            sendNotification("Prefab not found: " + name, false);
-                    }
-                    catch (e) {
-                        console.error("SpawnPrefab error: " + e);
-                    }
+                    const no = spawnNetworkPrefab(prefabList[prefabIndex], rightHandTransform.method("get_position").invoke(), rightHandTransform.method("get_rotation").invoke());
+                    if (no && !no.isNull()) sendNotification("Spawned: " + prefabList[prefabIndex], false);
                 },
                 isTogglable: false,
                 toolTip: "Spawns selected prefab at right hand."
@@ -5991,102 +6666,12 @@ new ButtonInfo({
             new ButtonInfo({
                 buttonText: "Prefab Gun",
                 method: () => {
-                    if (!rightGrab)
-                        return;
-                    const gunData = renderGun();
-                    const ray = gunData.ray;
-                    if (!ray || ray.isNull())
-                        return;
-                    if (!rightTrigger)
-                        return;
-                    if (time < mobGunDelay)
-                        return;
+                    if (!rightGrab) return;
+                    const ray = renderGun().ray;
+                    if (!ray || ray.isNull() || !rightTrigger || time < mobGunDelay) return;
                     mobGunDelay = time + getPrefabSpawnDelay();
-                    try {
-                        const position = ray.method("get_point").invoke();
-                        const rotation = identityQuaternion;
-                        const runner = PrefabGen.field("_instance").value.method("get_runner").invoke();
-                        if (!runner || runner.isNull())
-                            return;
-                        const sources = runner.field("_config").value.field("PrefabTable").value.field("_sources").value;
-                        const count = sources.method("get_Count").invoke();
-                        const name = prefabList[prefabIndex];
-                        for (let i = 0; i < count; i++) {
-                            try {
-                                const source = sources.method("get_Item").invoke(i);
-                                const desc = source.method("get_Description").invoke().toString();
-                                if (desc.includes(name)) {
-                                    const no = source.method("WaitForResult").invoke();
-                                    if (!no || no.isNull())
-                                        return;
-                                    const makeZeroForType = (type) => {
-                                        if (type.class.isEnum || type.isPrimitive)
-                                            return 0;
-                                        if (!type.class.isValueType)
-                                            return NULL;
-                                        const fields = type.class.fields.filter(f => !f.isStatic);
-                                        if (fields.length === 0)
-                                            return 0;
-                                        return fields.map(f => makeZeroForType(f.type));
-                                    };
-                                    const buildNullableArg = (nullableType, hasValue, value) => {
-                                        const fields = nullableType.class.fields.filter(f => !f.isStatic);
-                                        return fields.map(f => {
-                                            const lname = f.name.toLowerCase();
-                                            if (lname.includes("hasvalue"))
-                                                return hasValue ? 1 : 0;
-                                            if (lname === "value")
-                                                return hasValue ? value : makeZeroForType(f.type);
-                                            return makeZeroForType(f.type);
-                                        });
-                                    };
-                                    const normalizeValue = (type, value) => {
-                                        if (typeof value === "boolean")
-                                            return value ? 1 : 0;
-                                        if (value instanceof Il2Cpp.ValueType) {
-                                            const fields = type.class.fields.filter(f => !f.isStatic);
-                                            if (fields.length === 0)
-                                                return 0;
-                                            return fields.map(f => normalizeValue(f.type, f.bind(value).value));
-                                        }
-                                        if (Array.isArray(value))
-                                            return value.map(v => normalizeValue(type, v));
-                                        return value;
-                                    };
-                                    const buildNullableFromValueType = (nullableType, valueType) => {
-                                        return buildNullableArg(nullableType, true, normalizeValue(valueType.type, valueType));
-                                    };
-                                    let spawnMethod = null;
-                                    for (const m of runner.method("Spawn").overloads()) {
-                                        if (m.parameterCount !== 6 || m.isGeneric)
-                                            continue;
-                                        const p = m.parameters;
-                                        if (p[0].type.name.includes("Fusion.NetworkObject") &&
-                                            p[1].type.name.startsWith("System.Nullable") && p[1].type.name.includes("Vector3") &&
-                                            p[2].type.name.startsWith("System.Nullable") && p[2].type.name.includes("Quaternion") &&
-                                            p[3].type.name.startsWith("System.Nullable") && p[3].type.name.includes("PlayerRef") &&
-                                            p[4].type.name.includes("OnBeforeSpawned") &&
-                                            p[5].type.name.includes("NetworkSpawnFlags")) {
-                                            spawnMethod = m;
-                                            break;
-                                        }
-                                    }
-                                    if (!spawnMethod)
-                                        return;
-                                    const posArg = buildNullableFromValueType(spawnMethod.parameters[1].type, position);
-                                    const rotArg = buildNullableFromValueType(spawnMethod.parameters[2].type, rotation);
-                                    const authArg = buildNullableArg(spawnMethod.parameters[3].type, false, makeZeroForType(spawnMethod.parameters[3].type));
-                                    const onBeforeArg = spawnMethod.parameters[4].type.class.isValueType ? makeZeroForType(spawnMethod.parameters[4].type) : NULL;
-                                    spawnMethod.bind(runner).invoke(no, posArg, rotArg, authArg, onBeforeArg, 0);
-                                    break;
-                                }
-                            }
-                            catch (_) { }
-                        }
-                    }
-                    catch (e) {
-                        console.error("PrefabGun error: " + e);
-                    }
+                    const no = spawnNetworkPrefab(prefabList[prefabIndex], ray.method("get_point").invoke(), identityQuaternion);
+                    if (no && !no.isNull()) sendNotification("Spawned: " + prefabList[prefabIndex], false);
                 },
                 isTogglable: true,
                 toolTip: "Shoots selected prefab where you aim (hold grip + trigger)."
@@ -6116,7 +6701,7 @@ new ButtonInfo({
                         }
                         if (orbitprefabs.length < 4)
                             spawnorbitobject();
-                        let delta = Time.method("get_deltaTime").invoke();
+                        let delta = __dt();
                         let centerPos = center.method("get_position").invoke();
                         for (let orb of orbiters) {
                             orb.angle += 1.5 * delta;
@@ -6186,7 +6771,7 @@ new ButtonInfo({
             }
         } catch (e) { }
     },
-    toolTip: "Spawns a machine. Wherever you point your laser, the machine glides toward it."
+    toolTip: "Spawns a selling machine. Right grip aims, trigger moves it there."
 }),
 new ButtonInfo({
     buttonText: "moving currently selected prefab",
@@ -6228,15 +6813,15 @@ new ButtonInfo({
                 tf.method("set_position").invoke(nextPos);
 
                 // Disable physics while controlling
-                const rb = controlledPrefab.method("GetComponent", 1).inflate(Rigidbody).invoke();
+                const rb = __gen(controlledPrefab, "GetComponent", 1, Rigidbody).invoke();
                 if (rb) rb.method("set_isKinematic").invoke(true);
             }
         } catch (e) { }
     },
-    toolTip: "Spawns your selected prefab and lets you guide it smoothly with your laser."
+    toolTip: "Spawns the picked prefab. Right grip aims, trigger moves it there."
 }),
 new ButtonInfo({
-    buttonText: "Hold All Mobs",
+    buttonText: "Hold All Mobs", toolTip: "Spawns one of every mob and holds them at your right hand.",
     isTogglable: true,
     enableMethod: () => {
         releaseHeldObjects(heldMobObjects, true);
@@ -6252,7 +6837,7 @@ new ButtonInfo({
     }
 }),
 new ButtonInfo({
-    buttonText: "Hold All Prefabs",
+    buttonText: "Hold All Prefabs", toolTip: "Holds a stack of the picked prefab at your right hand.",
     isTogglable: true,
     enableMethod: () => {
         releaseHeldObjects(heldPrefabObjects, true);
@@ -6390,7 +6975,7 @@ new ButtonInfo({
                         }
                         if (orbitprefabs.length < 4 || orbitPrefabName !== name)
                             spawnorbitobject();
-                        let delta = Time.method("get_deltaTime").invoke();
+                        let delta = __dt();
                         let centerPos = center.method("get_position").invoke();
                         for (let orb of orbiters) {
                             orb.angle += 1.5 * delta;
@@ -6428,7 +7013,7 @@ new ButtonInfo({
                     }
                 },
                 isTogglable: true,
-                toolTip: "hi"
+                toolTip: "Hold right grip + trigger to shoot rockets."
             }),
             new ButtonInfo({
                 buttonText: "boomspear",
@@ -6447,7 +7032,7 @@ new ButtonInfo({
                     }
                 },
                 isTogglable: true,
-                toolTip: "hi"
+                toolTip: "Hold right grip + trigger to shoot boomspears."
             }),
             new ButtonInfo({
                 buttonText: "egg",
@@ -6466,7 +7051,7 @@ new ButtonInfo({
                     }
                 },
                 isTogglable: true,
-                toolTip: "hi"
+                toolTip: "Hold right grip + trigger to shoot egg rockets."
             }),
             new ButtonInfo({
     buttonText: "Cycle Flare Delay",
@@ -6495,7 +7080,7 @@ new ButtonInfo({
                 if (netObj && !netObj.handle.isNull()) {
                     netObj.method("RequestStateAuthority").invoke();
                     
-                    const rb = netObj.method("GetComponent", 1).inflate(Rigidbody).invoke();
+                    const rb = __gen(netObj, "GetComponent", 1, Rigidbody).invoke();
                     if (rb && !rb.isNull()) {
                         rb.method("set_isKinematic").invoke(false);
                         rb.method("WakeUp").invoke();
@@ -6508,7 +7093,7 @@ new ButtonInfo({
             } catch (e) { console.error("Flare Launcher Error: " + e); }
         }
     },
-    toolTip: "Make a fist with your right hand to shoot flares forward."
+    toolTip: "Hold right grip + trigger to shoot flares."
 }),
 new ButtonInfo({
     buttonText: "Giant Rock Launcher",
@@ -6537,7 +7122,7 @@ new ButtonInfo({
             } catch (e) { console.error("Giant Rock Launcher Error: " + e); }
         }
     },
-    toolTip: "Launches GiantRockObject prefabs forward from your right hand."
+    toolTip: "Hold right grip + trigger to shoot giant rocks."
 }),
 new ButtonInfo({
     buttonText: "car",
@@ -6557,7 +7142,7 @@ new ButtonInfo({
                 if (netObj && !netObj.handle.isNull()) {
                     netObj.method("RequestStateAuthority").invoke();
                     
-                    const rb = netObj.method("GetComponent", 1).inflate(Rigidbody).invoke();
+                    const rb = __gen(netObj, "GetComponent", 1, Rigidbody).invoke();
                     if (rb && !rb.isNull()) {
                         rb.method("set_isKinematic").invoke(false);
                         rb.method("WakeUp").invoke();
@@ -6570,7 +7155,7 @@ new ButtonInfo({
             } catch (e) { }
         }
     },
-    toolTip: "Make a fist with your right hand to shoot cars forward."
+    toolTip: "Hold right grip + trigger to shoot buggies."
 }),
 new ButtonInfo({
     buttonText: "crate",
@@ -6604,7 +7189,7 @@ new ButtonInfo({
             } catch (e) { }
         }
     },
-    toolTip: "Make a fist with your right hand to shoot wooden crates forward."
+    toolTip: "Hold right grip + trigger to shoot crates."
 }),
         ],
         [
@@ -6725,7 +7310,7 @@ new ButtonInfo({
                     buttonText: "Dump Live Items",
                     method: () => {
                         try {
-                            const allItems = Object.method("FindObjectsByType", 1).inflate(GBOClass).invoke(0);
+                            const allItems = __scan(GBOClass);
                             if (!allItems || allItems.length === 0) {
                                 sendNotification("No live items found in scene", false);
                                 return;
@@ -6824,7 +7409,7 @@ new ButtonInfo({
                                 console.log("Name: " + name);
 
                                 // This logs all components attached to what you are looking at
-                                const components = hitObj.method("GetComponents", 1).inflate(Component).invoke();
+                                const components = __gen(hitObj, "GetComponents", 1, Component).invoke();
                                 console.log("Attached Scripts:");
                                 for (let i = 0; i < components.length; i++) {
                                     console.log("  [" + i + "] " + components.get(i).class.fullName);
@@ -6833,7 +7418,7 @@ new ButtonInfo({
                             } catch (e) { }
                         }
                     },
-                    toolTip: "Point at an item to see every script attached to it in the PC console."
+                    toolTip: "Hold right grip to aim, trigger to log what the object is."
                 }),
                 new ButtonInfo({
                     buttonText: "Global Dump",
@@ -6911,7 +7496,7 @@ new ButtonInfo({
 
                             file.write("// ==========================================\n");
                             file.write("// ANIMAL COMPANY: GLOBAL METADATA DUMP\n");
-                            file.write(`// Generated for: com.Sunday.Taggers\n`);
+                            file.write(`// Generated for: woosterGames.animalCompany\n`);
                             file.write("// ==========================================\n\n");
 
                             let classCount = 0;
@@ -6947,7 +7532,7 @@ new ButtonInfo({
                         }
                     },
                     isTogglable: false,
-                    toolTip: "Saves a full .cs dump to the com.Sunday.Taggers data folder."
+                    toolTip: "Saves every class to files/dump.cs in the game's folder."
                 }),
                 new ButtonInfo({
                     buttonText: "organized dump",
@@ -7352,9 +7937,9 @@ new ButtonInfo({
             }),
             new ButtonInfo({
                 buttonText: "Delete Active Prefab List",
-                method: () => { deleteSpecificNetworkObjects(prefabList, false); },
+                method: () => { deleteSpecificNetworkObjects([prefabList[prefabIndex]], false); },
                 isTogglable: false,
-                toolTip: "Despawns all instances of prefabs currently in your selected prefab list."
+                toolTip: "Deletes every copy of the picked prefab."
             }),
 new ButtonInfo({
     buttonText: "spawn all mobs gun",
@@ -7401,7 +7986,7 @@ new ButtonInfo({
         try {
             const MobClass = AssemblyCSharp.class("AnimalCompany.MobController");
             // Find every active monster in the map
-            const allMobs = Object.method("FindObjectsByType", 1).inflate(MobClass).invoke(0);
+            const allMobs = __scan(MobClass);
             
             if (!allMobs || allMobs.length === 0) {
                 sendNotification("No monsters found to kill!", false);
@@ -7555,7 +8140,7 @@ new ButtonInfo({
             if (!grabbable || grabbable.isNull()) return;
 
             // 4. Get the GrabbableItem component to find the ID
-            const gbi = grabbable.method("GetComponent", 1).inflate(GBIClass).invoke();
+            const gbi = __gen(grabbable, "GetComponent", 1, GBIClass).invoke();
             if (!gbi || gbi.isNull()) return;
 
             // 5. Extract the ItemID string (e.g., "item_apple")
@@ -7594,7 +8179,7 @@ new ButtonInfo({
         try {
             // 1. Find the Lobby Handler (the brain of the event)
             const HandlerClass = AssemblyCSharp.class("AnimalCompany.HordeMobLobbyHandler");
-            const allHandlers = Object.method("FindObjectsByType", 1).inflate(HandlerClass).invoke(0);
+            const allHandlers = __scan(HandlerClass);
             
             if (allHandlers && allHandlers.length > 0) {
                 const handler = allHandlers.get(0);
@@ -7620,11 +8205,11 @@ new ButtonInfo({
 }),
 
 new ButtonInfo({
-    buttonText: "end zombie",
+    buttonText: "end zombie", toolTip: "Stops the zombie waves.",
     method: () => {
         try {
             const HandlerClass = AssemblyCSharp.class("AnimalCompany.HordeMobLobbyHandler");
-            const handler = Object.method("FindObjectsByType", 1).inflate(HandlerClass).invoke(0).get(0);
+            const handler = __scan(HandlerClass).get(0);
             
             if (handler) {
                 handler.method("get_Object").invoke().method("RequestStateAuthority").invoke();
@@ -7643,7 +8228,7 @@ new ButtonInfo({
     method: () => {
         try {
             const HandlerClass = AssemblyCSharp.class("AnimalCompany.HordeMobLobbyHandler");
-            const handler = Object.method("FindObjectsByType", 1).inflate(HandlerClass).invoke(0).get(0);
+            const handler = __scan(HandlerClass).get(0);
             
             if (handler) {
                 handler.method("get_Object").invoke().method("RequestStateAuthority").invoke();
@@ -7664,7 +8249,7 @@ new ButtonInfo({
         if (frameCount % 5 !== 0) return;
         try {
             const myPos = getTransform(headCollider).method("get_position").invoke();
-            const allItems = Object.method("FindObjectsByType", 1).inflate(GBOClass).invoke(0);
+            const allItems = __scan(GBOClass);
             for (let i = 0; i < allItems.length; i++) {
                 const item = allItems.get(i);
                 if (!item || item.isNull()) continue;
@@ -7686,7 +8271,7 @@ new ButtonInfo({
             const selectedID = itemIDs[itemIndex];
             if (!selectedID) return;
             const myPos = getTransform(headCollider).method("get_position").invoke();
-            const allItems = Object.method("FindObjectsByType", 1).inflate(GBOClass).invoke(0);
+            const allItems = __scan(GBOClass);
             let matchedIndex = 0;
             for (let i = 0; i < allItems.length; i++) {
                 const item = allItems.get(i);
@@ -7701,7 +8286,7 @@ new ButtonInfo({
             }
         } catch (_) { }
     },
-    toolTip: "Orbits only the currently selected item ID from Settings around you."
+    toolTip: "Items of the type picked in Selected spin around you."
 }),
 new ButtonInfo({
     buttonText: "Orbit Monsters",
@@ -7710,7 +8295,7 @@ new ButtonInfo({
         if (frameCount % 4 !== 0 || !MobControllerBase) return;
         try {
             const myPos = getTransform(headCollider).method("get_position").invoke();
-            const allMobs = Object.method("FindObjectsByType", 1).inflate(MobControllerBase).invoke(0);
+            const allMobs = __scan(MobControllerBase);
             for (let i = 0; i < allMobs.length; i++) {
                 const mob = allMobs.get(i);
                 if (!mob || mob.handle.isNull()) continue;
@@ -7735,7 +8320,7 @@ new ButtonInfo({
             const me = getLocalNetPlayer();
             if (!me || me.handle.isNull()) return;
             const myPos = getTransform(me).method("get_position").invoke();
-            const allNetPlayers = Object.method("FindObjectsByType", 1).inflate(NetPlayer).invoke(0);
+            const allNetPlayers = __scan(NetPlayer);
             const others = [];
             for (let i = 0; i < allNetPlayers.length; i++) {
                 const p = allNetPlayers.get(i);
@@ -7764,7 +8349,7 @@ new ButtonInfo({
     method: () => {
         if (frameCount % 60 !== 0) return;
         try {
-            const netPlayers = Object.method("FindObjectsByType", 1).inflate(NetPlayer).invoke(0);
+            const netPlayers = __scan(NetPlayer);
             for (let i = 0; i < netPlayers.length; i++) {
                 const p = netPlayers.get(i);
                 if (p && !p.isNull() && !playerIsLocal(p)) {
@@ -7795,7 +8380,7 @@ new ButtonInfo({
     method: () => {
         try {
             const MachineClass = AssemblyCSharp.class("AnimalCompany.ItemSellingMachineController");
-            const machines = Object.method("FindObjectsByType", 1).inflate(MachineClass).invoke(0);
+            const machines = __scan(MachineClass);
             if (machines && machines.length > 0) {
                 const machine = machines.get(0);
                 requestStateAuthoritySafe(machine);
@@ -7813,7 +8398,7 @@ new ButtonInfo({
         if (frameCount % 30 !== 0) return;
         try {
             const ItemAnchorClass = AssemblyCSharp.class("AnimalCompany.AttachedItemAnchor");
-            const anchors = Object.method("FindObjectsByType", 1).inflate(ItemAnchorClass).invoke(0);
+            const anchors = __scan(ItemAnchorClass);
             for (let i = 0; i < anchors.length; i++) {
                 const anchor = anchors.get(i);
                 if (anchor && !anchor.isNull()) {
@@ -7872,7 +8457,7 @@ new ButtonInfo({
                 const machineTF = machineAvatar.method("get_transform").invoke();
                 try { machineTF.method("set_position").invoke(pose.position); } catch (_) { }
                 try { machineTF.method("set_rotation").invoke(pose.rotation); } catch (_) { }
-                const rb = machineAvatar.method("GetComponent", 1).inflate(Rigidbody).invoke();
+                const rb = __gen(machineAvatar, "GetComponent", 1, Rigidbody).invoke();
                 if (rb) rb.method("set_isKinematic").invoke(true);
                 const localNet = getLocalNetPlayer();
                 if (localNet) localNet.method("RPC_SetHide").invoke(true);
@@ -7889,7 +8474,7 @@ new ButtonInfo({
             const machineTF = machineAvatar.method("get_transform").invoke();
             machineTF.method("set_position").invoke(pose.position);
             machineTF.method("set_rotation").invoke(pose.rotation);
-            const rb = machineAvatar.method("GetComponent", 1).inflate(Rigidbody).invoke();
+            const rb = __gen(machineAvatar, "GetComponent", 1, Rigidbody).invoke();
             if (rb && !rb.isNull()) {
                 try { rb.method("set_isKinematic").invoke(true); } catch (_) { }
                 try { rb.method("set_linearVelocity").invoke(zeroVector); } catch (_) { }
@@ -7900,7 +8485,7 @@ new ButtonInfo({
     disableMethod: () => {
         if (machineAvatar) {
             try {
-                const rb = machineAvatar.method("GetComponent", 1).inflate(Rigidbody).invoke();
+                const rb = __gen(machineAvatar, "GetComponent", 1, Rigidbody).invoke();
                 if (rb) rb.method("set_isKinematic").invoke(false);
                 const localNet = getLocalNetPlayer();
                 if (localNet) localNet.method("RPC_SetHide").invoke(false);
@@ -7978,7 +8563,7 @@ new ButtonInfo({
                 toolTip: "Returns you back to the main category."
             }),
 new ButtonInfo({
-    buttonText: "Play Selected Sound",
+    buttonText: "Play Selected Sound", toolTip: "Plays the sound (only you hear it).", isTogglable: false,
     method: () => {
         if (soundFiles.length > 0) {
             try { playCustomWav(soundFiles[currentSoundIdx]); } catch (e) { console.error("Play Error: " + e); }
@@ -7988,7 +8573,7 @@ new ButtonInfo({
     }
 }),
 new ButtonInfo({
-    buttonText: "Stop Sound",
+    buttonText: "Stop Sound", toolTip: "Stops the sound.", isTogglable: false,
     method: () => {
         try {
             stopSoundboardPlayback(true);
@@ -7997,7 +8582,7 @@ new ButtonInfo({
     }
 }),
 new ButtonInfo({
-    buttonText: "Refresh Sound Folder",
+    buttonText: "Refresh Sound Folder", toolTip: "Reloads the sound folder.",
     method: () => {
         refreshSoundList();
         prepareSoundboard();
@@ -8045,38 +8630,15 @@ new ButtonInfo({
     updateActiveModsList();
 
     function updateInput() {
-        if (!leftDevice || leftDevice.isNull()) leftDevice = InputDevices.method("GetDeviceAtXRNode", 1).invoke(4);
-        if (!rightDevice || rightDevice.isNull()) rightDevice = InputDevices.method("GetDeviceAtXRNode", 1).invoke(5);
-        
-        if (!leftDevice || !rightDevice) return;
-
-        const outBool = Il2Cpp.alloc(1);
-        
-        leftDevice.method("TryGetFeatureValue", 2).invoke(CommonUsages.field("primaryButton").value, outBool);
-        leftPrimary = outBool.readU8() !== 0;
-        leftDevice.method("TryGetFeatureValue", 2).invoke(CommonUsages.field("secondaryButton").value, outBool);
-        leftSecondary = outBool.readU8() !== 0;
-        leftDevice.method("TryGetFeatureValue", 2).invoke(CommonUsages.field("gripButton").value, outBool);
-        leftGrab = outBool.readU8() !== 0;
-        leftDevice.method("TryGetFeatureValue", 2).invoke(CommonUsages.field("triggerButton").value, outBool);
-        leftTrigger = outBool.readU8() !== 0;
-        leftDevice.method("TryGetFeatureValue", 2).invoke(CommonUsages.field("primary2DAxisClick").value, outBool);
-        leftStick = outBool.readU8() !== 0;
-        
-        rightDevice.method("TryGetFeatureValue", 2).invoke(CommonUsages.field("primaryButton").value, outBool);
-        rightPrimary = outBool.readU8() !== 0;
-        rightDevice.method("TryGetFeatureValue", 2).invoke(CommonUsages.field("secondaryButton").value, outBool);
-        rightSecondary = outBool.readU8() !== 0;
-        rightDevice.method("TryGetFeatureValue", 2).invoke(CommonUsages.field("triggerButton").value, outBool);
-        rightTrigger = outBool.readU8() !== 0;
-        rightDevice.method("TryGetFeatureValue", 2).invoke(CommonUsages.field("gripButton").value, outBool);
-        rightGrab = outBool.readU8() !== 0;
-        rightDevice.method("TryGetFeatureValue", 2).invoke(CommonUsages.field("primary2DAxisClick").value, outBool);
-        rightStick = outBool.readU8() !== 0;
+        const v = __xr();
+        leftPrimary = v[0][0]; leftSecondary = v[0][1]; leftGrab = v[0][2]; leftTrigger = v[0][3]; leftStick = v[0][4];
+        rightPrimary = v[1][0]; rightSecondary = v[1][1]; rightGrab = v[1][2]; rightTrigger = v[1][3]; rightStick = v[1][4];
     }
     function ArenaItemKilla() {
+        if (arenaHooked) return;
+        arenaHooked = true;
         const MyHook = AssemblyCSharp.class("AnimalCompany.ArenaItemKiller").method("DespawnIfNecessary");
-        MyHook.implementation = function () { return; };
+        MyHook.implementation = function () { if (!arenaKeep) return this.method("DespawnIfNecessary").invoke(); };
     }
     // hooks on hot getters (called per item per frame) made the game hang when installed at startup:
     // install them the first time a mod that needs them is turned on
@@ -8462,7 +9024,7 @@ try {
             QuiverClass.method("CheckToAddItem").implementation = function (item) {
                 // Prevent quiver-into-quiver (would cause infinite loops)
                 try {
-                    const asQuiver = item.method("GetComponent", 1).inflate(QuiverClass).invoke();
+                    const asQuiver = __gen(item, "GetComponent", 1, QuiverClass).invoke();
                     if (asQuiver && !asQuiver.isNull())
                         return false;
                 }
@@ -8492,7 +9054,7 @@ try {
             QuiverClass.method("CanAddItem").implementation = function (item) {
                 // Prevent quiver-into-quiver
                 try {
-                    const asQuiver = item.method("GetComponent", 1).inflate(QuiverClass).invoke();
+                    const asQuiver = __gen(item, "GetComponent", 1, QuiverClass).invoke();
                     if (asQuiver && !asQuiver.isNull())
                         return false;
                 }
@@ -8833,8 +9395,8 @@ try {
     //      return;
     //    };
     //}
-    ArenaItemKilla();
-    blockrpc();
+    // blockrpc / ArenaItemKilla used to be installed here for the whole session: JS on every NetPlayer RPC and
+    // every arena item despawn check made the game hang. Now the "Shield" and "Arena Items Stay" toggles install them.
     // vpnhook();
     console.log(`my very skidded menu!! v${version}`);
 // ---- plugin glue (accopy18) ----
@@ -8850,14 +9412,17 @@ try {
     MobIDEnum.fields.filter(f => f.isStatic && f.name !== "Unidentified").forEach(f => mobIDs.push(f.name));
 } catch (e) { console.log("mob list: " + e); }
 function __frame() {
-    deltaTime = Time.method("get_deltaTime").invoke();
-    time = Time.method("get_time").invoke();
+    deltaTime = __dt();
+    time = __time();
     updateInput();
     // menu open: the controller is clicking menu buttons, so mods see no buttons held (fly, guns, hotkeys)
     if (__menuOpen()) leftPrimary = leftSecondary = leftGrab = leftTrigger = leftStick = rightPrimary = rightSecondary = rightTrigger = rightGrab = rightStick = false;
-    try { updateLastHeldIDFromHands(); } catch (_) { }
+    if (frameCount % 10 === 0) try { updateLastHeldIDFromHands(); } catch (_) { }
     try { updateSoundboardPlayback(); } catch (_) { }
     try { processPendingPrefabDeletes(); } catch (_) { }
+    if (pendingBags.length) try { processPendingBags(); } catch (_) { }
+    if (petSummon) try { petSummonTick(); } catch (e) { petSummon = null; console.log("[pets] summon: " + e); }
+    if (stashBuy) try { stashBuyTick(); } catch (e) { stashBuy = null; console.log("[stash] buy: " + e); }
     frameCount++;
     if (noclipModMaster && rightSecondary && time > noclipHotkeyCooldown) {
         noclipHotkeyCooldown = time + 0.5;
@@ -8880,17 +9445,24 @@ function __frame() {
         }
     } catch (_) { }
     for (let i = 0; i < activeModsList.length; i++) {
-        try { activeModsList[i].method(); } catch (_) { }
+        try { activeModsList[i].method(); } catch (e) { __modErr(activeModsList[i].buttonText, e); }
     }
 }
+function __rebind(rig) {
+    GTPlayer = rig;
+    leftHandTransform = rig.field("leftHandTransform").value; rightHandTransform = rig.field("rightHandTransform").value;
+    headCollider = rig.field("headCollider").value; bodyCollider = rig.field("bodyCollider").value;
+}
 return {
-    name: "accopy18", buttons, frame: __frame, changed: updateActiveModsList,
+    name: "accopy18", buttons, frame: __frame, rebind: __rebind, changed: updateActiveModsList,
     pick: [
         { label: "Item", list: itemIDs, get: () => itemIndex, set: v => { itemIndex = v; } },
         { label: "Mob", list: mobIDs, get: () => mobIndex, set: v => { mobIndex = v; } },
         { label: "Prefab", list: prefabList, get: () => prefabIndex, set: v => { prefabIndex = v; } },
         { label: "VFX", list: vfxNames, get: () => vfxSelectorIndex, set: v => { vfxSelectorIndex = v; vfxIndex = VFXTypes[vfxNames[v]]; } },
         { label: "SFX", list: sfxIDList.map(id => sfxNameMap[id]), get: () => sfxListPointer, set: v => { sfxListPointer = v; sfxIndex = sfxIDList[v]; } },
+        { label: "Boom", list: boomNames, get: () => boomIdx, set: v => { boomIdx = v; } },
+        { label: "Song", list: songNames, get: () => songIdx, set: v => { songIdx = v; } },
     ],
 };
 
@@ -9554,8 +10126,8 @@ return function __initMisty() {
     const GraphicRaycaster = UnityEngineUI.class("UnityEngine.UI.GraphicRaycaster");
     const Text = UnityEngineUI.class("UnityEngine.UI.Text");
     const Font = UnityEngineTextRendering.class("UnityEngine.Font");
-    const GTPlayer = GTPlayerClass.field("<Instance>k__BackingField").value;
-    const rigidbody = GTPlayer.field("_playerRigidBody").value;
+    let GTPlayer = GTPlayerClass.field("<Instance>k__BackingField").value;
+    let rigidbody = GTPlayer.field("_playerRigidBody").value;
     const UberShader = Shader.method("Find").invoke(Il2Cpp.string("Universal Render Pipeline/Unlit"));
     const TextShader = Shader.method("Find").invoke(Il2Cpp.string("UI/Default"));
     const zeroVector = Vector3.field("zeroVector").value;
@@ -9563,14 +10135,14 @@ return function __initMisty() {
     const identityQuaternion = Quaternion.field("identityQuaternion").value;
     const NULL = Il2Cpp.reference(Il2Cpp.domain.assembly("mscorlib").image.class("System.Object").alloc());
     const instanceField = GTPlayerClass.fields.find(f => f.name.includes("Instance"));
-    const instance = instanceField ? instanceField.value : null;
-    const rightHandTransform = instance ? instance.field("rightHandTransform").value : null;
-    const leftHandTransform = instance ? instance.field("leftHandTransform").value : null;
-    const headCollider = instance.field("headCollider").value;
-    const bodyCollider = instance.field("bodyCollider").value;
-    const leftHandFollower = instance.field("leftHandFollower").value;
-    const rightHandFollower = instance.field("rightHandFollower").value;
-    const playerRigidBody = instance.field("_playerRigidBody").value;
+    let instance = instanceField ? instanceField.value : null;
+    let rightHandTransform = instance ? instance.field("rightHandTransform").value : null;
+    let leftHandTransform = instance ? instance.field("leftHandTransform").value : null;
+    let headCollider = instance.field("headCollider").value;
+    let bodyCollider = instance.field("bodyCollider").value;
+    let leftHandFollower = instance.field("leftHandFollower").value;
+    let rightHandFollower = instance.field("rightHandFollower").value;
+    let playerRigidBody = instance.field("_playerRigidBody").value;
     let arial = null; try { arial = Resources
         .method("GetBuiltinResource", 1)
         .inflate(Font)
@@ -9712,7 +10284,7 @@ return function __initMisty() {
             return null;
         try {
             const hitPoint = gunData.endPosition;
-            const allPlayers = Object.method("FindObjectsByType", 1).inflate(NetPlayer).invoke(0);
+            const allPlayers = __scan(NetPlayer);
             let closestPlayer = null;
             let closestDist = 8.0;
             for (let i = 0; i < allPlayers.length; i++) {
@@ -9823,11 +10395,10 @@ return function __initMisty() {
                 return null;
             const sources = runner.field("_config").value.field("PrefabTable").value.field("_sources").value;
             const count = sources.method("get_Count").invoke();
-            for (let i = 0; i < count; i++) {
+            for (let i = __prefabIndex(sources, count, prefabName); i >= 0; i = -1) {
                 try {
                     const source = sources.method("get_Item").invoke(i);
-                    const desc = source.method("get_Description").invoke().toString();
-                    if (desc.includes(prefabName)) {
+                    {
                         const no = source.method("WaitForResult").invoke();
                         if (!no || no.isNull())
                             return null;
@@ -9951,7 +10522,7 @@ return function __initMisty() {
             return;
         try {
             const headPos = getTransform(headCollider).method("get_position").invoke();
-            const deltaTime = Time.method("get_deltaTime").invoke();
+            const deltaTime = __dt();
             const radius = 3.0;
             const speed = 1.5;
             for (let i = 0; i < orbiters.length; i++) {
@@ -10008,7 +10579,7 @@ return function __initMisty() {
         console.log("Cleanup complete");
     }
     function getComponent(obj, type) {
-        return obj.method("GetComponent", 1).inflate(type).invoke();
+        return __gen(obj, "GetComponent", 1, type).invoke();
     }
     function addComponent(obj, type) {
         return obj.method("AddComponent", 1).inflate(type).invoke();
@@ -10051,7 +10622,7 @@ return function __initMisty() {
     function kickAllPlayers() {
         try {
             let kickCount = 0;
-            const rigs = Object.method("FindObjectsOfType").inflate(NetPlayer).invoke();
+            const rigs = __scan(NetPlayer);
             for (let i = 0; i < rigs.length; i++) {
                 const rig = rigs.get(i);
                 if (playerIsLocal(rig))
@@ -10101,17 +10672,17 @@ return function __initMisty() {
         try {
             const rb = playerRigidBody;
             rb.method("set_useGravity").invoke(false);
-            rb.method("set_velocity").invoke(zeroVector);
+            rb.method("set_linearVelocity").invoke(zeroVector);
             const up = Vector3.field("upVector").value;
             const down = Vector3.method("op_Negation").invoke(up);
             const speed = 3.0;
             if (leftGrab && rightGrab) {
             }
             else if (leftGrab) {
-                rb.method("set_velocity").invoke(Vector3.method("op_Multiply").invoke(up, speed));
+                rb.method("set_linearVelocity").invoke(Vector3.method("op_Multiply").invoke(up, speed));
             }
             else if (rightGrab) {
-                rb.method("set_velocity").invoke(Vector3.method("op_Multiply").invoke(down, speed));
+                rb.method("set_linearVelocity").invoke(Vector3.method("op_Multiply").invoke(down, speed));
             }
         }
         catch (e) {
@@ -10360,6 +10931,7 @@ return function __initMisty() {
             this.enabled = config.enabled ?? false;
         }
     }
+    let trapDelay = 0;   // it used to drop 4 machines every frame
     let currentCategory = 0;
     let currentPage = 0;
     // Category indices:
@@ -10567,11 +11139,11 @@ return function __initMisty() {
                         const hitPoint = gunData.endPosition;
                         const result = spawnItemAtPos("item_goopfish", hitPoint, identityQuaternion);
                         if (result && !result.isNull()) {
-                            const rb = result.method("GetComponent", 1).inflate(Rigidbody).invoke();
+                            const rb = __gen(result, "GetComponent", 1, Rigidbody).invoke();
                             if (rb && !rb.isNull()) {
                                 const forward = rightHandTransform.method("get_forward").invoke();
                                 const velocity = Vector3.method("op_Multiply", 2).invoke(forward, 15.0);
-                                rb.method("set_velocity").invoke(velocity);
+                                rb.method("set_linearVelocity").invoke(velocity);
                             }
                         }
                     }
@@ -10750,9 +11322,9 @@ return function __initMisty() {
                     const spawnPos = Vector3.method("op_Addition").invoke(rightHandTransform.method("get_position").invoke(), Vector3.method("op_Multiply", 2).invoke(forward, 0.85));
                     const rocket = spawnNetworkPrefab("RPGRocket", spawnPos, rightHandTransform.method("get_rotation").invoke());
                     if (rocket && !rocket.isNull()) {
-                        const rb = rocket.method("GetComponent", 1).inflate(Rigidbody).invoke();
+                        const rb = __gen(rocket, "GetComponent", 1, Rigidbody).invoke();
                         if (rb && !rb.isNull()) {
-                            rb.method("set_velocity").invoke(Vector3.method("op_Multiply", 2).invoke(forward, 35.0));
+                            rb.method("set_linearVelocity").invoke(Vector3.method("op_Multiply", 2).invoke(forward, 35.0));
                         }
                     }
                 },
@@ -10776,9 +11348,9 @@ return function __initMisty() {
                     const spawnPos = Vector3.method("op_Addition").invoke(leftHandTransform.method("get_position").invoke(), Vector3.method("op_Multiply", 2).invoke(forward, 0.85));
                     const boomspear = spawnNetworkPrefab("RPGRocketSpear", spawnPos, leftHandTransform.method("get_rotation").invoke());
                     if (boomspear && !boomspear.isNull()) {
-                        const rb = boomspear.method("GetComponent", 1).inflate(Rigidbody).invoke();
+                        const rb = __gen(boomspear, "GetComponent", 1, Rigidbody).invoke();
                         if (rb && !rb.isNull()) {
-                            rb.method("set_velocity").invoke(Vector3.method("op_Multiply", 2).invoke(forward, 35.0));
+                            rb.method("set_linearVelocity").invoke(Vector3.method("op_Multiply", 2).invoke(forward, 35.0));
                         }
                     }
                 },
@@ -10802,9 +11374,9 @@ return function __initMisty() {
                     const spawnPos = Vector3.method("op_Addition").invoke(rightHandTransform.method("get_position").invoke(), Vector3.method("op_Multiply", 2).invoke(forward, 0.85));
                     const egg = spawnNetworkPrefab("RPGRocketEgg", spawnPos, rightHandTransform.method("get_rotation").invoke());
                     if (egg && !egg.isNull()) {
-                        const rb = egg.method("GetComponent", 1).inflate(Rigidbody).invoke();
+                        const rb = __gen(egg, "GetComponent", 1, Rigidbody).invoke();
                         if (rb && !rb.isNull()) {
-                            rb.method("set_velocity").invoke(Vector3.method("op_Multiply", 2).invoke(forward, 40.0));
+                            rb.method("set_linearVelocity").invoke(Vector3.method("op_Multiply", 2).invoke(forward, 40.0));
                         }
                     }
                 },
@@ -10828,14 +11400,14 @@ return function __initMisty() {
                     const spawnPos = Vector3.method("op_Addition").invoke(rightHandTransform.method("get_position").invoke(), Vector3.method("op_Multiply", 2).invoke(forward, 0.85));
                     const dog = spawnNetworkPrefab("RobotDogRPG", spawnPos, rightHandTransform.method("get_rotation").invoke());
                     if (dog && !dog.isNull()) {
-                        const rb = dog.method("GetComponent", 1).inflate(Rigidbody).invoke();
+                        const rb = __gen(dog, "GetComponent", 1, Rigidbody).invoke();
                         if (rb && !rb.isNull()) {
-                            rb.method("set_velocity").invoke(Vector3.method("op_Multiply", 2).invoke(forward, 30.0));
+                            rb.method("set_linearVelocity").invoke(Vector3.method("op_Multiply", 2).invoke(forward, 30.0));
                         }
                     }
                 },
                 isTogglable: true,
-                toolTip: "Make a fist with right hand to launch a Robot Dog RPG."
+                toolTip: "Hold right grip (no trigger) to shoot robot dogs."
             }),
         ],
         // ── [4] Local Player ──────────────────────────────────────────────────
@@ -10871,7 +11443,7 @@ return function __initMisty() {
                 method: () => {
                     try {
                         const myPos = getTransform(GTPlayer).method("get_position").invoke();
-                        const allPlayers = Object.method("FindObjectsByType", 1).inflate(NetPlayer).invoke(0);
+                        const allPlayers = __scan(NetPlayer);
                         let count = 0;
                         for (let i = 0; i < allPlayers.length; i++) {
                             const p = allPlayers.get(i);
@@ -11118,7 +11690,7 @@ return function __initMisty() {
                     }
                 },
                 isTogglable: true,
-                toolTip: "Make a fist to fly where you point with slower smoother force."
+                toolTip: "Make a fist (grip + trigger) to fly smoothly where that hand points."
             }),
             new ButtonInfo({
                 buttonText: "change fly speed",
@@ -11301,8 +11873,8 @@ return function __initMisty() {
                         return;
                     }
                     const gunData = renderGun();
-                    if (!rightTrigger)
-                        return;
+                    if (!rightTrigger || time < trapDelay) return;
+                    trapDelay = time + 1;
                     try {
                         const hitPoint = gunData.endPosition;
                         const x = hitPoint.field("x").value;
@@ -11334,7 +11906,7 @@ return function __initMisty() {
                     }
                 },
                 isTogglable: true,
-                toolTip: "Shoot anywhere to spawn 4 selling machines in a plus shape around the hit point."
+                toolTip: "Hold right grip to aim, trigger to drop 4 selling machines around the spot."
             }),
             new ButtonInfo({
                 buttonText: "Prefab Gun",
@@ -11758,7 +12330,7 @@ return function __initMisty() {
                     }
                     if (orbitprefabs.length < 170)
                         spawnorbitobject();
-                    let delta = Time.method("get_deltaTime").invoke();
+                    let delta = __dt();
                     let centerPos = center.method("get_position").invoke();
                     for (let orb of orbiters) {
                         if (orb.radius > 0.01)
@@ -12303,7 +12875,7 @@ return function __initMisty() {
                     let count = 0;
                     try {
                         const NOClass = Il2Cpp.domain.assembly("Fusion.Runtime").image.class("Fusion.NetworkObject");
-                        const allNetObjs = Object.method("FindObjectsByType", 1).inflate(NOClass).invoke(0);
+                        const allNetObjs = __scan(NOClass);
                         for (let i = 0; i < allNetObjs.length; i++) {
                             const netObj = allNetObjs.get(i);
                             if (!netObj || netObj.isNull())
@@ -12351,7 +12923,7 @@ return function __initMisty() {
                         return;
                     try {
                         const myPos = getTransform(headCollider).method("get_position").invoke();
-                        const allNetPlayers = Object.method("FindObjectsByType", 1).inflate(NetPlayer).invoke(0);
+                        const allNetPlayers = __scan(NetPlayer);
                         const otherPlayers = [];
                         for (let i = 0; i < allNetPlayers.length; i++) {
                             const p = allNetPlayers.get(i);
@@ -12617,7 +13189,7 @@ return function __initMisty() {
                 method: () => {
                     let count = 0;
                     try {
-                        const allItems = Object.method("FindObjectsByType", 1).inflate(GBOClass).invoke(0);
+                        const allItems = __scan(GBOClass);
                         for (let i = 0; i < allItems.length; i++) {
                             const item = allItems.get(i);
                             if (!item || item.isNull())
@@ -12648,7 +13220,7 @@ return function __initMisty() {
                 buttonText: "Rainbow All Players",
                 method: () => {
                     try {
-                        const allPlayers = Object.method("FindObjectsByType", 1).inflate(NetPlayer).invoke(0);
+                        const allPlayers = __scan(NetPlayer);
                         let count = 0;
                         for (let i = 0; i < allPlayers.length; i++) {
                             const p = allPlayers.get(i);
@@ -12681,7 +13253,7 @@ return function __initMisty() {
                     if (frameCount % 10 !== 0)
                         return;
                     try {
-                        const allPlayers = Object.method("FindObjectsByType", 1).inflate(NetPlayer).invoke(0);
+                        const allPlayers = __scan(NetPlayer);
                         for (let i = 0; i < allPlayers.length; i++) {
                             const p = allPlayers.get(i);
                             if (p && !p.isNull() && !playerIsLocal(p)) {
@@ -12783,15 +13355,8 @@ return function __initMisty() {
                         const grabbable = getHeldGrabbable();
                         if (!grabbable || grabbable.isNull?.())
                             return;
-                        hueValue++;
-                        satValue++;
-                        scaleValue++;
-                        if (hueValue > 127)
-                            hueValue = -127;
-                        if (satValue > 127)
-                            satValue = -127;
-                        if (scaleValue > 127)
-                            scaleValue = -127;
+                        const rnd = () => Math.floor(Math.random() * 255) - 127;
+                        hueValue = rnd(); satValue = rnd(); scaleValue = rnd();
                         grabbable.method("set_colorHue").invoke(hueValue);
                         grabbable.method("set_colorSaturation").invoke(satValue);
                         grabbable.method("set_scaleModifier").invoke(scaleValue);
@@ -12802,7 +13367,7 @@ return function __initMisty() {
                     }
                 },
                 isTogglable: false,
-                toolTip: "Randomizes hue, saturation, and size of held item."
+                toolTip: "Random color and size for the item in your hand."
             }),
             new ButtonInfo({
                 buttonText: "Kamehameha (Blue Bags)",
@@ -12819,13 +13384,13 @@ return function __initMisty() {
                             const rot = Quaternion.method("LookRotation", 1).invoke(forward);
                             const result = spawnItemAtPos("item_backpack_large_base", pos, rot);
                             if (result && !result.isNull()) {
-                                const rb = result.method("GetComponent", 1).inflate(Rigidbody).invoke();
+                                const rb = __gen(result, "GetComponent", 1, Rigidbody).invoke();
                                 if (rb && !rb.isNull()) {
                                     rb.method("set_isKinematic").invoke(false);
                                     const velocity = Vector3.method("op_Multiply", 2).invoke(forward, 50.0);
                                     rb.method("set_linearVelocity").invoke(velocity);
                                 }
-                                const renderer = result.method("GetComponent", 1).inflate(Renderer).invoke();
+                                const renderer = __gen(result, "GetComponent", 1, Renderer).invoke();
                                 if (renderer && !renderer.isNull()) {
                                     const material = renderer.method("get_material").invoke();
                                     material.method("set_color").invoke([0.2, 0.4, 1.0, 1.0]);
@@ -12854,7 +13419,7 @@ return function __initMisty() {
                 method: () => {
                     try {
                         const myPos = getTransform(GTPlayer).method("get_position").invoke();
-                        const allPlayers = Object.method("FindObjectsByType", 1).inflate(NetPlayer).invoke(0);
+                        const allPlayers = __scan(NetPlayer);
                         let candidates = [];
                         for (let i = 0; i < allPlayers.length; i++) {
                             const p = allPlayers.get(i);
@@ -12897,7 +13462,7 @@ return function __initMisty() {
                     jailGunDelay = time + 0.3;
                     try {
                         const hitPoint = gunData.endPosition;
-                        const allPlayers = Object.method("FindObjectsByType", 1).inflate(NetPlayer).invoke(0);
+                        const allPlayers = __scan(NetPlayer);
                         let closestPlayer = null;
                         let closestDist = 5.0;
                         for (let i = 0; i < allPlayers.length; i++) {
@@ -12925,7 +13490,7 @@ return function __initMisty() {
                 buttonText: "Teleport All to Jail",
                 method: () => {
                     try {
-                        const allPlayers = Object.method("FindObjectsByType", 1).inflate(NetPlayer).invoke(0);
+                        const allPlayers = __scan(NetPlayer);
                         let count = 0;
                         for (let i = 0; i < allPlayers.length; i++) {
                             const p = allPlayers.get(i);
@@ -12949,8 +13514,8 @@ return function __initMisty() {
                     try {
                         const player = NetPlayer.method("get_localPlayer").invoke();
                         if (player && !player.isNull()) {
-                            player.method("RPC_Teleport").invoke([932.15, 542.74, -913.65]);
-                            sendNotification("Teleported to Jail!", false);
+                            player.method("RPC_Teleport").invoke([932.15, -542.74, 913.65]);
+                            sendNotification("Teleported outside jail!", false);
                         }
                         else {
                             sendNotification("Not in a lobby!", false);
@@ -13005,7 +13570,7 @@ return function __initMisty() {
                         return;
                     try {
                         const hitPoint = gunData.endPosition;
-                        const allPlayers = Object.method("FindObjectsByType", 1).inflate(NetPlayer).invoke(0);
+                        const allPlayers = __scan(NetPlayer);
                         let count = 0;
                         for (let i = 0; i < allPlayers.length; i++) {
                             const p = allPlayers.get(i);
@@ -13116,7 +13681,7 @@ return function __initMisty() {
                 buttonText: "Teleport to Random Player",
                 method: () => {
                     try {
-                        const allPlayers = Object.method("FindObjectsByType", 1).inflate(NetPlayer).invoke(0);
+                        const allPlayers = __scan(NetPlayer);
                         const otherPlayers = [];
                         for (let i = 0; i < allPlayers.length; i++) {
                             const p = allPlayers.get(i);
@@ -13143,7 +13708,7 @@ return function __initMisty() {
                 buttonText: "Teleport Everyone to Skybox",
                 method: () => {
                     try {
-                        const allPlayers = Object.method("FindObjectsByType", 1).inflate(NetPlayer).invoke(0);
+                        const allPlayers = __scan(NetPlayer);
                         let count = 0;
                         for (let i = 0; i < allPlayers.length; i++) {
                             const p = allPlayers.get(i);
@@ -13163,7 +13728,7 @@ return function __initMisty() {
                 buttonText: "Teleport Everyone to Lake",
                 method: () => {
                     try {
-                        const allPlayers = Object.method("FindObjectsByType", 1).inflate(NetPlayer).invoke(0);
+                        const allPlayers = __scan(NetPlayer);
                         let count = 0;
                         for (let i = 0; i < allPlayers.length; i++) {
                             const p = allPlayers.get(i);
@@ -13183,7 +13748,7 @@ return function __initMisty() {
                 buttonText: "Teleport Everyone to Sewers",
                 method: () => {
                     try {
-                        const allPlayers = Object.method("FindObjectsByType", 1).inflate(NetPlayer).invoke(0);
+                        const allPlayers = __scan(NetPlayer);
                         let count = 0;
                         for (let i = 0; i < allPlayers.length; i++) {
                             const p = allPlayers.get(i);
@@ -13203,7 +13768,7 @@ return function __initMisty() {
                 buttonText: "Teleport Everyone to Moon",
                 method: () => {
                     try {
-                        const allPlayers = Object.method("FindObjectsByType", 1).inflate(NetPlayer).invoke(0);
+                        const allPlayers = __scan(NetPlayer);
                         let count = 0;
                         for (let i = 0; i < allPlayers.length; i++) {
                             const p = allPlayers.get(i);
@@ -13223,7 +13788,7 @@ return function __initMisty() {
                 buttonText: "Teleport Everyone to Spawn",
                 method: () => {
                     try {
-                        const allPlayers = Object.method("FindObjectsByType", 1).inflate(NetPlayer).invoke(0);
+                        const allPlayers = __scan(NetPlayer);
                         let count = 0;
                         for (let i = 0; i < allPlayers.length; i++) {
                             const p = allPlayers.get(i);
@@ -13243,7 +13808,7 @@ return function __initMisty() {
                 buttonText: "Teleport Everyone to Void",
                 method: () => {
                     try {
-                        const allPlayers = Object.method("FindObjectsByType", 1).inflate(NetPlayer).invoke(0);
+                        const allPlayers = __scan(NetPlayer);
                         let count = 0;
                         for (let i = 0; i < allPlayers.length; i++) {
                             const p = allPlayers.get(i);
@@ -13283,7 +13848,7 @@ return function __initMisty() {
                         return;
                     try {
                         const hitPoint = gunData.endPosition;
-                        const allPlayers = Object.method("FindObjectsByType", 1).inflate(NetPlayer).invoke(0);
+                        const allPlayers = __scan(NetPlayer);
                         let closestPlayer = null;
                         let closestDist = 5.0;
                         for (let i = 0; i < allPlayers.length; i++) {
@@ -13328,7 +13893,7 @@ return function __initMisty() {
                         return;
                     try {
                         const hitPoint = gunData.endPosition;
-                        const allPlayers = Object.method("FindObjectsByType", 1).inflate(NetPlayer).invoke(0);
+                        const allPlayers = __scan(NetPlayer);
                         let closestPlayer = null;
                         let closestDist = 5.0;
                         for (let i = 0; i < allPlayers.length; i++) {
@@ -13372,7 +13937,7 @@ return function __initMisty() {
                     if (!gunData.ray || gunData.ray.isNull())
                         return;
                     try {
-                        const allPlayers = Object.method("FindObjectsByType", 1).inflate(NetPlayer).invoke(0);
+                        const allPlayers = __scan(NetPlayer);
                         let kickCount = 0;
                         for (let i = 0; i < allPlayers.length; i++) {
                             const p = allPlayers.get(i);
@@ -13388,7 +13953,7 @@ return function __initMisty() {
                     catch (e) { }
                 },
                 isTogglable: true,
-                toolTip: "Shoot to kick every player in the game."
+                toolTip: "Hold right grip to aim, trigger to kick everyone."
             }),
             new ButtonInfo({
                 buttonText: "TP Gun [Lake]",
@@ -13411,7 +13976,7 @@ return function __initMisty() {
                         return;
                     try {
                         const hitPoint = gunData.endPosition;
-                        const allPlayers = Object.method("FindObjectsByType", 1).inflate(NetPlayer).invoke(0);
+                        const allPlayers = __scan(NetPlayer);
                         let closestPlayer = null;
                         let closestDist = 5.0;
                         for (let i = 0; i < allPlayers.length; i++) {
@@ -13456,7 +14021,7 @@ return function __initMisty() {
                         return;
                     try {
                         const hitPoint = gunData.endPosition;
-                        const allPlayers = Object.method("FindObjectsByType", 1).inflate(NetPlayer).invoke(0);
+                        const allPlayers = __scan(NetPlayer);
                         let closestPlayer = null;
                         let closestDist = 5.0;
                         for (let i = 0; i < allPlayers.length; i++) {
@@ -13501,7 +14066,7 @@ return function __initMisty() {
                         return;
                     try {
                         const hitPoint = gunData.endPosition;
-                        const allPlayers = Object.method("FindObjectsByType", 1).inflate(NetPlayer).invoke(0);
+                        const allPlayers = __scan(NetPlayer);
                         let closestPlayer = null;
                         let closestDist = 5.0;
                         for (let i = 0; i < allPlayers.length; i++) {
@@ -13546,7 +14111,7 @@ return function __initMisty() {
                         return;
                     try {
                         const hitPoint = gunData.endPosition;
-                        const allPlayers = Object.method("FindObjectsByType", 1).inflate(NetPlayer).invoke(0);
+                        const allPlayers = __scan(NetPlayer);
                         let closestPlayer = null;
                         let closestDist = 5.0;
                         for (let i = 0; i < allPlayers.length; i++) {
@@ -13591,7 +14156,7 @@ return function __initMisty() {
                         return;
                     try {
                         const hitPoint = gunData.endPosition;
-                        const allPlayers = Object.method("FindObjectsByType", 1).inflate(NetPlayer).invoke(0);
+                        const allPlayers = __scan(NetPlayer);
                         let closestPlayer = null;
                         let closestDist = 5.0;
                         for (let i = 0; i < allPlayers.length; i++) {
@@ -13636,7 +14201,7 @@ return function __initMisty() {
                         return;
                     try {
                         const hitPoint = gunData.endPosition;
-                        const allPlayers = Object.method("FindObjectsByType", 1).inflate(NetPlayer).invoke(0);
+                        const allPlayers = __scan(NetPlayer);
                         let closestPlayer = null;
                         let closestDist = 5.0;
                         for (let i = 0; i < allPlayers.length; i++) {
@@ -13681,7 +14246,7 @@ return function __initMisty() {
                         return;
                     try {
                         const hitPoint = gunData.endPosition;
-                        const allPlayers = Object.method("FindObjectsByType", 1).inflate(NetPlayer).invoke(0);
+                        const allPlayers = __scan(NetPlayer);
                         let closestPlayer = null;
                         let closestDist = 5.0;
                         for (let i = 0; i < allPlayers.length; i++) {
@@ -13726,7 +14291,7 @@ return function __initMisty() {
                         return;
                     try {
                         const hitPoint = gunData.endPosition;
-                        const allPlayers = Object.method("FindObjectsByType", 1).inflate(NetPlayer).invoke(0);
+                        const allPlayers = __scan(NetPlayer);
                         let closestPlayer = null;
                         let closestDist = 5.0;
                         for (let i = 0; i < allPlayers.length; i++) {
@@ -13772,7 +14337,7 @@ return function __initMisty() {
                         return;
                     try {
                         const hitPoint = gunData.endPosition;
-                        const allPlayers = Object.method("FindObjectsByType", 1).inflate(NetPlayer).invoke(0);
+                        const allPlayers = __scan(NetPlayer);
                         let closestPlayer = null;
                         let closestDist = 5.0;
                         for (let i = 0; i < allPlayers.length; i++) {
@@ -13816,7 +14381,7 @@ return function __initMisty() {
                         if (!telekinesisTarget || telekinesisTarget.isNull()) {
                             try {
                                 const hitPoint = gunData.endPosition;
-                                const allPlayers = Object.method("FindObjectsByType", 1).inflate(NetPlayer).invoke(0);
+                                const allPlayers = __scan(NetPlayer);
                                 let closestPlayer = null;
                                 let closestDist = 5.0;
                                 for (let i = 0; i < allPlayers.length; i++) {
@@ -13903,7 +14468,7 @@ return function __initMisty() {
                         return;
                     try {
                         const hitPoint = gunData.endPosition;
-                        const allPlayers = Object.method("FindObjectsByType", 1).inflate(NetPlayer).invoke(0);
+                        const allPlayers = __scan(NetPlayer);
                         let closestPlayer = null;
                         let closestDist = 5.0;
                         for (let i = 0; i < allPlayers.length; i++) {
@@ -13947,7 +14512,7 @@ return function __initMisty() {
                         return;
                     try {
                         const hitPoint = gunData.endPosition;
-                        const allPlayers = Object.method("FindObjectsByType", 1).inflate(NetPlayer).invoke(0);
+                        const allPlayers = __scan(NetPlayer);
                         let closestPlayer = null;
                         let closestDist = 5.0;
                         for (let i = 0; i < allPlayers.length; i++) {
@@ -13982,7 +14547,7 @@ return function __initMisty() {
                     if (!wlFlyEnabled)
                         return;
                     try {
-                        const allPlayers = Object.method("FindObjectsByType", 1).inflate(NetPlayer).invoke(0);
+                        const allPlayers = __scan(NetPlayer);
                         for (let i = 0; i < allPlayers.length; i++) {
                             const p = allPlayers.get(i);
                             if (!p || p.isNull() || playerIsLocal(p))
@@ -14012,7 +14577,7 @@ return function __initMisty() {
                     if (!wlRocketEnabled)
                         return;
                     try {
-                        const allPlayers = Object.method("FindObjectsByType", 1).inflate(NetPlayer).invoke(0);
+                        const allPlayers = __scan(NetPlayer);
                         for (let i = 0; i < allPlayers.length; i++) {
                             const p = allPlayers.get(i);
                             if (!p || p.isNull() || playerIsLocal(p))
@@ -14026,9 +14591,9 @@ return function __initMisty() {
                                     const forward = getTransform(p).method("get_forward").invoke();
                                     const rocket = spawnNetworkPrefab("RPGRocket", pos, identityQuaternion);
                                     if (rocket && !rocket.isNull()) {
-                                        const rb = rocket.method("GetComponent", 1).inflate(Rigidbody).invoke();
+                                        const rb = __gen(rocket, "GetComponent", 1, Rigidbody).invoke();
                                         if (rb && !rb.isNull()) {
-                                            rb.method("set_velocity").invoke([forward.field("x").value * 30.0, forward.field("y").value * 30.0 + 1.0, forward.field("z").value * 30.0]);
+                                            rb.method("set_linearVelocity").invoke([forward.field("x").value * 30.0, forward.field("y").value * 30.0 + 1.0, forward.field("z").value * 30.0]);
                                         }
                                     }
                                 }
@@ -14049,7 +14614,7 @@ return function __initMisty() {
                     if (!wlFlareEnabled)
                         return;
                     try {
-                        const allPlayers = Object.method("FindObjectsByType", 1).inflate(NetPlayer).invoke(0);
+                        const allPlayers = __scan(NetPlayer);
                         for (let i = 0; i < allPlayers.length; i++) {
                             const p = allPlayers.get(i);
                             if (!p || p.isNull() || playerIsLocal(p))
@@ -14063,9 +14628,9 @@ return function __initMisty() {
                                     const forward = getTransform(p).method("get_forward").invoke();
                                     const flare = spawnNetworkPrefab("FlareGunProjectile", pos, identityQuaternion);
                                     if (flare && !flare.isNull()) {
-                                        const rb = flare.method("GetComponent", 1).inflate(Rigidbody).invoke();
+                                        const rb = __gen(flare, "GetComponent", 1, Rigidbody).invoke();
                                         if (rb && !rb.isNull()) {
-                                            rb.method("set_velocity").invoke([forward.field("x").value * 25.0, forward.field("y").value * 25.0 + 1.0, forward.field("z").value * 25.0]);
+                                            rb.method("set_linearVelocity").invoke([forward.field("x").value * 25.0, forward.field("y").value * 25.0 + 1.0, forward.field("z").value * 25.0]);
                                         }
                                     }
                                 }
@@ -14086,7 +14651,7 @@ return function __initMisty() {
                     if (!wlCarEnabled)
                         return;
                     try {
-                        const allPlayers = Object.method("FindObjectsByType", 1).inflate(NetPlayer).invoke(0);
+                        const allPlayers = __scan(NetPlayer);
                         for (let i = 0; i < allPlayers.length; i++) {
                             const p = allPlayers.get(i);
                             if (!p || p.isNull() || playerIsLocal(p))
@@ -14100,9 +14665,9 @@ return function __initMisty() {
                                     const forward = getTransform(p).method("get_forward").invoke();
                                     const car = spawnNetworkPrefab("Vehicle_Buggy", pos, identityQuaternion);
                                     if (car && !car.isNull()) {
-                                        const rb = car.method("GetComponent", 1).inflate(Rigidbody).invoke();
+                                        const rb = __gen(car, "GetComponent", 1, Rigidbody).invoke();
                                         if (rb && !rb.isNull()) {
-                                            rb.method("set_velocity").invoke([forward.field("x").value * 25.0, forward.field("y").value * 25.0 + 1.0, forward.field("z").value * 25.0]);
+                                            rb.method("set_linearVelocity").invoke([forward.field("x").value * 25.0, forward.field("y").value * 25.0 + 1.0, forward.field("z").value * 25.0]);
                                         }
                                     }
                                 }
@@ -14123,7 +14688,7 @@ return function __initMisty() {
                     if (!wlCrateEnabled)
                         return;
                     try {
-                        const allPlayers = Object.method("FindObjectsByType", 1).inflate(NetPlayer).invoke(0);
+                        const allPlayers = __scan(NetPlayer);
                         for (let i = 0; i < allPlayers.length; i++) {
                             const p = allPlayers.get(i);
                             if (!p || p.isNull() || playerIsLocal(p))
@@ -14137,9 +14702,9 @@ return function __initMisty() {
                                     const forward = getTransform(p).method("get_forward").invoke();
                                     const crate = spawnItemAtPos("item_crate", pos, identityQuaternion);
                                     if (crate && !crate.isNull()) {
-                                        const rb = crate.method("GetComponent", 1).inflate(Rigidbody).invoke();
+                                        const rb = __gen(crate, "GetComponent", 1, Rigidbody).invoke();
                                         if (rb && !rb.isNull()) {
-                                            rb.method("set_velocity").invoke([forward.field("x").value * 20.0, forward.field("y").value * 20.0 + 1.0, forward.field("z").value * 20.0]);
+                                            rb.method("set_linearVelocity").invoke([forward.field("x").value * 20.0, forward.field("y").value * 20.0 + 1.0, forward.field("z").value * 20.0]);
                                         }
                                     }
                                 }
@@ -14160,7 +14725,7 @@ return function __initMisty() {
                     if (!wlSuitcaseEnabled)
                         return;
                     try {
-                        const allPlayers = Object.method("FindObjectsByType", 1).inflate(NetPlayer).invoke(0);
+                        const allPlayers = __scan(NetPlayer);
                         for (let i = 0; i < allPlayers.length; i++) {
                             const p = allPlayers.get(i);
                             if (!p || p.isNull() || playerIsLocal(p))
@@ -14174,9 +14739,9 @@ return function __initMisty() {
                                     const forward = getTransform(p).method("get_forward").invoke();
                                     const suitcase = spawnItemAtPos("item_pelican_case", pos, identityQuaternion);
                                     if (suitcase && !suitcase.isNull()) {
-                                        const rb = suitcase.method("GetComponent", 1).inflate(Rigidbody).invoke();
+                                        const rb = __gen(suitcase, "GetComponent", 1, Rigidbody).invoke();
                                         if (rb && !rb.isNull()) {
-                                            rb.method("set_velocity").invoke([forward.field("x").value * 20.0, forward.field("y").value * 20.0 + 1.0, forward.field("z").value * 20.0]);
+                                            rb.method("set_linearVelocity").invoke([forward.field("x").value * 20.0, forward.field("y").value * 20.0 + 1.0, forward.field("z").value * 20.0]);
                                         }
                                     }
                                 }
@@ -14197,7 +14762,7 @@ return function __initMisty() {
                     if (!wlBombEnabled)
                         return;
                     try {
-                        const allPlayers = Object.method("FindObjectsByType", 1).inflate(NetPlayer).invoke(0);
+                        const allPlayers = __scan(NetPlayer);
                         for (let i = 0; i < allPlayers.length; i++) {
                             const p = allPlayers.get(i);
                             if (!p || p.isNull() || playerIsLocal(p))
@@ -14211,9 +14776,9 @@ return function __initMisty() {
                                     const forward = getTransform(p).method("get_forward").invoke();
                                     const bomb = spawnNetworkPrefab("BombController", pos, identityQuaternion);
                                     if (bomb && !bomb.isNull()) {
-                                        const rb = bomb.method("GetComponent", 1).inflate(Rigidbody).invoke();
+                                        const rb = __gen(bomb, "GetComponent", 1, Rigidbody).invoke();
                                         if (rb && !rb.isNull()) {
-                                            rb.method("set_velocity").invoke([forward.field("x").value * 20.0, forward.field("y").value * 20.0 + 1.0, forward.field("z").value * 20.0]);
+                                            rb.method("set_linearVelocity").invoke([forward.field("x").value * 20.0, forward.field("y").value * 20.0 + 1.0, forward.field("z").value * 20.0]);
                                         }
                                     }
                                 }
@@ -14234,7 +14799,7 @@ return function __initMisty() {
                     if (!wlEggEnabled)
                         return;
                     try {
-                        const allPlayers = Object.method("FindObjectsByType", 1).inflate(NetPlayer).invoke(0);
+                        const allPlayers = __scan(NetPlayer);
                         for (let i = 0; i < allPlayers.length; i++) {
                             const p = allPlayers.get(i);
                             if (!p || p.isNull() || playerIsLocal(p))
@@ -14248,9 +14813,9 @@ return function __initMisty() {
                                     const forward = getTransform(p).method("get_forward").invoke();
                                     const egg = spawnNetworkPrefab("ExplosiveEgg", pos, identityQuaternion);
                                     if (egg && !egg.isNull()) {
-                                        const rb = egg.method("GetComponent", 1).inflate(Rigidbody).invoke();
+                                        const rb = __gen(egg, "GetComponent", 1, Rigidbody).invoke();
                                         if (rb && !rb.isNull()) {
-                                            rb.method("set_velocity").invoke([forward.field("x").value * 25.0, forward.field("y").value * 25.0 + 1.0, forward.field("z").value * 25.0]);
+                                            rb.method("set_linearVelocity").invoke([forward.field("x").value * 25.0, forward.field("y").value * 25.0 + 1.0, forward.field("z").value * 25.0]);
                                         }
                                     }
                                 }
@@ -14271,7 +14836,7 @@ return function __initMisty() {
                     if (!wlBalloonEnabled)
                         return;
                     try {
-                        const allPlayers = Object.method("FindObjectsByType", 1).inflate(NetPlayer).invoke(0);
+                        const allPlayers = __scan(NetPlayer);
                         for (let i = 0; i < allPlayers.length; i++) {
                             const p = allPlayers.get(i);
                             if (!p || p.isNull() || playerIsLocal(p))
@@ -14301,7 +14866,7 @@ return function __initMisty() {
                     if (!wlGiveawayEnabled)
                         return;
                     try {
-                        const allPlayers = Object.method("FindObjectsByType", 1).inflate(NetPlayer).invoke(0);
+                        const allPlayers = __scan(NetPlayer);
                         for (let i = 0; i < allPlayers.length; i++) {
                             const p = allPlayers.get(i);
                             if (!p || p.isNull() || playerIsLocal(p))
@@ -14332,7 +14897,7 @@ return function __initMisty() {
                     if (!wlSpazRainbowEnabled)
                         return;
                     try {
-                        const allPlayers = Object.method("FindObjectsByType", 1).inflate(NetPlayer).invoke(0);
+                        const allPlayers = __scan(NetPlayer);
                         for (let i = 0; i < allPlayers.length; i++) {
                             const p = allPlayers.get(i);
                             if (!p || p.isNull() || playerIsLocal(p))
@@ -14362,7 +14927,7 @@ return function __initMisty() {
                     if (!wlDisintegrateEnabled)
                         return;
                     try {
-                        const allPlayers = Object.method("FindObjectsByType", 1).inflate(NetPlayer).invoke(0);
+                        const allPlayers = __scan(NetPlayer);
                         for (let i = 0; i < allPlayers.length; i++) {
                             const p = allPlayers.get(i);
                             if (!p || p.isNull() || playerIsLocal(p))
@@ -14391,7 +14956,7 @@ return function __initMisty() {
                     if (!wlGunBuffEnabled)
                         return;
                     try {
-                        const allPlayers = Object.method("FindObjectsByType", 1).inflate(NetPlayer).invoke(0);
+                        const allPlayers = __scan(NetPlayer);
                         for (let i = 0; i < allPlayers.length; i++) {
                             const p = allPlayers.get(i);
                             if (!p || p.isNull() || playerIsLocal(p))
@@ -14418,29 +14983,9 @@ return function __initMisty() {
     let buttonMap = new Map();
     buttons.flat().forEach(button => { buttonMap.set(button.buttonText, button); });
     function updateInput() {
-        const leftDevice = InputDevices.method("GetDeviceAtXRNode", 1).invoke(4);
-        const rightDevice = InputDevices.method("GetDeviceAtXRNode", 1).invoke(5);
-        const outBool = Il2Cpp.alloc(1);
-        leftDevice.method("TryGetFeatureValue", 2).invoke(CommonUsages.field("primaryButton").value, outBool);
-        leftPrimary = outBool.readU8() !== 0;
-        leftDevice.method("TryGetFeatureValue", 2).invoke(CommonUsages.field("secondaryButton").value, outBool);
-        leftSecondary = outBool.readU8() !== 0;
-        leftDevice.method("TryGetFeatureValue", 2).invoke(CommonUsages.field("gripButton").value, outBool);
-        leftGrab = outBool.readU8() !== 0;
-        leftDevice.method("TryGetFeatureValue", 2).invoke(CommonUsages.field("triggerButton").value, outBool);
-        leftTrigger = outBool.readU8() !== 0;
-        leftDevice.method("TryGetFeatureValue", 2).invoke(CommonUsages.field("primary2DAxisClick").value, outBool);
-        leftStick = outBool.readU8() !== 0;
-        rightDevice.method("TryGetFeatureValue", 2).invoke(CommonUsages.field("primaryButton").value, outBool);
-        rightPrimary = outBool.readU8() !== 0;
-        rightDevice.method("TryGetFeatureValue", 2).invoke(CommonUsages.field("secondaryButton").value, outBool);
-        rightSecondary = outBool.readU8() !== 0;
-        rightDevice.method("TryGetFeatureValue", 2).invoke(CommonUsages.field("triggerButton").value, outBool);
-        rightTrigger = outBool.readU8() !== 0;
-        rightDevice.method("TryGetFeatureValue", 2).invoke(CommonUsages.field("gripButton").value, outBool);
-        rightGrab = outBool.readU8() !== 0;
-        rightDevice.method("TryGetFeatureValue", 2).invoke(CommonUsages.field("primary2DAxisClick").value, outBool);
-        rightStick = outBool.readU8() !== 0;
+        const v = __xr();
+        leftPrimary = v[0][0]; leftSecondary = v[0][1]; leftGrab = v[0][2]; leftTrigger = v[0][3]; leftStick = v[0][4];
+        rightPrimary = v[1][0]; rightSecondary = v[1][1]; rightGrab = v[1][2]; rightTrigger = v[1][3]; rightStick = v[1][4];
     }
 // ---- plugin glue (Misty's menu) ----
 sendNotification = function (text) { __note(text); };
@@ -14451,33 +14996,136 @@ kickPlayer = __kick;
 try { var __ids = __gameItemIDs(); if (__ids && __ids.length) { itemIDs.length = 0; __ids.forEach(function (x) { itemIDs.push(x); }); itemIndex = 0; } } catch (_) { }
 { const real = __gameItemIDs(); if (real && real.length) { itemIDs.length = 0; real.forEach(x => itemIDs.push(x)); } }
 function __frame() {
-    deltaTime = Time.method("get_deltaTime").invoke();
-    time = Time.method("get_time").invoke();
+    deltaTime = __dt();
+    time = __time();
     frameCount++;
     updateInput();
     // menu open: the controller is clicking menu buttons, so mods see no buttons held (fly, guns, hotkeys)
     if (__menuOpen()) leftPrimary = leftSecondary = leftGrab = leftTrigger = leftStick = rightPrimary = rightSecondary = rightTrigger = rightGrab = rightStick = false;
     try { updateOrbit(); } catch (_) { }
     for (const row of buttons) for (const b of row) {
-        if (b.enabled && b.method) { try { b.method(); } catch (_) { } }
+        if (b.enabled && b.method) { try { b.method(); } catch (e) { __modErr(b.buttonText, e); } }
     }
     if (flyEnabled) { try { updateFly(); } catch (_) { } }
     if (platformsEnabled) { try { updatePlatforms(); } catch (_) { } }
 }
-return { name: "misty", buttons, frame: __frame, changed: function () { }, pick: [] };
+function __rebind(rig) {
+    instance = rig;
+    GTPlayer = rig;
+    leftHandTransform = rig.field("leftHandTransform").value; rightHandTransform = rig.field("rightHandTransform").value;
+    headCollider = rig.field("headCollider").value; bodyCollider = rig.field("bodyCollider").value;
+    leftHandFollower = rig.field("leftHandFollower").value; rightHandFollower = rig.field("rightHandFollower").value;
+    rigidbody = playerRigidBody = rig.field("_playerRigidBody").value;
+}
+return { name: "misty", buttons, frame: __frame, rebind: __rebind, changed: function () { }, pick: [] };
 
 };
 }
+
+// ======================================================================= module: extras (new mods for 1.104.5)
+// fire gun, knockback gun, anti grab, money for everyone, release drags. Same button shape as the ported menus.
+function __modExtra() {
+    var AC = Il2Cpp.domain.assembly("AnimalCompany").image;
+    var UO = Il2Cpp.domain.assembly("UnityEngine.CoreModule").image.class("UnityEngine.Object");
+    var NetPlayer = AC.class("AnimalCompany.NetPlayer"), GBO = AC.class("AnimalCompany.GrabbableObject");
+    var findAll = __scan;
+    var me = function () { var m = NetPlayer.method("get_localPlayer").invoke(); return __ok(m) ? m : null; };
+    var posOf = function (c) { return ui.read3(c.method("get_transform").invoke().method("get_position").invoke()); };
+    var dist2 = function (a, b) { var x = a[0] - b[0], y = a[1] - b[1], z = a[2] - b[2]; return x * x + y * y + z * z; };
+    var prevTrig = false;
+    // gun shot this frame: { hit, to } on the frame the trigger goes down, else null (gun still drawn while grip held)
+    function shot() {
+        if (!ui.input.grip(1)) { prevTrig = false; return null; }   // the raycast + gun draw only while grip is held
+        var g = __gun(-1);
+        var t = !__menuOpen() && ui.input.trigger(1) > 0.6, pulled = t && !prevTrig;
+        prevTrig = t;
+        if (!pulled || !g.endPosition) return null;
+        return { hit: g.ray, to: ui.read3(g.endPosition) };
+    }
+    function nearestPlayer(at, maxD) {
+        var mine = me(), best = null, bd = maxD * maxD;
+        findAll(NetPlayer).forEach(function (p) { if (mine && p.handle.equals(mine.handle)) return; var d = dist2(posOf(p), at); if (d < bd) { bd = d; best = p; } });
+        return best;
+    }
+    var fireOpts = { dmg: 5, scale: 3, dur: 10 };
+    var b = function (o) { o.enabled = false; return o; };
+    var buttons = [[], [
+        b({ buttonText: "Fire Gun", isTogglable: true, toolTip: "trigger sets fire where you point",
+            method: function () {
+                var s = shot(); if (!s) return;
+                var FM = AC.class("AnimalCompany.FireManager").method("get_instance").invoke();
+                if (!__ok(FM)) { __note("no FireManager in this map"); return; }
+                var src = AC.class("AnimalCompany.DamageSourceInfo").method("get_LocalPlayer").invoke();
+                FM.method("RPC_IgniteAt").invoke(ui.vec3(s.to[0], s.to[1], s.to[2]), src, fireOpts.dmg, 0, fireOpts.scale, fireOpts.dur);
+            } }),
+        b({ buttonText: "Big Fire", isTogglable: true, toolTip: "fire gun: bigger, longer fire",
+            enableMethod: function () { fireOpts = { dmg: 20, scale: 10, dur: 30 }; }, disableMethod: function () { fireOpts = { dmg: 5, scale: 3, dur: 10 }; } }),
+        b({ buttonText: "Knockback Gun", isTogglable: true, toolTip: "trigger blasts the player or item you point at away from you",
+            method: function () {
+                var s = shot(); if (!s) return;
+                var a = plugin.gun.aim(); if (!a) return;
+                var f = ui.vec3(a.dir[0] * 25, a.dir[1] * 25 + 8, a.dir[2] * 25);
+                var p = nearestPlayer(s.to, 1.5);
+                if (p) { p.method("RPC_AddForce", 1).invoke(f); return; }
+                if (s.hit) {
+                    var g = s.hit.method("get_collider").invoke().method("GetComponentInParent", 0).inflate(GBO).invoke();
+                    if (__ok(g)) g.method("RPC_AddExternalForce").invoke(f, 2);   // ForceMode.VelocityChange
+                }
+            } }),
+        b({ buttonText: "Anti Grab", isTogglable: true, toolTip: "breaks out of monster grabs and harpoons right away",
+            method: function () {
+                var mine = me(); if (!mine) return;
+                var myRef = mine.method("get_playerRef").invoke().field("Raw").value;
+                findAll(NetPlayer).forEach(function (p) {
+                    if (p.handle.equals(mine.handle)) return;
+                    try {
+                        if (p.method("get_monsterGrabVictim").invoke().field("Raw").value === myRef)
+                            p.method("RPC_EscapeMonsterGrab").invoke(p.method("get_monsterGrabCount").invoke(), __rpcInfo());
+                    } catch (_) { }
+                    try {
+                        var h = p.method("get_monsterHarpoon").invoke();
+                        if (h.field("victim").value.field("Raw").value === myRef && h.method("get_isActive").invoke())
+                            p.method("RPC_EscapeMonsterHarpoon").invoke(h.field("count").value, __rpcInfo());
+                    } catch (_) { }
+                });
+            } }),
+        b({ buttonText: "Money For Everyone", isTogglable: false, toolTip: "selling machine pays everyone 9999",
+            method: function () {
+                var m = findAll(AC.class("AnimalCompany.ItemSellingMachineController"))[0];
+                if (!m) { __note("no selling machine in this map"); return; }
+                try { m.method("get_Object").invoke().method("RequestStateAuthority").invoke(); } catch (_) { }   // authority check on the sender
+                m.method("RPC_AddPlayerMoneyToAll").invoke(9999, m.method("get__saleRoomRevision").invoke(), __rpcInfo());
+            } }),
+        b({ buttonText: "Release All Drags", isTogglable: false, toolTip: "everyone lets go of carts, bodies, anything dragged",
+            method: function () {
+                var n = 0;
+                findAll(AC.class("AnimalCompany.DraggableObject")).forEach(function (d) { try { d.method("RPC_ForceReleaseGrips").invoke(); n++; } catch (_) { } });
+                __note("released " + n + " draggables");
+            } }),
+    ]];
+    // anti grab only needs a few checks a second
+    var next = 0;
+    function frame() {
+        var now = Date.now();
+        buttons[1].forEach(function (bt) {
+            if (!bt.enabled || !bt.method) return;
+            if (bt.buttonText === "Anti Grab") { if (now < next) return; next = now + 150; }
+            try { bt.method(); } catch (e) { __modErr(bt.buttonText, e); }
+        });
+    }
+    return { name: "extra", buttons: buttons, frame: frame, changed: function () { }, pick: [] };
+}
+
 // ======================================================================= layout
 // [module, original label, shown label]; A = accopy18, M = Misty. A plain string starts a sub group.
-// Anything not listed still shows up under "Other", so nothing gets lost.
+// Only rows listed here show up (Misty duplicates of accopy mods were cut).
 var LAYOUT = [
     ["Movement", [
         "Flying",
         ["A", "uhh flying", "Fly (hold trigger, both = boost)"],
-        ["A", "uhh flying2", "Fly 2 (hold trigger, both = boost)"],
-        ["A", "TFly", "Hand Fly T"],
-        ["A", "BFly", "Hand Fly B"],
+        ["A", "uhh flying2", "Fly 2 (hold B)"],
+        ["A", "TFly", "Push Fly (trigger)"],
+        ["A", "BFly", "Push Fly (B)"],
         ["M", "Fly", "Fist Fly (smooth)"],
         ["A", "change fly speed", "Change Fly Speed"],
         "Body",
@@ -14502,18 +15150,18 @@ var LAYOUT = [
     ["Self", [
         ["A", "Invisible Toggleable", "Invisible"],
         ["A", "invincible", "Invincible"],
-        ["A", "no red watch test", "No Red Watch"],
+        ["A", "Shield", "Shield (block stun / hits / knockback)"],
+        ["A", "no red watch test", "Not Wanted"],
         ["A", "Becoming: Selling Machine", "Become Selling Machine"],
         ["A", "unlock all", "Unlock All (vending)"],
+        ["A", "Unlock All Cosmetics", "Unlock All Cosmetics"],
         ["A", "set masterclient", "Make Me Master Client"],
         ["A", "Disconnect", "Disconnect"],
         "Name",
         ["A", "set name to hi", "Name: hi"],
-        ["A", "set name to oxygen", "Name: oxygen"],
+        ["A", "set name to oxygen", "Name: oxygen real"],
         "Dev",
-        ["A", "dev menu", "Dev Menu"],
         ["M", "Dev Mode", "Dev Mode (watch)"],
-        ["A", "Admin Test", "Admin Test"],
     ]],
     ["Lobby (everyone)", [
         "Teleport Everyone",
@@ -14528,25 +15176,17 @@ var LAYOUT = [
         ["M", "Teleport Everyone to Skybox", "Skybox"],
         ["M", "Teleport Everyone to Void", "Void"],
         ["M", "Teleport All to Jail", "Jail"],
-        ["M", "Teleport Everyone to Spawn", "Spawn (Misty)"],
-        ["M", "Teleport Everyone to Lake", "Lake (Misty)"],
-        ["M", "Teleport Everyone to Sewers", "Sewers (Misty)"],
-        ["M", "Teleport Everyone to Moon", "Moon (Misty)"],
         "Trolls",
         ["A", "Orbit Players", "Orbit Players"],
-        ["M", "Orbit Players", "Orbit Players (Misty)"],
         ["A", "Mass Stun Everyone", "Stun Everyone"],
         ["A", "Drop Everyone's Items", "Drop Everyone's Items"],
         ["M", "Rainbow All Players", "Rainbow Everyone"],
         ["M", "Spam Rainbow All", "Spam Rainbow Everyone"],
-        ["M", "Kick All", "Kick All"],
-        "Money",
-        ["A", "Infinite Money For All", "Infinite Money For All"],
+        ["M", "Kick All", "Kick All (grip + trigger)"],
     ]],
     ["Player Guns", [
         "Teleport",
         ["A", "TP ALL Gun", "Everyone To Pointer"],
-        ["M", "Teleport All Gun", "Everyone To Pointer (Misty)"],
         ["M", "Telekinesis Gun", "Telekinesis (drag player)"],
         ["M", "Teleport to Jail Gun", "Send To Jail"],
         ["A", "Teleport To Spawn [Gun]", "Send To Spawn"],
@@ -14557,25 +15197,71 @@ var LAYOUT = [
         ["A", "Teleport To WaterTower [Gun]", "Send To Water Tower"],
         ["M", "TP Gun [Skybox]", "Send To Skybox"],
         ["M", "TP Gun [Void]", "Send To Void"],
-        ["M", "TP Gun [Spawn]", "Send To Spawn (Misty)"],
-        ["M", "TP Gun [Lake]", "Send To Lake (Misty)"],
-        ["M", "TP Gun [Sewers]", "Send To Sewers (Misty)"],
-        ["M", "TP Gun [Moon]", "Send To Moon (Misty)"],
-        ["M", "TP Gun [Water Tower]", "Send To Water Tower (Misty)"],
         "Hurt / Kick",
         ["A", "instakill gun", "Instakill"],
         ["A", "Disintegrate Gun", "Disintegrate"],
         ["A", "fling gun", "Fling"],
-        ["M", "Fling Gun", "Fling (Misty)"],
         ["A", "Kick Gun", "Kick"],
-        ["M", "Kick Gun", "Kick (Misty)"],
         ["M", "Trap Player", "Trap In Selling Machines"],
         "Effects",
-        ["A", "apply all buffs gun", "Give All Buffs"],
+        ["A", "apply all buffs gun", "Give Buff"],
         ["A", "Stinky Gun", "Stinky"],
         ["A", "rainbow player gun", "Rainbow"],
         ["M", "Color Gun", "Random Color"],
         ["M", "Spaz Color Gun", "Spaz Colors"],
+    ]],
+    ["New", [
+        ["N", "Fire Gun", "Fire Gun (trigger)"],
+        ["N", "Big Fire", "Big Fire (for fire gun)"],
+        ["N", "Knockback Gun", "Knockback Gun (trigger)"],
+        ["N", "Anti Grab", "Anti Grab (monster / harpoon)"],
+        ["N", "Money For Everyone", "Money For Everyone"],
+        ["N", "Release All Drags", "Release All Drags"],
+    ]],
+    ["Money", [
+        "Free Money",
+        ["A", "Get 10M Cash", "Get 10M Cash"],
+        ["A", "Get 1M Fishy", "Get 1M Fishy"],
+        "Sell",
+        ["A", "Loot Bag", "Money Bag (about 105k)"],
+        ["A", "Fill Selling Machine", "Fill Selling Machine (3 bags)"],
+    ]],
+    ["Stash", [
+        "Space",
+        ["A", "Unlock All Stash", "Unlock All Stash"],
+        "Fill",
+        ["A", "Stash Money Bags", "Fill With Money Bags"],
+        ["A", "Stash Best Weapons", "Add Best Weapons (24)"],
+        ["A", "Stash Selected Item", "Fill With Selected Item"],
+        "Backup",
+        ["A", "Backup Stash", "Backup Stash"],
+        ["A", "Restore Stash Backup", "Restore Backup"],
+        ["A", "Undo Stash Change", "Undo Last Stash Change"],
+        "Size",
+        ["A", "Huge Stash", "Huge Stash"],
+        ["A", "Tiny Stash", "Tiny Stash"],
+        ["A", "Normal Size Stash", "Normal Size Stash"],
+        "Delete",
+        ["A", "Clear Stash", "Clear Stash (press twice)"],
+    ]],
+    ["Bags", [
+        ["A", "Ammo Bag", "Ammo Bag (30)"],
+        ["A", "Selected Item Bag", "Selected Item Bag (30)"],
+        ["A", "Random Mega Bag", "Random Bag (30)"],
+        ["A", "Spawn Ore Quiver", "Ore Bag (30)"],
+        ["A", "Nested Wall Bag", "Nested Wall Bag (10 deep)"],
+    ]],
+    ["Pets", [
+        ["A", "Unlock All Pets", "Unlock All Pets (keep on)"],
+        ["A", "Summon Rare Pet", "Summon Random Mythic Pet"],
+    ]],
+    ["Brooms", [
+        ["A", "Flying Machine", "Flying Machine (5 brooms)"],
+        ["A", "Rocket Broom", "Rocket Broom (9 brooms)"],
+        ["A", "Strong Brooms", "Strong Brooms (3x)"],
+        "Stash",
+        ["A", "Stash Flying Machine", "Flying Machine To Stash"],
+        ["A", "Stash Rocket Broom", "Rocket Broom To Stash"],
     ]],
     ["Weapons", [
         ["A", "Infinite Ammo", "Infinite Ammo"],
@@ -14583,40 +15269,33 @@ var LAYOUT = [
         ["A", "Rapid Fire Delay: ", "Rapid Fire Delay (cycle)"],
         ["A", "Inf Damage", "Infinite Damage"],
         ["A", "No Recoil", "No Recoil"],
-        ["A", "Zero Weapon Cooldowns (NW)", "Zero Cooldowns"],
-        ["M", "No Weapon Cooldown", "Zero Cooldowns (Misty, + revolver)"],
         ["A", "activate grenade gun", "Pull Grenade Pin Gun"],
     ]],
     ["Items", [
         "Held Item",
         ["A", "COMPLETELY Randomize Held Item", "Randomize Held (trigger)"],
         ["M", "randomize Held Item", "Randomize Held Once"],
-        ["A", "random Held Item", "Random Held Item"],
-        ["A", "Rainbow Held Item", "Rainbow Held"],
-        ["A", "Custom hue Held Item", "Hue Held (A / grip)"],
-        ["A", "Custom saturation Held Item", "Saturation Held (A / grip)"],
-        ["A", "Custom Scale Held Item", "Scale Held (A / grip)"],
-        ["M", "Custom hue Held Item", "Hue Held (trigger / grip)"],
-        ["M", "Custom saturation Held Item", "Saturation Held (trigger / grip)"],
-        ["M", "Custom Scale Held Item", "Scale Held (trigger / grip)"],
-        ["A", "Custom Scale Held Item", "Scale Held (right / left grip)"],
+        ["A", "random Held Item", "Cycle Held Look (grips)"],
+        ["A", "Rainbow Held Item", "Cycle Held Color (grips)"],
+        ["A", "Custom hue Held Item", "Held Hue (grips)"],
+        ["A", "Custom saturation Held Item", "Held Saturation (grips)"],
+        ["A", "Custom Scale Held Item", "Held Size (grips)"],
         ["A", "select current item in right hand", "Select Item In Right Hand"],
         ["A", "select last held items id", "Select Last Held Item"],
         ["A", "Log Held Item Modifiers", "Log Held Item Modifiers"],
         "All Items",
-        ["A", "Rainbow All Items", "Rainbow All"],
-        ["A", "random All Items", "Random All"],
+        ["A", "Rainbow All Items", "Cycle Color Of All (grips)"],
+        ["A", "random All Items", "Cycle Look Of All (grips)"],
         ["A", "Huge All Items", "Huge All"],
         ["A", "All Items Grabbable", "Everything Grabbable"],
+        ["A", "Arena Items Stay", "Arena Items Don't Despawn"],
         ["A", "Orbit Items Around You", "Orbit All Items"],
         ["A", "Orbit Selected Items", "Orbit Selected Item"],
-        ["A", "Delete All Items (click twice)", "Delete All Items (click twice)"],
-        ["M", "Delete ALL Items", "Delete All Items (Misty)"],
+        ["A", "Delete All Items (click twice)", "Delete All Items"],
         "Item Guns",
-        ["A", "zero weight gun", "Zero Weight"],
-        ["A", "heavy item gun", "Unmovable"],
-        ["A", "max sell gun", "Max Sell Value"],
-        ["A", "max sell gun v2", "Max Sell Value v2"],
+        ["A", "zero weight gun", "No Weight"],
+        ["A", "heavy item gun", "Too Heavy To Move"],
+        ["A", "max sell gun v2", "Max Sell Value"],
         ["A", "Item Inspector Gun", "Inspector (log)"],
         "Dupes",
         ["A", "Crossbow Dupe", "Crossbow Dupe"],
@@ -14628,45 +15307,34 @@ var LAYOUT = [
     ["Spawning", [
         "Spawn",
         ["A", "Spawn Items", "Spawn Item (grip + B)"],
-        ["M", "Spawn Items", "Spawn Item (Misty)"],
         ["A", "Spawn Items Gun", "Spawn Item Gun"],
-        ["M", "Spawn Gun", "Spawn Item Gun (Misty)"],
-        ["M", "Spawn Gun", "Spawn Item Gun (Misty 2)"],
         ["M", "Goop Fish Gun", "Goop Fish Gun"],
         ["A", "Item Spawn Delay: ", "Item Spawn Delay (cycle)"],
         "Launchers",
-        ["A", "random modifier item launcher (lauches your currently selected item in settings)", "Selected Item Launcher (random look)"],
+        ["A", "random modifier item launcher (lauches your currently selected item in settings)", "Picked Item Launcher (B)"],
         ["A", "entirely randomized item launcher (launches literally random items)", "Random Item Launcher (B)"],
-        ["A", "Snowball minigun (works))", "Snowball Minigun"],
+        ["A", "Snowball minigun (works))", "Snowball Minigun (grip + trigger)"],
         ["A", "Pee Mod", "Pee Mod"],
         ["A", "Pee Force: ", "Pee Force (cycle)"],
         ["A", "Pee Cooldown: ", "Pee Cooldown (cycle)"],
         ["M", "Kamehameha (Blue Bags)", "Kamehameha (blue bags)"],
         ["A", "quiver launcher", "Quiver Launcher"],
-        "Giveaways",
-        ["A", "quiver giveaway (15 items)", "Random Quiver (15)"],
-        ["A", "current item giveaway quiver (15)", "Selected Item Quiver (15)"],
-        ["A", "giveaway bags", "Giveaway Bag (20)"],
-        ["A", "Spawn Ore Quiver", "Ore Quiver"],
-        "Fist Launchers",
+        "Launchers (right grip + trigger)",
         ["A", "Rocket Launcher", "Rocket"],
-        ["M", "Rocket Fist", "Rocket (Misty)"],
-        ["M", "Robot Dog RPG Fist", "Robot Dog RPG"],
+        ["M", "Robot Dog RPG Fist", "Robot Dog (grip only)"],
         ["A", "boomspear", "Boomspear"],
-        ["M", "Boomspear Fist", "Boomspear (left fist)"],
+        ["M", "Boomspear Fist", "Boomspear (left grip only)"],
         ["A", "egg", "Egg"],
-        ["M", "Egg Fist", "Egg (both fists)"],
+        ["M", "Egg Fist", "Egg (both grips only)"],
         ["A", "flare", "Flare"],
         ["A", "Cycle Flare Delay", "Flare Delay (cycle)"],
-        ["A", "car", "Car"],
+        ["A", "car", "Buggy"],
         ["A", "crate", "Crate"],
         ["A", "Giant Rock Launcher", "Giant Rock"],
     ]],
     ["Mobs", [
         ["A", "Spawn Mob", "Spawn Mob (grip + B)"],
-        ["M", "Spawn Mob at Hand", "Spawn Mob (Misty)"],
         ["A", "Spawn Mob Gun", "Spawn Mob Gun"],
-        ["M", "Spawn Mob Gun", "Spawn Mob Gun (Misty)"],
         ["A", "spawn all mobs gun", "Spawn Every Mob Gun"],
         ["A", "Mob Spawn Delay: ", "Mob Spawn Delay (cycle)"],
         "Control",
@@ -14676,7 +15344,6 @@ var LAYOUT = [
         ["A", "Selected Mob Hand Follow Offset", "Mob Follows Hand (in front)"],
         ["A", "kill all mobs", "Kill All Mobs"],
         ["A", "Delete All Mobs", "Delete All Mobs"],
-        ["A", "break mobs", "Break Mobs"],
         "Zombie Event",
         ["A", "start zombie", "Start Zombie Waves"],
         ["A", "end zombie", "End Zombie Waves"],
@@ -14684,10 +15351,7 @@ var LAYOUT = [
     ["Prefabs", [
         "Spawn",
         ["A", "Spawn Prefab", "Spawn Prefab"],
-        ["M", "Spawn Selected Prefab at Hand", "Spawn Prefab (Misty)"],
         ["A", "Prefab Gun", "Prefab Gun"],
-        ["M", "Prefab Gun", "Prefab Gun (Misty)"],
-        ["M", "Prefab Gun", "Prefab Gun (Misty 2)"],
         ["M", "Spawn InflatedBalloon", "Balloon Spam (grip + B)"],
         ["M", "Spawn InflatedHeartBalloon", "Heart Balloon Spam (grip + B)"],
         ["M", "Spawn ThunderController (lightning sounds)", "Thunder (lightning sounds)"],
@@ -14695,24 +15359,16 @@ var LAYOUT = [
         "Hand Follow",
         ["A", "Selected Prefab Hand Follow", "Selected Prefab"],
         ["A", "ChristmasBox Prefab Hand Follow", "Christmas Box"],
-        ["M", "ChristmasBox Hand Follow", "Christmas Box (Misty)"],
         ["A", "Vehicle Buggy Prefab Hand Follow", "Buggy"],
-        ["M", "Vehicle Buggy Hand Follow", "Buggy (Misty)"],
         ["A", "Selling Machine Prefab Hand Follow", "Selling Machine"],
-        ["M", "Selling Machine Hand Follow", "Selling Machine (Misty)"],
         ["A", "GiantRock Prefab Hand Follow", "Giant Rock"],
-        ["M", "GiantRock Hand Follow", "Giant Rock (Misty)"],
         ["A", "moving selling machine", "Laser-Guided Selling Machine"],
         ["A", "moving currently selected prefab", "Laser-Guided Selected Prefab"],
-        ["A", "Hold All Prefabs", "Hold All Prefabs"],
+        ["A", "Hold All Prefabs", "Hold Stack Of Picked Prefab"],
         "Orbits",
         ["A", "orbit test", "Selected Prefab Orbit (16)"],
-        ["A", "ChristmasBox Orbit self", "Selling Machine Orbit (8)"],
         ["M", "Selling Machine Orbit", "Selling Machine Orbit (head)"],
         ["M", "Christmas Box Orbit", "Christmas Box Orbit (head)"],
-        ["M", "Custom Prefab Orbit: ", "Custom Prefab Orbit"],
-        ["M", "Change Custom Prefab Orbit +", "Custom Orbit Prefab +"],
-        ["M", "Change Custom Prefab Orbit -", "Custom Orbit Prefab -"],
         "Builds",
         ["M", "Dyson Sphere Christmas Boxes", "Dyson Sphere"],
         ["M", "ChristmasBox Dome self", "Christmas Box Dome (170)"],
@@ -14730,35 +15386,52 @@ var LAYOUT = [
         ["M", "Machine Size -", "Machine Size -"],
         "Cleanup",
         ["A", "delete all prefabs", "Delete All Prefabs (staged)"],
-        ["M", "Delete ALL Prefabs", "Delete All Prefabs (Misty)"],
         ["A", "Delete Active Prefab List", "Delete Selected Prefab Type"],
         ["A", "Delete Batch Size: ", "Delete Batch Size (cycle)"],
     ]],
     ["World", [
         ["A", "unlock/use all doors or machines", "Unlock All Doors / Machines"],
-        ["A", "enable all boomboxes", "Turn On All Boomboxes"],
+        ["A", "enable all boomboxes", "Toggle All Boomboxes"],
         ["A", "Explode Shop Machine", "Explode Shop"],
         ["A", "haunted house light thingy gun", "Haunted Light Flicker Gun"],
         ["A", "pop balloon gun idk", "Pop Balloon Gun"],
         ["A", "make ore spit out 255 ores", "Ore Vein x255 Gun"],
         "Explosions / FX",
-        ["A", "spawn explosion gun", "Explosion Gun"],
-        ["A", "ChangeExplosion Type", "Explosion Type (cycle)"],
         ["A", "VFX gun", "VFX Gun"],
-        ["A", "spawn VFX at hand boi", "VFX At Hand"],
+        ["A", "spawn VFX at hand boi", "VFX At Hand (grip + B)"],
         ["A", "SFX gun", "SFX Gun"],
-        ["A", "sfx", "SFX At Hand"],
+        ["A", "sfx", "SFX At Hand (grip + B)"],
+        ["A", "Real Explosion Gun", "Explosion Gun (picked Boom)"],
+        ["A", "Extinguish Near Me", "Extinguish Near Me"],
+        ["A", "Shrink Ray Gun", "Shrink Ray Gun"],
+        ["A", "Lightning Strike", "Lightning Strike"],
+        "Players",
+        ["A", "Launch Player Gun", "Launch Player Gun"],
+        ["A", "Trampoline Bounce Gun", "Trampoline Bounce Gun"],
+        ["A", "Wet Gun", "Wet Gun"],
+        ["A", "Tomato Splat Gun", "Tomato Splat Gun"],
+        ["A", "Voodoo Prick Gun", "Voodoo Prick Gun"],
+        ["A", "Yeet Board Gun", "Yeet Board Gun"],
+        "Objects / Mobs",
+        ["A", "Push Gun", "Push Gun"],
+        ["A", "Wireframe Gun", "Wireframe Gun"],
+        ["A", "Mob Stun Gun", "Mob Stun Gun"],
+        ["A", "Stun All Mobs", "Stun All Mobs"],
+        "Lobby",
+        ["A", "Thick Reactor Fog", "Thick Reactor Fog"],
+        ["A", "Flip Gravity", "Flip Gravity (Escher)"],
+        ["A", "Play Selected Song", "Jukebox: Play Picked Song"],
+        ["A", "Jukebox Volume Up", "Jukebox Volume +"],
+        ["A", "Jukebox Volume Down", "Jukebox Volume -"],
+        ["A", "Claim Narrator Mic", "Claim Narrator Mic"],
+        ["A", "Yeet Board: My Name", "Yeet Board: Show My Name"],
+        ["A", "Bad News", "Newsroom Bad News"],
     ]],
     ["Whitelist", [
         "List",
         ["A", "Whitelist gun", "Whitelist Gun (toggle)"],
-        ["M", "WL Add Gun", "Add Gun (Misty)"],
-        ["M", "WL Remove Gun", "Remove Gun (Misty)"],
         ["A", "Whitelist All Players", "Whitelist Everyone"],
         ["A", "Unwhitelist all", "Clear Whitelist"],
-        ["M", "Toggle Whitelist", "Whitelist On (Misty)"],
-        ["M", "Clear Whitelist", "Clear Whitelist (Misty)"],
-        ["M", "List Whitelist", "List Whitelist (Misty)"],
         "Powers (fist)",
         ["A", "Whitelist Fly (thumb)", "Fly (thumb)"],
         ["A", "Whitelist Hand RPG", "Rocket"],
@@ -14772,46 +15445,15 @@ var LAYOUT = [
         ["A", "Whitelist Hand Giveaway", "Giveaway"],
         ["A", "Whitelist Disintegrate", "Disintegrate (thumb)"],
         ["A", "Whitelist: Orbit Test", "Prefab Orbit"],
-        "Powers (B, Misty)",
-        ["M", "WL Fly (Press B)", "Fly"],
-        ["M", "WL Speed Buff (Press B)", "Speed Buff"],
-        ["M", "WL Rocket (Press B)", "Rocket"],
-        ["M", "WL Flare (Press B)", "Flare"],
-        ["M", "WL Car (Press B)", "Car"],
-        ["M", "WL Crate (Press B)", "Crate"],
-        ["M", "WL Suitcase (Press B)", "Suitcase"],
-        ["M", "WL Bomb (Press B)", "Bomb"],
-        ["M", "WL Egg (Press B)", "Egg"],
-        ["M", "WL Balloon (Press B)", "Balloon"],
-        ["M", "WL Giveaway (Press B)", "Giveaway"],
-        ["M", "WL Spaz Rainbow (Press B)", "Spaz Rainbow"],
-        ["M", "WL Disintegrate (Press B)", "Void"],
     ]],
     ["Soundboard", [
         ["A", "Sound: ", "Next Sound"],
-        ["A", "Play Selected Sound", "Play"],
+        ["A", "Play Selected Sound", "Play (only you hear it)"],
         ["A", "Stop Sound", "Stop"],
         ["A", "Refresh Sound Folder", "Refresh Folder"],
     ]],
-    ["Selection", [
-        ["A", "Change Item ID", "Item: next (grip = back)"],
-        ["M", "Change Item ID +", "Item + (Misty)"],
-        ["M", "Change Item ID -", "Item - (Misty)"],
-        ["A", "Change Mob ID", "Mob: next (grip = back)"],
-        ["M", "Mob +", "Mob + (Misty)"],
-        ["M", "Mob -", "Mob - (Misty)"],
-        ["M", "Change Mob ID +", "Mob + (Misty list 2)"],
-        ["M", "Change Mob ID -", "Mob - (Misty list 2)"],
-        ["A", "Prefab ID+", "Prefab +"],
-        ["A", "Prefab ID-", "Prefab -"],
-        ["M", "Prefab +", "Prefab + (Misty)"],
-        ["M", "Prefab -", "Prefab - (Misty)"],
-    ]],
     ["Debug / Dumps", [
-        ["A", "Log My Position", "Log My Position"],
-        ["M", "Log My Position", "Log My Position (notify)"],
-        ["A", "inspector gun (NW)", "Inspector Gun"],
-        ["A", "inspector gun v2 (NW)", "Inspector Gun v2"],
+        ["M", "Log My Position", "Log My Position"],
         "Name Dumps",
         ["A", "Dump Item Names", "Items"],
         ["A", "Dump Prefab Names", "Prefabs"],
@@ -14830,30 +15472,21 @@ var LAYOUT = [
         ["A", "dump to files folder (Android/data/com.Sunday.Taggers/files/", "Dump To Files Folder"],
         ["A", "organized dump", "Dump Per Namespace"],
         ["A", "Dump All RPCs", "All RPCs"],
-        ["A", "NUCLEAR: Dump All Items", "NUCLEAR: Items"],
-        ["A", "NUCLEAR: Dump All RPCs", "NUCLEAR: RPCs"],
-        ["A", "NUCLEAR: Dump All Mobs", "NUCLEAR: Mobs"],
-    ]],
-    ["Copy Menu Leftovers", [
-        ["A", "Gun Mod Delay: ", "Gun Mod Delay (cycle)"],
-        ["A", "Menu Scale: ", "Old Menu Scale (does nothing)"],
-        ["A", "Theme: Ember", "Old Menu Theme: Ember"],
-        ["A", "Theme: Arctic", "Old Menu Theme: Arctic"],
-        ["A", "Theme: Toxic", "Old Menu Theme: Toxic"],
-        ["A", "Theme: Cotton Candy", "Old Menu Theme: Cotton Candy"],
-        ["A", "Theme: Mono", "Old Menu Theme: Mono"],
-        ["A", "Theme: Mimi", "Old Menu Theme: Mimi"],
+        ["A", "NUCLEAR: Dump All Items", "Save Items To File"],
+        ["A", "NUCLEAR: Dump All RPCs", "Save RPCs To File"],
+        ["A", "NUCLEAR: Dump All Mobs", "Save Mobs To File"],
     ]],
 ];
 
-var TOGGLES = {"A|All Items Grabbable": 1, "A|BFly": 1, "A|Becoming: Selling Machine": 1, "A|COMPLETELY Randomize Held Item": 1, "A|ChristmasBox Orbit self": 1, "A|ChristmasBox Prefab Hand Follow": 1, "A|Crossbow Dupe": 1, "A|Custom Scale Held Item": 1, "A|Custom hue Held Item": 1, "A|Custom saturation Held Item": 1, "A|Disintegrate Gun": 1, "A|Drop Everyone's Items": 1, "A|Giant Rock Launcher": 1, "A|GiantRock Prefab Hand Follow": 1, "A|Hold All Mobs": 1, "A|Hold All Prefabs": 1, "A|Huge All Items": 1, "A|Inf Damage": 1, "A|Infinite Ammo": 1, "A|Invisible Toggleable": 1, "A|Item Inspector Gun": 1, "A|Kick Gun": 1, "A|Long Arms": 1, "A|Longer Arms": 1, "A|Longerer Arms": 1, "A|Longererer Arms": 1, "A|Mass Stun Everyone": 1, "A|No Recoil": 1, "A|Orbit Items Around You": 1, "A|Orbit Monsters": 1, "A|Orbit Players": 1, "A|Orbit Selected Items": 1, "A|Pee Mod": 1, "A|Play Selected Sound": 1, "A|Prefab Gun": 1, "A|Rainbow All Items": 1, "A|Rainbow Held Item": 1, "A|Random Hand Duper": 1, "A|Rapid Fire": 1, "A|Rocket Launcher": 1, "A|SFX gun": 1, "A|Selected Mob Hand Follow": 1, "A|Selected Mob Hand Follow Offset": 1, "A|Selected Prefab Hand Follow": 1, "A|Selling Machine Prefab Hand Follow": 1, "A|Snowball minigun (works))": 1, "A|Spawn Items": 1, "A|Spawn Items Gun": 1, "A|Spawn Mob": 1, "A|Spawn Mob Gun": 1, "A|Spawn Ore Quiver": 1, "A|Spawn Prefab": 1, "A|Stash Dupe": 1, "A|Stinky Gun": 1, "A|Stop Sound": 1, "A|TFly": 1, "A|TP ALL Gun": 1, "A|Teleport To Above Water [Gun]": 1, "A|Teleport To Lake [Gun]": 1, "A|Teleport To Moon [Gun]": 1, "A|Teleport To Sewers [Gun]": 1, "A|Teleport To Spawn [Gun]": 1, "A|Teleport To WaterTower [Gun]": 1, "A|VFX gun": 1, "A|Vehicle Buggy Prefab Hand Follow": 1, "A|Whitelist Disintegrate": 1, "A|Whitelist Fly (thumb)": 1, "A|Whitelist Hand Balloon": 1, "A|Whitelist Hand Bomb": 1, "A|Whitelist Hand Car": 1, "A|Whitelist Hand Crate": 1, "A|Whitelist Hand Egg": 1, "A|Whitelist Hand Flare": 1, "A|Whitelist Hand Giveaway": 1, "A|Whitelist Hand RPG": 1, "A|Whitelist Hand Suitcase": 1, "A|Whitelist gun": 1, "A|Whitelist: Orbit Test": 1, "A|Zero Weapon Cooldowns (NW)": 1, "A|activate grenade gun": 1, "A|apply all buffs gun": 1, "A|boomspear": 1, "A|car": 1, "A|crate": 1, "A|current item giveaway quiver (15)": 1, "A|dev menu": 1, "A|egg": 1, "A|entirely randomized item launcher (launches literally random items)": 1, "A|flare": 1, "A|fling gun": 1, "A|giveaway bags": 1, "A|haunted house light thingy gun": 1, "A|heavy item gun": 1, "A|inspector gun (NW)": 1, "A|inspector gun v2 (NW)": 1, "A|instakill gun": 1, "A|invincible": 1, "A|make ore spit out 255 ores": 1, "A|max sell gun": 1, "A|max sell gun v2": 1, "A|moving currently selected prefab": 1, "A|moving selling machine": 1, "A|no red watch test": 1, "A|noclip (click B)": 1, "A|orbit test": 1, "A|platforms": 1, "A|pop balloon gun idk": 1, "A|quiver giveaway (15 items)": 1, "A|quiver launcher": 1, "A|rainbow player gun": 1, "A|random All Items": 1, "A|random Held Item": 1, "A|random modifier item launcher (lauches your currently selected item in settings)": 1, "A|set name to hi": 1, "A|set name to oxygen": 1, "A|sfx": 1, "A|spawn VFX at hand boi": 1, "A|spawn all mobs gun": 1, "A|spawn explosion gun": 1, "A|uhh flying": 1, "A|uhh flying2": 1, "A|unlock all": 1, "A|zero weight gun": 1, "M|Arena No Despawn": 1, "M|Backpack Dupe": 1, "M|Boomspear Fist": 1, "M|Christmas Box Chain": 1, "M|Christmas Box Orbit": 1, "M|ChristmasBox Dome self": 1, "M|ChristmasBox Hand Follow": 1, "M|Color Gun": 1, "M|Custom Prefab Orbit: ": 1, "M|Custom Scale Held Item": 1, "M|Custom hue Held Item": 1, "M|Custom saturation Held Item": 1, "M|Dev Mode": 1, "M|Dyson Sphere Christmas Boxes": 1, "M|Egg Fist": 1, "M|Fling Gun": 1, "M|Floating Christmas Box": 1, "M|Floating Selling Machine": 1, "M|Fly": 1, "M|GiantRock Hand Follow": 1, "M|Goop Fish Gun": 1, "M|Inf Ammo Arena Gun": 1, "M|Inf Ammo Flare Gun": 1, "M|Inf Ammo Jetpack": 1, "M|Inf Ammo RPG": 1, "M|Inf Ammo Revolver": 1, "M|Inf Ammo Shotgun": 1, "M|Inf Ammo Zipline": 1, "M|Kamehameha (Blue Bags)": 1, "M|Kick All": 1, "M|Kick Gun": 1, "M|Long Arms": 1, "M|No Weapon Cooldown": 1, "M|Orbit Players": 1, "M|Prefab Gun": 1, "M|Put Item Anywhere": 1, "M|Robot Dog RPG Fist": 1, "M|Rocket Fist": 1, "M|Selling Machine Hand Follow": 1, "M|Selling Machine Orbit": 1, "M|Spam Rainbow All": 1, "M|Spawn Giant Christmas Box": 1, "M|Spawn Giant Selling Machine": 1, "M|Spawn Gun": 1, "M|Spawn InflatedBalloon": 1, "M|Spawn InflatedHeartBalloon": 1, "M|Spawn Items": 1, "M|Spawn Mob Gun": 1, "M|Spawn Mob at Hand": 1, "M|Spawn ThunderController (lightning sounds)": 1, "M|Spaz Color Gun": 1, "M|Spiral Christmas Boxes": 1, "M|Spiral Selling Machines": 1, "M|Stash Allow Moves": 1, "M|Stash Dupe": 1, "M|Stash QOL Fix": 1, "M|TP Gun [Lake]": 1, "M|TP Gun [Moon]": 1, "M|TP Gun [Sewers]": 1, "M|TP Gun [Skybox]": 1, "M|TP Gun [Spawn]": 1, "M|TP Gun [Void]": 1, "M|TP Gun [Water Tower]": 1, "M|Telekinesis Gun": 1, "M|Teleport All Gun": 1, "M|Teleport Gun": 1, "M|Teleport to Jail Gun": 1, "M|Toggle Whitelist": 1, "M|Trap Player": 1, "M|Vehicle Buggy Hand Follow": 1, "M|WL Add Gun": 1, "M|WL Balloon (Press B)": 1, "M|WL Bomb (Press B)": 1, "M|WL Car (Press B)": 1, "M|WL Crate (Press B)": 1, "M|WL Disintegrate (Press B)": 1, "M|WL Egg (Press B)": 1, "M|WL Flare (Press B)": 1, "M|WL Fly (Press B)": 1, "M|WL Giveaway (Press B)": 1, "M|WL Remove Gun": 1, "M|WL Rocket (Press B)": 1, "M|WL Spaz Rainbow (Press B)": 1, "M|WL Speed Buff (Press B)": 1, "M|WL Suitcase (Press B)": 1, "M|noclip (click B)": 1, "M|platforms": 1};
+var TOGGLES = {"A|Unlock All Pets": 1, "A|Strong Brooms": 1, "A|uhh flying": 1, "A|uhh flying2": 1, "A|TFly": 1, "A|BFly": 1, "M|Fly": 1, "A|noclip (click B)": 1, "A|platforms": 1, "A|Long Arms": 1, "A|Longer Arms": 1, "A|Longerer Arms": 1, "A|Longererer Arms": 1, "M|Teleport Gun": 1, "A|Invisible Toggleable": 1, "A|invincible": 1, "A|no red watch test": 1, "A|Becoming: Selling Machine": 1, "A|unlock all": 1, "A|Unlock All Cosmetics": 1, "A|set name to hi": 1, "A|set name to oxygen": 1, "M|Dev Mode": 1, "A|Orbit Players": 1, "A|Mass Stun Everyone": 1, "A|Drop Everyone's Items": 1, "M|Spam Rainbow All": 1, "M|Kick All": 1, "A|TP ALL Gun": 1, "M|Telekinesis Gun": 1, "M|Teleport to Jail Gun": 1, "A|Teleport To Spawn [Gun]": 1, "A|Teleport To Lake [Gun]": 1, "A|Teleport To Above Water [Gun]": 1, "A|Teleport To Sewers [Gun]": 1, "A|Teleport To Moon [Gun]": 1, "A|Teleport To WaterTower [Gun]": 1, "M|TP Gun [Skybox]": 1, "M|TP Gun [Void]": 1, "A|instakill gun": 1, "A|Disintegrate Gun": 1, "A|fling gun": 1, "A|Kick Gun": 1, "M|Trap Player": 1, "A|apply all buffs gun": 1, "A|Stinky Gun": 1, "A|rainbow player gun": 1, "M|Color Gun": 1, "M|Spaz Color Gun": 1, "N|Fire Gun": 1, "N|Big Fire": 1, "N|Knockback Gun": 1, "N|Anti Grab": 1, "A|Shield": 1, "A|Arena Items Stay": 1, "A|Infinite Ammo": 1, "A|Rapid Fire": 1, "A|Inf Damage": 1, "A|No Recoil": 1, "A|activate grenade gun": 1, "A|COMPLETELY Randomize Held Item": 1, "A|random Held Item": 1, "A|Rainbow Held Item": 1, "A|Custom hue Held Item": 1, "A|Custom saturation Held Item": 1, "A|Custom Scale Held Item": 1, "A|Rainbow All Items": 1, "A|random All Items": 1, "A|Huge All Items": 1, "A|All Items Grabbable": 1, "A|Orbit Items Around You": 1, "A|Orbit Selected Items": 1, "A|zero weight gun": 1, "A|heavy item gun": 1, "A|max sell gun v2": 1, "A|Item Inspector Gun": 1, "A|Crossbow Dupe": 1, "A|Stash Dupe": 1, "A|Random Hand Duper": 1, "A|Spawn Items": 1, "A|Spawn Items Gun": 1, "M|Goop Fish Gun": 1, "A|random modifier item launcher (lauches your currently selected item in settings)": 1, "A|entirely randomized item launcher (launches literally random items)": 1, "A|Snowball minigun (works))": 1, "A|Pee Mod": 1, "M|Kamehameha (Blue Bags)": 1, "A|quiver launcher": 1, "A|Rocket Launcher": 1, "M|Robot Dog RPG Fist": 1, "A|boomspear": 1, "M|Boomspear Fist": 1, "A|egg": 1, "M|Egg Fist": 1, "A|flare": 1, "A|car": 1, "A|crate": 1, "A|Giant Rock Launcher": 1, "A|Spawn Mob": 1, "A|Spawn Mob Gun": 1, "A|spawn all mobs gun": 1, "A|Hold All Mobs": 1, "A|Orbit Monsters": 1, "A|Selected Mob Hand Follow": 1, "A|Selected Mob Hand Follow Offset": 1, "A|Prefab Gun": 1, "M|Spawn InflatedBalloon": 1, "M|Spawn InflatedHeartBalloon": 1, "M|Spawn ThunderController (lightning sounds)": 1, "A|Selected Prefab Hand Follow": 1, "A|ChristmasBox Prefab Hand Follow": 1, "A|Vehicle Buggy Prefab Hand Follow": 1, "A|Selling Machine Prefab Hand Follow": 1, "A|GiantRock Prefab Hand Follow": 1, "A|moving selling machine": 1, "A|moving currently selected prefab": 1, "A|Hold All Prefabs": 1, "A|orbit test": 1, "M|Selling Machine Orbit": 1, "M|Christmas Box Orbit": 1, "M|Dyson Sphere Christmas Boxes": 1, "M|ChristmasBox Dome self": 1, "M|Spiral Christmas Boxes": 1, "M|Spiral Selling Machines": 1, "M|Christmas Box Chain": 1, "M|Floating Christmas Box": 1, "M|Floating Selling Machine": 1, "M|Spawn Giant Christmas Box": 1, "M|Spawn Giant Selling Machine": 1, "A|haunted house light thingy gun": 1, "A|pop balloon gun idk": 1, "A|make ore spit out 255 ores": 1, "A|VFX gun": 1, "A|spawn VFX at hand boi": 1, "A|SFX gun": 1, "A|sfx": 1, "A|Real Explosion Gun": 1, "A|Shrink Ray Gun": 1, "A|Launch Player Gun": 1, "A|Trampoline Bounce Gun": 1, "A|Wet Gun": 1, "A|Tomato Splat Gun": 1, "A|Voodoo Prick Gun": 1, "A|Yeet Board Gun": 1, "A|Push Gun": 1, "A|Wireframe Gun": 1, "A|Mob Stun Gun": 1, "A|Thick Reactor Fog": 1, "A|Bad News": 1, "A|Whitelist gun": 1, "A|Whitelist Fly (thumb)": 1, "A|Whitelist Hand RPG": 1, "A|Whitelist Hand Flare": 1, "A|Whitelist Hand Car": 1, "A|Whitelist Hand Crate": 1, "A|Whitelist Hand Suitcase": 1, "A|Whitelist Hand Bomb": 1, "A|Whitelist Hand Egg": 1, "A|Whitelist Hand Balloon": 1, "A|Whitelist Hand Giveaway": 1, "A|Whitelist Disintegrate": 1, "A|Whitelist: Orbit Test": 1};
 
 // ======================================================================= plugin shell
 // Drawn by the menu itself from props (like gorilla_tag.js): one collapsible section per category.
 var MISTY_SKIP = /^(Inf Ammo |Backpack Dupe$|Stash Allow Moves$|Stash QOL Fix$|Arena No Despawn$|Put Item Anywhere$)/;
+var rigField = null, rigHandle = null;
 var mods = {}, started = false, startErr = "", nextTry = 0;
 var ROWS = [];            // { mod: "A"|"M", text, key, tog, bt (after start), last }
-var PICK_OPTS = { Item: [], Mob: [], Prefab: [], VFX: [], SFX: [] }, pickLast = {};
+var PICK_OPTS = { Item: [], Mob: [], Prefab: [], VFX: [], SFX: [], Boom: [], Song: [] }, pickLast = {};
 
 var DEFS = [
     { type: "button", key: "allOff", label: "Turn Everything Off", onClick: function () { allOff(); } },
@@ -14863,13 +15496,19 @@ var DEFS = [
     { type: "select", key: "pickPrefab", label: "Prefab", options: PICK_OPTS.Prefab },
     { type: "select", key: "pickVFX", label: "VFX", options: PICK_OPTS.VFX },
     { type: "select", key: "pickSFX", label: "SFX", options: PICK_OPTS.SFX },
+    { type: "select", key: "pickBoom", label: "Boom", options: PICK_OPTS.Boom },
+    { type: "select", key: "pickSong", label: "Song", options: PICK_OPTS.Song },
 ];
-LAYOUT.forEach(function (c, ci) {
+var KEYS = {};               // saved toggles and binds go by the mod's name, so moving a row never changes what they point at
+LAYOUT.forEach(function (c) {
     DEFS.push({ type: "label", label: c[0], section: true });
-    c[1].forEach(function (e, ri) {
+    c[1].forEach(function (e) {
         if (typeof e === "string") { DEFS.push({ type: "label", label: e }); return; }
         if (e[0] === "M" && MISTY_SKIP.test(e[1])) return;
-        var row = { mod: e[0], text: e[1], key: "m" + ci + "_" + ri, tog: !!TOGGLES[e[0] + "|" + e[1]], bt: null, last: false };
+        var key = e[0] + "_" + e[1].replace(/[^A-Za-z0-9]+/g, "_");
+        KEYS[key] = (KEYS[key] || 0) + 1;
+        if (KEYS[key] > 1) key += "_" + KEYS[key];
+        var row = { mod: e[0], text: e[1], key: key, tog: !!TOGGLES[e[0] + "|" + e[1]], bt: null, last: false };
         ROWS.push(row);
         if (row.tog) DEFS.push({ type: "bool", key: row.key, label: e[2], default: false });
         else DEFS.push({ type: "button", key: row.key, label: e[2], onClick: function () { if (row.bt) press(mods[row.mod], row.bt); else __note("still loading, wait for your player to spawn"); } });
@@ -14879,21 +15518,28 @@ var p = props(DEFS);
 
 function start() {
     var Loco = Il2Cpp.domain.assembly("AnimalCompany").image.class("AnimalCompany.GorillaLocomotion");
-    var inst = Loco.field("<Instance>k__BackingField").value;
-    if (!inst || inst.isNull()) return false;
+    rigField = Loco.field("<Instance>k__BackingField");
+    var inst = rigField.value;
+    if (!__alive(inst)) return false;
+    rigHandle = inst.handle;
     try { mods.A = __modAccopy()(); } catch (e) { startErr += "accopy18: " + e + "\n"; log("accopy18 init failed: " + e + "\n" + (e.stack || "")); }
+    try { mods.N = __modExtra(); } catch (e) { startErr += "extra: " + e + "\n"; log("extra init failed: " + e); }
     try { mods.M = __modMisty()(); } catch (e) { startErr += "misty: " + e + "\n"; log("misty init failed: " + e + "\n" + (e.stack || "")); }
     // bind rows to the real buttons; the same label twice in one module binds in order
     var used = new Set();
     ROWS.forEach(function (r) {
         var m = mods[r.mod]; if (!m) return;
         for (var ci = 1; ci < m.buttons.length && !r.bt; ci++)
-            r.bt = m.buttons[ci].find(function (b) { return b.buttonText === r.text && !used.has(b); }) || null;
+            r.bt = m.buttons[ci].find(function (b) { return (/: $/.test(r.text) ? b.buttonText.indexOf(r.text) === 0 : b.buttonText === r.text) && !used.has(b); }) || null;
         if (r.bt) used.add(r.bt);
     });
     if (mods.A) mods.A.pick.forEach(function (pk) {
         var o = PICK_OPTS[pk.label]; if (!o) return;
         o.length = 0; pk.list.forEach(function (x) { o.push(String(x)); });
+    });
+    ROWS.forEach(function (r) {
+        if (!r.bt) log("no button behind: " + r.text);
+        else if (!!r.bt.isTogglable !== r.tog) log("TOGGLES is wrong for: " + r.text);
     });
     log("ready: " + ROWS.filter(function (r) { return r.bt; }).length + " / " + ROWS.length + " mods bound");
     return true;
@@ -14949,13 +15595,31 @@ onFrame(function () {
         try { started = start(); } catch (e) { startErr = String(e); }
         return;
     }
+    // map / room changes destroy the player rig: wait for the new one, then point the mods at it
+    var rig = rigField.value;
+    if (!__alive(rig)) return;
+    if (!rig.handle.equals(rigHandle)) {
+        rigHandle = rig.handle;
+        __dropScans();
+        for (var r in mods) if (mods[r].rebind) try { mods[r].rebind(rig); } catch (e) { log("rebind " + r + ": " + e); }
+    }
     try { syncToggles(); syncPicks(); } catch (e) { }
     for (var k in mods) { try { mods[k].frame(); } catch (e) { } }
 });
 
+// label of each toggle row, for the active list
+var LABELS = {};
+DEFS.forEach(function (d) { if (d.type === "bool") LABELS[d.key] = d.label; });
 tab(function (ui) {
     if (!started) ui.textDisabled("waiting for your player to load...");
     if (startErr) ui.text(startErr);
+    if (!started) return;
+    var on = ROWS.filter(function (r) { return r.tog && r.bt && r.bt.enabled; });
+    ui.text(on.length ? on.length + " mod" + (on.length > 1 ? "s" : "") + " on (click one to turn it off)" : "no mods on");
+    on.forEach(function (r, i) {
+        if (i % 3) ui.sameLine();
+        if (ui.button(LABELS[r.key] + "##off" + r.key)) p[r.key] = false;   // syncToggles presses it next frame
+    });
 });
 
 onDisable(allOff);
