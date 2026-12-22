@@ -3825,7 +3825,8 @@ function alertsStep() {
 
 // colour: other players only accept InitializeNoobMaterial after the first one while your rig is inside the stump's
 // friend-join capsule (GorillaComputer.friendJoinCollider checks it about once a second on THEIR side). so the
-// plugin parks your networked rig in that capsule for ~1.6 s, sends the colour, then lets the rig go back
+// plugin parks your networked rig in that capsule for ~1.6 s, sends the colour, then lets the rig go back.
+// already standing in it: the rig stays on you, the colour goes out right away and once more after everyone's next check
 var colJob = null;
 function capsuleCenter() {
     var c = staticInstance(C.Computer); if (!c) return null;
@@ -3833,6 +3834,14 @@ function capsuleCenter() {
     var cap = opt(function () { return fc.field("thisCapsule").value; }, null);
     if (alive(cap)) { var b = opt(function () { return X(cap.method("get_bounds").invoke().method("get_center").invoke()); }, null); if (b && len3(b) > 0.01) return b; }
     return pos3(fc);
+}
+// is this rig where the game looks for players: a sphere at the collider's own position with the capsule's radius
+// (GorillaFriendCollider.UpdatePlayersInSphere). k < 1 = well inside, so standing on the edge doesn't flip back and forth
+function inColorZone(rig, k) {
+    return opt(function () {
+        var fc = fieldOf(staticInstance(C.Computer), ["friendJoinCollider"]); if (!alive(fc) || !alive(rig)) return false;
+        return len3(sub3(rigBody(rig), pos3(fc))) < fc.field("thisCapsule").value.method("get_radius").invoke() * k;
+    }, false);
 }
 function colorLocal(r, g, b) {
     var did = false;
@@ -3852,6 +3861,8 @@ function setColor(r, g, b) {
         PP.method("Save").invoke();
     });
     if (!C.VRRig || !hasM(C.VRRig, "InitializeNoobMaterial") || !netRigOnly()) return;
+    if (colJob && colJob.phase === "zone") { colJob.rgb = [r, g, b]; colorRpc(colJob.rgb); colJob.at = Date.now() + 1600; return; }
+    if (!colJob && inColorZone(netRigOnly(), 0.9)) { colJob = { rgb: [r, g, b], c: null, phase: "zone", at: Date.now() + 1600 }; colorRpc(colJob.rgb); return; }
     if (rigBusy()) { colorRpc([r, g, b]); notify("ghost / invis is holding your rig: colour sent without the stump trick, others may not see it", 5, "warning", "Colour"); return; }
     // rainbow / strobe call this over and over: keep the rig at the stump and just send each new colour
     if (colJob) { colJob.rgb = [r, g, b]; if (colJob.phase === "hold") { colorRpc(colJob.rgb); colJob.at = Date.now() + 900; } return; }
@@ -3859,6 +3870,20 @@ function setColor(r, g, b) {
 }
 function colorStep(now) {
     if (!colJob) return;
+    if (colJob.phase === "zone") {
+        if (!inColorZone(netRigOnly(), 1)) {                       // walked out before everyone's check: finish it from the stump
+            if (rigBusy()) { colJob = null; return; }
+            colJob.phase = "";
+        } else {
+            if (now < colJob.at) return;
+            colorRpc(colJob.rgb); colJob = null;
+            notify("colour sent, you're in the stump so your rig stayed put", 2, "success", "Colour");
+            return;
+        }
+    } else if (colJob.c && inColorZone(G.offRig, 0.9)) {           // rainbow / strobe had the rig parked and you walked in: give it back
+        rigFree("color"); colJob.c = null; colJob.phase = "zone"; colJob.at = now + 1600; colorRpc(colJob.rgb);
+        return;
+    }
     var n = rigTake("color"); if (!n) { colJob = null; return; }
     if (!colJob.c) {
         colJob.c = capsuleCenter();
