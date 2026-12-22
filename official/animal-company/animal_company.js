@@ -76,11 +76,19 @@ function __alive(o) { return __ok(o) && !o.handle.add(Il2Cpp.Object.headerSize).
 var __SCANS = new Map(), __FIND = null, __HOLD = null, __SCAN_MS = 250;
 function __hold(slot, arr) {
     if (!__HOLD) {
-        var h = Il2Cpp.array(Il2Cpp.corlib.class("System.Object"), 64);
+        var h = Il2Cpp.array(Il2Cpp.corlib.class("System.Object"), 256);   // 0-63 scans, 64-213 prefab text, 214+ whitelist planks
         h.object.ref(false);   // one handle, never freed
         __HOLD = h.object.method("SetValue", 2).overload("System.Object", "System.Int32");
     }
     __HOLD.invoke(arr, slot);
+}
+// keeps a C# object in place until free(). Not o.ref(true): handles are 64-bit pointers in this Unity, the bridge cuts them
+// to 32 bits and its free() then faults (0xb3b66020), which stopped every stash and pet action halfway.
+var __PIN = null;
+function __pin(o) {
+    if (!__PIN) __PIN = { make: new NativeFunction(Il2Cpp.exports.gcHandleNew, "pointer", ["pointer", "bool"]), free: new NativeFunction(Il2Cpp.exports.gcHandleFree, "void", ["pointer"]) };
+    var h = __PIN.make(o.handle, 1);
+    return { free: function () { if (!h.isNull()) __PIN.free(h); h = ptr(0); } };
 }
 function __scan(T) {
     var key = T.handle.toString(), c = __SCANS.get(key), now = Date.now();
@@ -215,19 +223,23 @@ function __menuOpen() { try { return !!(globalThis.__imguiOpen && globalThis.__i
 // the menu's gun (Settings > Gun look/aim) instead of the copies' LineRenderer ones. Mods still get a real
 // RaycastHit in .ray (they read colliders off it), aimed along the menu's laser.
 var __Phys = null;
-function __gun(mask) {
-    var a = plugin.gun.aim();
-    if (!a) return { ray: null, endPosition: null, gunPointer: null };
+function __cast(from, dir, range, mask) {                            // nearest RaycastHit or null
     if (!__Phys) __Phys = Il2Cpp.domain.assembly("UnityEngine.PhysicsModule").image.class("UnityEngine.Physics")
         .method("RaycastAll", 4).overload("UnityEngine.Vector3", "UnityEngine.Vector3", "System.Single", "System.Int32");
-    var best = null, bd = 1e9, range = plugin.gun.range || 512;
+    var best = null, bd = 1e9;
     try {
-        var hits = __Phys.invoke(ui.vec3(a.from[0], a.from[1], a.from[2]), ui.vec3(a.dir[0], a.dir[1], a.dir[2]), range, mask);
+        var hits = __Phys.invoke(ui.vec3(from[0], from[1], from[2]), ui.vec3(dir[0], dir[1], dir[2]), range, mask);
         for (var i = 0; hits && i < hits.length; i++) {
             var h = hits.get(i), d = Number(h.field("m_Distance").value);
             if (d >= 0.3 && d < bd) { bd = d; best = h; }   // skip your own hands / body
         }
     } catch (e) { }
+    return best;
+}
+function __gun(mask) {
+    var a = plugin.gun.aim();
+    if (!a) return { ray: null, endPosition: null, gunPointer: null };
+    var best = __cast(a.from, a.dir, plugin.gun.range || 512, mask);
     var to = best ? ui.read3(best.method("get_point").invoke())
         : [a.from[0] + a.dir[0] * 30, a.from[1] + a.dir[1] * 30, a.from[2] + a.dir[2] * 30];
     var trig = !__menuOpen() && ui.input.trigger(1) > 0.6;
@@ -239,6 +251,32 @@ function __gun(mask) {
 var __gunWasTrig = false;
 
 // ======================================================================= module: accopy18 (main menu)
+// ---- prefab text: 3x5 dot font (same as gtag_copies.js) ----
+var SPLAT_GLYPHS = {
+    A: "010101111101101", B: "110101110101110", C: "011100100100011", D: "110101101101110", E: "111100110100111",
+    F: "111100110100100", G: "011100101101011", H: "101101111101101", I: "111010010010111", J: "001001001101010",
+    K: "101101110101101", L: "100100100100111", M: "101111111101101", N: "110101101101101", O: "010101101101010",
+    P: "110101110100100", Q: "010101101111011", R: "110101110101101", S: "011100010001110", T: "111010010010010",
+    U: "101101101101111", V: "101101101101010", W: "101101111111101", X: "101101010101101", Y: "101101010010010",
+    Z: "111001010100111", "0": "111101101101111", "1": "010110010010111", "2": "110001010100111", "3": "110001010001110",
+    "4": "101101111001001", "5": "111100110001110", "6": "011100111101111", "7": "111001010010010", "8": "111101111101111",
+    "9": "111101111001110", "!": "010010010000010", "?": "110001010000010", ".": "000000000000010", "-": "000000111000000",
+    " ": "000000000000000"
+};
+// where every dot goes: x right, y up, in dots from the middle. Stops before the first letter that would go over cap
+function __textDots(msg, cap) {
+    var chars = [], n = 0, dots = [], full = false;
+    String(msg || "").toUpperCase().split("").forEach(function (ch) {
+        var g = SPLAT_GLYPHS[ch]; if (!g || full) return;
+        var c = g.split("1").length - 1;
+        if (n + c > cap) { full = true; return; }
+        n += c; chars.push(ch);
+    });
+    chars.forEach(function (ch, ci) {
+        for (var i = 0; i < 15; i++) if (SPLAT_GLYPHS[ch][i] === "1") dots.push([ci * 4 + i % 3 - (chars.length * 4 - 2) / 2, 2 - Math.floor(i / 3)]);
+    });
+    return { text: chars.join(""), dots: dots, cut: full };
+}
 function __modAccopy() {
 // ═══════════════════════════════════════════════════════════════════════════
 // SMART ERROR LOGGER
@@ -2298,7 +2336,7 @@ try {
     const strVal = v => (v && !v.isNull() ? v.content || "" : "");
     const stashFree = st => st.method("get_capacity").invoke() - st.method("get_slotsFilled").invoke();
     function runAction(act) {
-        const pin = act.ref(true);
+        const pin = __pin(act);
         try { acCls("App").method("ScheduleAction", 1).invoke(Il2Cpp.array(acCls("BaseAction"), [act])); } finally { pin.free(); }
     }
     // every item the game lets you save (anything else is deleted on the next login), read once
@@ -2321,13 +2359,14 @@ try {
     function stashAdd(items) {
         const Append = acCls("StashMachine.StashMachineAppendItemAction"), Item = acCls("API.ApiUserLoadoutItem");
         const at = Append.field("_item").offset, kidsAt = Item.field("children").offset - Il2Cpp.Object.headerSize;
-        const stuckAt = Item.field("stuckChildren").offset - Il2Cpp.Object.headerSize;
+        const stuckAt = Item.field("stuckChildren").offset - Il2Cpp.Object.headerSize, ammoAt = Item.field("ammo").offset - Il2Cpp.Object.headerSize;
         const n = Math.min(items.length, stashFree(stashState()));   // the append action throws on a full stash
         for (let i = 0; i < n; i++) {
             const act = Append.alloc();                              // its constructor only copies the item in, so write that field directly
             act.handle.add(at).writePointer(items[i].str);
             if (items[i].kids) act.handle.add(at + kidsAt).writePointer(items[i].kids.handle);
             if (items[i].stuck) act.handle.add(at + stuckAt).writePointer(items[i].stuck.handle);
+            if (items[i].ammo) act.handle.add(at + ammoAt).writeS32(items[i].ammo);
             runAction(act);
         }
         return n;
@@ -2427,7 +2466,7 @@ try {
         if (id && id === b.id && now < b.until) return;
         if (id && id !== b.id) {                                     // the next id only changes once the server says yes
             b.id = id; b.until = now + 12000;
-            const cmd = acCls("PurchaseUpgradeCommand").alloc(), pin = cmd.ref(true);
+            const cmd = acCls("PurchaseUpgradeCommand").alloc(), pin = __pin(cmd);
             try { cmd.method(".ctor", 1).invoke(Il2Cpp.string(id)); acCls("App").method("ExecuteCommand", 2).invoke(cmd, false); } finally { pin.free(); }
             return;
         }
@@ -2442,7 +2481,7 @@ try {
         const ids = new Set(), e = inv.method("get_upgrades").invoke().field("_items").value.method("GetEnumerator").invoke();
         while (e.method("MoveNext").invoke()) ids.add(e.method("get_Current").invoke().content);
         for (let i = 1; i <= 8; i++) ids.add("row_" + i);
-        const arr = Il2Cpp.array(Il2Cpp.corlib.class("System.String"), ids.size), pin = arr.object.ref(true);
+        const arr = Il2Cpp.array(Il2Cpp.corlib.class("System.String"), ids.size), pin = __pin(arr.object);
         try {
             let n = 0;
             for (const id of ids) arr.set(n++, Il2Cpp.string(id));
@@ -2471,7 +2510,7 @@ try {
         const parse = Il2Cpp.domain.assembly("Nakama").image.class("Nakama.TinyJson.JsonParser").method("FromJson", 1).inflate(acCls("API.ApiUserStash"));
         const data = parse.invoke(Il2Cpp.string(b.text)), items = data.field("items").value;
         if (items.isNull() || items.length !== b.n) { sendNotification("your stash didn't load right, nothing changed", false); return false; }
-        const pin = items.object.ref(true);
+        const pin = __pin(items.object);
         try {
             if (edit) edit(items);
             const Update = acCls("UpdateUserStashAction"), act = Update.alloc(), at = Update.field("_stash").offset;
@@ -2515,53 +2554,192 @@ try {
         "Flying Machine": [[-0.16, 0, 0], [0.16, 0, 0], [0, -0.16, 0], [0, 0, 0.4, true]],
         "Rocket Broom": [0, 1, 2, 3, 4, 5, 6, 7].map(i => [0.18 * Math.cos(i * Math.PI / 4), 0.18 * Math.sin(i * Math.PI / 4), 0]),
     };
+    // builds: { root: item you hold, ammo, parts: [{ id, at, rot, size, ammo }] }. at = metres from the root, size -128 = smallest.
+    // A mining laser does 3 damage every 0.33 s whatever its size, 12 m range, straight out of its own +z; so does every gun here.
+    const gunRing = (n, r, y, z, part) => Array.from({ length: n }, (_, i) => ({ ...part, at: [r * Math.cos(i * 2 * Math.PI / n), y + r * Math.sin(i * 2 * Math.PI / n), z] }));
+    const turn = (yaw, pitch) => {                                   // degrees, right and up
+        const a = yaw * Math.PI / 360, b = -pitch * Math.PI / 360;
+        return [Math.cos(a) * Math.sin(b), Math.sin(a) * Math.cos(b), -Math.sin(a) * Math.sin(b), Math.cos(a) * Math.cos(b)];
+    };
+    const TINY_LASER = { id: "item_mining_laser_orange", size: -128 };
+    // a broom pushes just as hard when tiny. The push grows slower than the weight, so the flyers need Weightless Items on
+    const UP = [-Math.SQRT1_2, 0, 0, Math.SQRT1_2], tinyBroom = (at, rot) => ({ id: "item_broom", size: -128, at, rot });
+    const wing = (side, x, y, z, size) => ({ id: "item_steampunk_wings", size, at: [side * x, y, z], rot: [0, 0, -side * Math.SQRT1_2, Math.SQRT1_2] });   // laid flat, tip outward
+    const JET = [
+        { id: "item_rpg_ammo", at: [0, 0, 0.75] },
+        ...[1, -1].flatMap(s => [wing(s, 0.22, 0, 0, -64), wing(s, 0.12, 0, -0.55, -104), { id: "item_broom", size: -64, at: [s * 0.2, -0.1, -0.3] },
+            { id: "item_rpg_ammo", size: -80, at: [s * 0.35, -0.08, 0.1] }, { id: "item_rpg_ammo", size: -80, at: [s * 0.52, -0.08, 0.05] }]),
+        { id: "item_steampunk_wings", size: -96, at: [0, 0.12, -0.5] },
+        tinyBroom([0, -0.12, 0.1], UP),
+    ];
+    const GOOP_BUILDS = {
+        "Jet": { root: "item_broom", parts: JET },
+        "Fighter Jet": { root: "item_broom", parts: [...JET, ...gunRing(8, 0.11, 0, 0.65, TINY_LASER), ...[1, -1].map(s => ({ id: "item_shotgun", size: -64, ammo: 2, at: [s * 0.3, 0.06, 0.15] }))] },
+        "UFO": { root: "item_hoverpad", parts: [...gunRing(10, 0.42, 0, 0, TINY_LASER).map(d => ({ ...d, at: [d.at[0], -0.03, d.at[1]], rot: turn(0, -90) })),
+            ...gunRing(12, 0.5, 0, 0, { id: "item_glowstick", size: -64 }).map(d => ({ ...d, at: [d.at[0], 0.04, d.at[1]] })), tinyBroom([0.15, 0, -0.3]), tinyBroom([-0.15, 0, -0.3])] },
+        "Jetpack Bundle": { root: "item_glowstick", parts: gunRing(8, 0.14, 0, 0, { id: "item_jetpack", rot: turn(0, -39.7) }) },   // a jetpack pushes 39.7 degrees up from its own +z
+        "Shotgun Cluster": { root: "item_shotgun", ammo: 2, parts: gunRing(8, 0.12, 0, 0.05, { id: "item_shotgun", size: -64, ammo: 2 }) },
+        "Laser Gun": { root: "item_revolver", ammo: 6, parts: [...gunRing(6, 0.05, 0.054, 0.15, TINY_LASER), ...gunRing(10, 0.1, 0.054, 0.15, TINY_LASER)] },
+        "Laser Shotgun": { root: "item_shotgun", ammo: 2, parts: [-2, -1, 0, 1, 2].flatMap(x => [0, 1, 2].map(y => ({ ...TINY_LASER, at: [x * 0.06, 0.1 + y * 0.06, 0.3], rot: turn(x * 6, (y - 1) * 5) }))) },
+        "Revolver Cluster": { root: "item_revolver", ammo: 6, parts: gunRing(8, 0.14, 0, 0.05, { id: "item_revolver", size: -64, ammo: 6 }) },
+        "Drill Cluster": { root: "item_drill", parts: gunRing(6, 0.22, 0, 0.1, { id: "item_drill", size: -64 }) },
+        "Flame Cluster": { root: "item_flamethrower", parts: gunRing(6, 0.22, 0, 0.1, { id: "item_flamethrower", size: -64 }) },
+        "Laser Flying Machine": { root: "item_broom", parts: [...BROOM_MACHINES["Flying Machine"].map(([x, y, z, up]) => ({ id: "item_broom", at: [x, y, z], rot: up ? [-Math.SQRT1_2, 0, 0, Math.SQRT1_2] : undefined })),
+            ...gunRing(8, 0.1, 0, 0.75, TINY_LASER)] },
+    };
     const glueBuilt = {};
-    function glueParts(name, broom, goop) {                          // broom > goop > broom, like gluing it by hand
+    function glueParts(name, strs) {                                 // item > goop > item, like gluing it by hand
         if (glueBuilt[name]) return glueBuilt[name];
         const Item = acCls("API.ApiUserLoadoutItem"), Stuck = acCls("API.ApiUserLoadoutStuckChild"), Single = Il2Cpp.corlib.class("System.Single");
         const off = (c, f) => c.field(f).offset - Il2Cpp.Object.headerSize;
         const keep = a => { a.object.ref(true); return a; };         // built once and reused, never freed
         const floats = v => keep(Il2Cpp.array(Single, v)).handle;
-        const put = (arr, i, str, pos, rot) => {                     // subParentID 0 = the item's main body
+        const put = (arr, i, str, pos, rot, size, ammo) => {         // subParentID 0 = the item's main body
             const p = arr.elements.handle.add(i * arr.elementSize);
             p.add(off(Stuck, "item")).writePointer(str);
             p.add(off(Stuck, "pos")).writePointer(floats(pos));
             p.add(off(Stuck, "rot")).writePointer(floats(rot));
             p.add(off(Stuck, "posePos")).writePointer(floats([0, 0, 0]));
             p.add(off(Stuck, "poseRot")).writePointer(floats([0, 0, 0, 1]));
-            return p.add(off(Stuck, "item"));
+            const item = p.add(off(Stuck, "item"));
+            item.add(off(Item, "scaleModifier")).writeS32(size || 0);
+            item.add(off(Item, "ammo")).writeS32(ammo || 0);
+            return item;
         };
-        const parts = BROOM_MACHINES[name], goops = keep(Il2Cpp.array(Stuck, parts.length));
-        parts.forEach(([x, y, z, up], i) => {
+        const goop = strs.item_goop, build = GOOP_BUILDS[name], parts = build ? build.parts : BROOM_MACHINES[name], goops = keep(Il2Cpp.array(Stuck, parts.length));
+        if (build) parts.forEach((d, i) => {                         // the part sits right on its goop, so the goop can be tiny too
+            const on = keep(Il2Cpp.array(Stuck, 1));
+            put(on, 0, strs[d.id], [0, 0, 0], d.rot || [0, 0, 0, 1], d.size, d.ammo);
+            put(goops, i, goop, d.at, [0, 0, 0, 1], -128).add(off(Item, "stuckChildren")).writePointer(on.handle);
+        });
+        else parts.forEach(([x, y, z, up], i) => {
             const on = keep(Il2Cpp.array(Stuck, 1)), half = [x / 2, y / 2, z / 2];
-            put(on, 0, broom.str, half, up ? [-Math.SQRT1_2, 0, 0, Math.SQRT1_2] : [0, 0, 0, 1]);
-            put(goops, i, goop.str, half, [0, 0, 0, 1]).add(off(Item, "stuckChildren")).writePointer(on.handle);
+            put(on, 0, strs.item_broom, half, up ? [-Math.SQRT1_2, 0, 0, Math.SQRT1_2] : [0, 0, 0, 1]);
+            put(goops, i, goop, half, [0, 0, 0, 1]).add(off(Item, "stuckChildren")).writePointer(on.handle);
         });
         return glueBuilt[name] = goops;
     }
-    function broomMachine(name, toStash) {
-        const all = savableItems(), broom = all.find(i => i.id === "item_broom"), goop = all.find(i => i.id === "item_goop");
-        if (!broom || !goop) { sendNotification("this version has no broom or goop", false); return; }
-        const item = { str: broom.str, stuck: glueParts(name, broom, goop) };
-        if (toStash) { sendNotification(stashAdd([item]) ? name + " is in your stash" : "stash is full", false); return; }
-        const net = spawnItemPrefab("item_broom", leftHandTransform.method("get_position").invoke(), identityQuaternion);
-        if (!net || net.isNull()) { sendNotification("broom spawn failed", false); return; }
-        // same steps the game uses for an item poured out of a bag
-        const Item = acCls("API.ApiUserLoadoutItem"), off = f => Item.field(f).offset - Il2Cpp.Object.headerSize;
-        const pins = [], pin = o => { pins.push(o.ref(true)); return o; };
+    // same steps the game uses for an item poured out of a bag. from = pointer to a pinned ApiUserLoadoutItem
+    function fillItem(net, from) {
+        const State = acCls("GrabbableItemState"), holder = State.parent.image.class("SpatialSys.ObservableState.TempStateRoot`1").inflate(State).alloc(), held = __pin(holder);
         try {
-            const box = Il2Cpp.array(Item, 1), p = box.elements.handle;
-            pin(box.object);
+            holder.method(".ctor", 1).invoke(ptr(0));
+            const state = holder.field("<state>k__BackingField").value;
+            state.method("FromAPI", 5).invoke(new Il2Cpp.ValueType(from, acCls("API.ApiUserLoadoutItem").type), 1, false, true, true);
+            net.method("GetComponentInChildren", 2).invoke(GBIClass.type.object, true).method("Deserialize", 5).invoke(state, false, false, false, false);
+        } finally { held.free(); }
+    }
+    // --- Mikeybox builds: .json files from their goop editor, in <game files>/goop_builds. The items in them are already the game's own save format ---
+    const mikeyFiles = new Map();                                    // name in the menu -> path
+    function listDir(dir) {                                          // Directory.GetFiles is stripped out of the game
+        const libc = (name, ret, args) => new NativeFunction(Module.getGlobalExportByName(name), ret, args), out = [];
+        const readdir = libc("readdir", "pointer", ["pointer"]), d = libc("opendir", "pointer", ["pointer"])(Memory.allocUtf8String(dir));
+        if (d.isNull()) return out;
+        for (let e = readdir(d); !e.isNull(); e = readdir(d)) out.push(e.add(19).readUtf8String());   // d_name in a 64-bit dirent
+        libc("closedir", "int", ["pointer"])(d);
+        return out;
+    }
+    function mikeyRefresh() {
+        const dir = Il2Cpp.domain.assembly("UnityEngine.CoreModule").image.class("UnityEngine.Application").method("get_persistentDataPath").invoke().content + "/goop_builds";
+        mikeyFiles.clear();
+        listDir(dir).forEach(name => { if (/\.json$/i.test(name)) mikeyFiles.set(name.replace(/(\.workspace)?\.json$/i, "").replace(/_+/g, " ").trim(), dir + "/" + name); });
+        MIKEY_OPTS.splice(0, MIKEY_OPTS.length, ...[...mikeyFiles.keys()].sort());
+    }
+    function mikeySplit(it) {                                        // the game drops anything past 32 stuck to one item, so hang the parts on tiny goop, 32 each
+        (it.children || []).forEach(mikeySplit);
+        const all = it.stuckChildren || [], main = all.filter(c => !c.subParentID);
+        all.forEach(c => mikeySplit(c.item));
+        if (all.length <= 32) return;
+        it.stuckChildren = all.filter(c => c.subParentID);           // parts on a moving piece have to stay on it
+        for (let i = 0; i < main.length; i += 32) it.stuckChildren.push({ subParentID: 0, pos: [0, 0, 0], rot: [0, 0, 0, 1], posePos: [0, 0, 0], poseRot: [0, 0, 0, 1],
+            item: { itemID: "item_goop", scaleModifier: -128, stuckChildren: main.slice(i, i + 32) } });
+    }
+    function mikeyParse(text) {                                      // a workspace file or a single build -> [{ root, at, rot, reach, ids }]
+        const d = JSON.parse(text);
+        return (Array.isArray(d.documents) ? d.documents : [{ root: d }]).filter(x => x.root && x.root.itemID).map(x => {
+            const ids = new Set(), v = x.preview || {};
+            const far = it => { ids.add(it.itemID); (it.children || []).forEach(far); return Math.max(0, ...(it.stuckChildren || []).map(c => Math.hypot(...c.pos) + far(c.item))); };
+            const reach = far(x.root);
+            mikeySplit(x.root);
+            return { root: x.root, at: v.position || [0, 1, 0], rot: v.rotation || [0, 0, 0, 1], reach, ids };
+        });
+    }
+    function yawed(yaw, [x, y, z, w]) {                              // turn around the up axis first, then the build's own rotation
+        const s = Math.sin(yaw / 2), c = Math.cos(yaw / 2);
+        return [c * x + s * z, c * y + s * w, c * z - s * x, c * w - s * y];
+    }
+    function mikeyBuild(toStash) {
+        if (!mikeyFiles.size) mikeyRefresh();
+        const name = p.mikeyPick, path = mikeyFiles.get(name);
+        if (!path) { sendNotification(mikeyFiles.size ? "pick a build first" : "no builds in the goop_builds folder yet", false); return; }
+        const builds = mikeyParse(File.readAllText(path)), known = new Set(savableItems().map(i => i.id));
+        const gone = builds.flatMap(b => [...b.ids]).find(id => !known.has(id));
+        if (!builds.length || gone) { sendNotification(gone ? "this version has no " + gone : "that file has no build in it", false); return; }
+        if (toStash && stashFree(stashState()) < builds.length) { sendNotification("stash is full", false); return; }
+        const parse = Il2Cpp.domain.assembly("Nakama").image.class("Nakama.TinyJson.JsonParser").method("FromJson", 1).inflate(acCls("API.ApiUserStash"));
+        const items = parse.invoke(Il2Cpp.string(JSON.stringify({ version: 1, items: builds.map(b => b.root) }))).field("items").value;
+        if (items.isNull() || items.length !== builds.length) { sendNotification(name + " didn't load right", false); return; }
+        const held = __pin(items.object), size = items.elementSize;
+        try {
+            const head = getTransform(headCollider), at = ui.read3(head.method("get_position").invoke()), f = ui.read3(head.method("get_forward").invoke()), yaw = Math.atan2(f[0], f[2]);
+            const dist = Math.min(8, 2 + Math.max(...builds.map(b => b.reach))), x = at[0] + Math.sin(yaw) * dist, z = at[2] + Math.cos(yaw) * dist;
+            const hit = toStash ? null : __cast([x, at[1] + 0.5, z], [0, -1, 0], 10, -3180559), floor = hit ? ui.read3(hit.method("get_point").invoke())[1] : at[1] - 1;
+            builds.forEach((b, i) => {
+                const from = items.elements.handle.add(i * size);
+                if (toStash) {
+                    const Append = acCls("StashMachine.StashMachineAppendItemAction"), act = Append.alloc();
+                    Memory.copy(act.handle.add(Append.field("_item").offset), from, size);
+                    runAction(act);
+                    return;
+                }
+                const q = Memory.alloc(16), s = Math.sin(yaw), c = Math.cos(yaw);
+                yawed(yaw, b.rot).forEach((v, k) => q.add(k * 4).writeFloat(v));
+                const net = spawnItemPrefab(b.root.itemID, ui.vec3(x + b.at[0] * c + b.at[2] * s, floor + b.at[1] + 0.1, z + b.at[2] * c - b.at[0] * s), new Il2Cpp.ValueType(q, Quaternion.type));
+                if (!__ok(net)) throw new Error(b.root.itemID + " didn't spawn");
+                fillItem(net, from);
+            });
+        } finally { held.free(); }
+        console.log("[mikeybox] " + (toStash ? "stashed " : "spawned ") + name);
+        sendNotification(name + (toStash ? " is in your stash" : " spawned in front of you"), false);
+    }
+    function broomMachine(name, toStash) {
+        const build = GOOP_BUILDS[name], root = build ? build.root : "item_broom", strs = {};
+        savableItems().forEach(i => { strs[i.id] = i.str; });
+        const gone = ["item_goop", root, ...(build ? build.parts.map(d => d.id) : [])].find(id => !strs[id]);
+        if (gone) { sendNotification("this version has no " + gone, false); return; }
+        const item = { str: strs[root], stuck: glueParts(name, strs), ammo: build && build.ammo };
+        if (toStash) { sendNotification(stashAdd([item]) ? name + " is in your stash" : "stash is full", false); return; }
+        const net = spawnItemPrefab(root, leftHandTransform.method("get_position").invoke(), identityQuaternion);
+        if (!net || net.isNull()) { sendNotification(name + " didn't spawn", false); return; }
+        const Item = acCls("API.ApiUserLoadoutItem"), off = f => Item.field(f).offset - Il2Cpp.Object.headerSize;
+        const box = Il2Cpp.array(Item, 1), p = box.elements.handle, held = __pin(box.object);
+        try {
             p.add(off("itemID")).writePointer(item.str);
             p.add(off("stuckChildren")).writePointer(item.stuck.handle);
-            const root = pin(acCls("GrabbableItemState").parent.image.class("SpatialSys.ObservableState.TempStateRoot`1").inflate(acCls("GrabbableItemState")).alloc());
-            root.method(".ctor", 1).invoke(ptr(0));
-            const state = root.field("<state>k__BackingField").value;
-            state.method("FromAPI", 5).invoke(new Il2Cpp.ValueType(p, Item.type), 1, false, true, true);
-            net.method("GetComponentInChildren", 2).invoke(GBIClass.type.object, true).method("Deserialize", 5).invoke(state, false, false, false, false);
-        } finally { pins.forEach(h => h.free()); }
+            p.add(off("ammo")).writeS32(item.ammo || 0);
+            fillItem(net, p);
+        } finally { held.free(); }
         console.log("[broom] spawned " + name);
-        sendNotification(name + " spawned, grab the middle broom and press trigger", false);
+        sendNotification(name + " spawned, grab the middle one and hold trigger", false);
+    }
+    // hands, back and hips, glued parts and bag contents included, all end up in this one number. The game only sets it when it changes
+    function noWeight(on) {
+        if (on && GTPlayer.field("_itemMass").value === 0) return;
+        const pc = PlayerController.method("get_instance").invoke();
+        GTPlayer.method("SetItemWeight").invoke(on || !__ok(pc) ? 0 : pc.method("get_heldItemWeight").invoke());
+    }
+    // the damage is worked out by whoever holds the laser, so changing it here is enough
+    const laserHurt = new Map();                                     // damage settings -> [player, monster] before
+    let laserNext = 0;
+    function killLasers(on) {
+        if (on && Date.now() < laserNext) return;
+        laserNext = Date.now() + 1000;
+        for (const o of __scan(acCls("MiningLaser"))) {
+            const d = o.field("_damageAttribute").value, k = d.handle.toString(), f = ["playerDamage", "monsterDamage"].map(n => d.field(n));
+            if (on && f[0].value !== 9999) { laserHurt.set(k, f.map(x => x.value)); f.forEach(x => { x.value = 9999; }); }
+            else if (!on && laserHurt.has(k)) f.forEach((x, i) => { x.value = laserHurt.get(k)[i]; });
+        }
+        if (!on) laserHurt.clear();
     }
     // the push is worked out by whoever holds the broom, so changing it here is enough
     const fanPower = new Map();                                      // fan -> its normal power
@@ -2576,6 +2754,203 @@ try {
             else if (!on && ours) f(o).value = was;
         }
         if (!on) fanPower.clear();
+    }
+    // --- prefab text: one item per dot. Items normally drop and time out after 1-5 minutes; the two switches in textHold are
+    // the ones the game uses on its own floating boost rings, and only count on the client that owns the item. ---
+    // only items in the server's econ_gameplay_items.json: the game deletes any other item on its first tick (item_meat_cube isn't in it)
+    const TEXT_PIECES = { "D20": ["item_d20", 0.24], "Heart Chunk": ["item_heart_chunk", 0.24] };   // id, size in metres
+    const TEXT_CAP = 150;                                            // pieces, about 16 letters
+    let airText = null, airOld = [], airNext = 0;                    // airOld = pieces waiting to be deleted
+    const textRunner = () => { const r = PrefabGen.field("_instance").value.method("get_runner").invoke(); return __ok(r) ? r.handle.toString() : ""; };
+    function textClear() {
+        if (airText) airText.dots.forEach(d => { if (d.net) { d.until = Date.now() + 3000; d.ask = 0; airOld.push(d); } });
+        airText = null;
+    }
+    function textWrite() {
+        const t = __textDots(p.airText, TEXT_CAP);
+        if (!t.dots.length) { sendNotification("type something first (letters, numbers, ! ? . -)", false); return; }
+        textClear();
+        const step = p.airTextSize / 500, head = getTransform(headCollider), at = ui.read3(head.method("get_position").invoke());
+        let f = ui.read3(head.method("get_forward").invoke());
+        const yaw = Math.atan2(f[0], f[2]);
+        f = [Math.sin(yaw), 0, Math.cos(yaw)];
+        airText = { kind: TEXT_PIECES[p.airTextPiece], name: prefabList[prefabIndex], step, yaw: yaw * 180 / Math.PI, runner: textRunner(), checks: null,
+            dots: t.dots.map(([x, y]) => ({ at: [at[0] + f[0] * p.airTextDist + f[2] * x * step, at[1] + y * step, at[2] + f[2] * p.airTextDist - f[0] * x * step], ask: 0 })) };
+        sendNotification("writing " + t.text + (t.cut ? ", the rest was too long" : ""), false);
+    }
+    function textSpawn(d) {
+        const t = airText, pos = ui.vec3(d.at[0], d.at[1], d.at[2]), rot = Quaternion.method("Euler", 3).invoke(0, t.yaw, 0);
+        const net = t.kind ? spawnItemPrefab(t.kind[0], pos, rot) : spawnNetworkPrefab(t.name, pos, rot);
+        if (!__ok(net)) return;
+        d.net = net; __hold(64 + t.dots.indexOf(d), net);            // kept for minutes, so the GC has to know
+        const item = net.method("GetComponentInChildren", 2).invoke(GBIClass.type.object, true);
+        d.item = __ok(item) ? item : null;
+        textHold(d);
+        if (t.kind) {
+            const r = item.field("_scaleRange").value, k = t.step * 0.95 / t.kind[1] - 1;   // the game's size curve, backwards
+            const mod = k > 0 ? 127 * k / (r.field("y").value - 1) : 128 * k / (1 - r.field("x").value);
+            item.method("set_scaleModifier").invoke(Math.round(Math.max(-128, Math.min(127, mod))));
+        }
+    }
+    function textHold(d) {
+        if (d.item) {
+            d.item.method("set_disableAutoDespawnTimer").invoke(true);
+            d.item.method("UpdateDespawnTimer").invoke(true);        // the switch does nothing if the item wasn't live yet, so ask again
+            d.item.method("set_defaultIsKinematic").invoke(true);
+            return;
+        }
+        const rb = d.net.method("GetComponentInChildren", 2).invoke(Rigidbody.type.object, true);
+        if (__ok(rb)) rb.method("set_isKinematic").invoke(true);
+    }
+    function textOwn(d) {                                            // someone who grabbed a piece owns it until we ask for it back
+        if (d.net.method("get_HasStateAuthority").invoke()) return true;
+        if (Date.now() >= d.ask) { d.ask = Date.now() + 500; d.net.method("RequestStateAuthority").invoke(); }
+        return false;
+    }
+    function netDrop(list) {                                         // deletes what it can, returns what still has to go
+        return list.filter(d => {
+            if (!__alive(d.net)) return false;
+            if (Date.now() > d.until) { console.log("[delete] couldn't delete a piece"); return false; }
+            if (textOwn(d)) despawnNetworkThing(d.net);
+            return true;
+        });
+    }
+    function textCheck(d) {                                          // never spawns: only freezes a piece again and puts it back where it goes
+        if (d.item && d.item.method("get_isAttached").invoke()) return;    // in someone's hand
+        if (!textOwn(d)) return;
+        textHold(d);
+        const tf = d.net.method("get_transform").invoke(), now = ui.read3(tf.method("get_position").invoke());
+        if (Math.hypot(now[0] - d.at[0], now[1] - d.at[1], now[2] - d.at[2]) < 0.05) return;
+        tf.method("set_position").invoke(ui.vec3(d.at[0], d.at[1], d.at[2]));
+        tf.method("set_rotation").invoke(Quaternion.method("Euler", 3).invoke(0, airText.yaw, 0));
+    }
+    function textEach(fn) { for (const d of airText.dots) try { fn(d); } catch (e) { __modErr("prefab text", e); } }
+    function textTick() {
+        const now = Date.now();
+        if (now < airNext) return;
+        airNext = now + 40;
+        const run = textRunner();
+        if (airText && airText.runner !== run) { airText = null; airOld = []; return; }   // left the room
+        if (airOld.length) {                                         // old text goes first, so there are never two up
+            airOld = netDrop(airOld);
+            return;
+        }
+        if (!airText) return;
+        if (!airText.checks) {                                       // the whole text at once, one time
+            airText.checks = [now + 1000, now + 10000];
+            textEach(textSpawn);
+            if (!airText.dots.some(d => d.net)) { airText = null; sendNotification("that prefab won't spawn here", false); }
+        } else if (now >= airText.checks[0]) {
+            airText.checks.shift();
+            const left = airText.dots.filter(d => d.net && __alive(d.net)).length;
+            console.log("[text] " + left + " / " + airText.dots.length + " pieces still up");
+            textEach(d => { if (d.net && __alive(d.net)) textCheck(d); });
+        }
+    }
+    // --- whitelist: kept by user id, so people stay on it when they leave and come back. The whitelist array every power
+    // loops over is rebuilt from it and only has players who are here. ---
+    const wlNames = new Map();                                       // user id -> name
+    let wlGunTrig = false, wlLobby = [], wlNext = 0;                                    // everyone else here: { id, name, np }
+    function wlRefresh() {
+        wlNext = Date.now() + 500;
+        let me = null;
+        try { me = ui.read3(getTransform(headCollider).method("get_position").invoke()); } catch (_) { }   // no distances then
+        const out = [], e = NetPlayer.field("playerIDToNetPlayer").value.method("get_Values").invoke().method("GetEnumerator").invoke();
+        while (e.method("MoveNext").invoke()) {
+            const np = e.method("get_Current").invoke();
+            if (!__alive(np) || playerIsLocal(np)) continue;
+            const id = strVal(np.field("_userID").value);
+            if (!id) continue;                                       // still joining
+            let name = "";
+            try { name = strVal(np.method("get_displayName").invoke()).replace(/<[^>]*>|#/g, "").trim(); } catch (_) { }
+            let far = -1;
+            try { far = Math.hypot(...ui.read3(getTransform(np).method("get_position").invoke()).map((v, i) => v - me[i])); } catch (_) { }
+            out.push({ id, name: name || "no name", np, far });
+        }
+        wlLobby = out;
+        out.forEach(x => { if (wlNames.has(x.id)) wlNames.set(x.id, x.name); });
+        whitelist = out.filter(x => wlNames.has(x.id)).map(x => x.np);
+    }
+    function wlToggle(id) {
+        const x = wlLobby.find(l => l.id === id), on = !wlNames.has(id), name = x ? x.name : wlNames.get(id);
+        if (on) wlNames.set(id, name); else wlNames.delete(id);
+        whitelist = wlLobby.filter(l => wlNames.has(l.id)).map(l => l.np);
+        sendNotification(name + (on ? " is whitelisted" : " is off the whitelist"), false);
+        return on;
+    }
+    const wlHere = () => wlLobby.filter(x => wlNames.has(x.id) && __alive(x.np));
+    // 0-1, synced by the game: _middleValue = grip, _indexValue = trigger. Not get_fingerValues: the bridge packs that struct
+    // wrong (6 bytes, really 24) and the call would crash.
+    const wlFinger = (np, side, name) => np.method("get_view").invoke().field("_fingerViews").value.get(side).field(name).value;   // side 0 = left
+    // planks: RiggedPlank is made to be walked on, floats, never times out and can't be grabbed
+    const wlPlanks = new Map();                                      // user id + hand -> { net, slot }; stays until they let go, so one grip is one plank
+    let wlGone = [];
+    function wlPlankDrop(key) {
+        const d = wlPlanks.get(key);
+        wlPlanks.delete(key);
+        if (d.net) { d.until = Date.now() + 3000; d.ask = 0; wlGone.push(d); }
+    }
+    function wlPlankSpawn(key, hand) {
+        const d = { net: null, slot: 214 };
+        const used = new Set([...wlPlanks.values(), ...wlGone].map(x => x.slot));
+        while (used.has(d.slot)) d.slot++;
+        wlPlanks.set(key, d);
+        if (d.slot > 255) return;
+        const at = ui.read3(hand.method("get_position").invoke()), f = ui.read3(hand.method("get_forward").invoke()), l = Math.hypot(f[0], f[2]) || 1;
+        // 2.4 m long, from its origin toward its own -x: turn that way they point, hand over the middle, top just under the hand
+        const net = spawnNetworkPrefab("RiggedPlank", ui.vec3(at[0] - f[0] / l * 1.2, at[1] - 0.09, at[2] - f[2] / l * 1.2),
+            Quaternion.method("Euler", 3).invoke(0, Math.atan2(f[2], -f[0]) * 180 / Math.PI, 0));
+        if (__ok(net)) { d.net = net; __hold(d.slot, net); }
+    }
+    function wlPlankTick() {
+        const here = wlHere(), keep = new Set();
+        for (const x of here) {
+            for (const side of [0, 1]) {
+                const key = x.id + side, had = wlPlanks.has(key);
+                if (wlFinger(x.np, side, "_middleValue") < (had ? 0.35 : 0.6)) continue;
+                keep.add(key);
+                if (!had) wlPlankSpawn(key, x.np.field(side ? "handRight" : "handLeft").value);
+            }
+        }
+        [...wlPlanks.keys()].forEach(k => { if (!keep.has(k)) wlPlankDrop(k); });
+        wlGone = netDrop(wlGone);
+    }
+    function wlPlanksOff() { [...wlPlanks.keys()].forEach(wlPlankDrop); wlGone = netDrop(wlGone); }
+    // guns: right grip + trigger, aimed by their right hand. [mod, seconds between shots, tooltip, what it does]
+    const WL_GUNS = [
+        ["Whitelist Teleport Gun", 0.5, "they teleport to where they aim", s => s.np.method("RPC_Teleport").invoke(s.pos)],
+        ["Whitelist Explosion Gun", 0.3, "spawns the Boom picked in Selected", s => acCls("ExplosionManager").method("RPC_SpawnExplosion").invoke(getCurrentRunnerSafe(), boomIdx, s.pos, dmgSrc(), __rpcInfo())],
+        ["Whitelist Fire Gun", 0.3, "sets fire", s => acCls("FireManager").method("get_instance").invoke().method("RPC_IgniteAt").invoke(s.pos, acCls("DamageSourceInfo").method("get_LocalPlayer").invoke(), 5, 0, 3, 10)],
+        ["Whitelist Fling Gun", 0.3, "launches the player or item they hit", s => {
+            const np = getComponentInParent(s.col, NetPlayer);
+            if (__ok(np)) { if (!np.handle.equals(s.np.handle)) np.method("RPC_AddForce", 1).invoke(ui.vec3(0, 500, 0)); return; }
+            const g = getComponentInParent(s.col, GBOClass);
+            if (__ok(g)) g.method("RPC_AddExternalForce").invoke(ui.vec3(0, 500, 0), 2);
+        }],
+        ["Whitelist Rainbow Gun", 0.2, "random color on the player they hit", s => {
+            const np = getComponentInParent(s.col, NetPlayer);
+            if (__ok(np)) np.method("RPC_SetColorHSV").invoke(5.0, Math.random(), 1.0, 1.0);
+        }],
+        ["Whitelist Shrink Gun", 0.5, "shrink ray blast", s => acCls("NetSessionRPCs").field("_instance").value.method("RPC_FireShrinkRay").invoke(s.pos, __rpcInfo())],
+        ["Whitelist Mob Stun Gun", 0.3, "stuns the mob they hit for 10s", s => {
+            const m = ["MobController", "Monsters.Monster"].map(n => getComponentInParent(s.col, acCls(n))).find(__ok);
+            if (m) m.method("RPC_Stun").invoke(10.0);
+        }],
+        ["Whitelist Item Gun", 0.4, "spawns the Item picked in Selected", s => spawnItemPrefab(itemIDs[itemIndex], s.pos, identityQuaternion)],
+        ["Whitelist Mob Gun", 1.5, "spawns the Mob picked in Selected", s => __spawnItem(Il2Cpp.string("mob_prefab/" + mobIDs[mobIndex]), s.pos, identityQuaternion, NULL)],
+    ];
+    const wlShots = new Map();                                       // mod + user id -> when they can shoot again
+    function wlGun([name, delay, , fire]) {
+        for (const x of wlHere()) {
+            const key = name + x.id;
+            if (time < (wlShots.get(key) || 0)) continue;
+            if (wlFinger(x.np, 1, "_middleValue") < 0.6 || wlFinger(x.np, 1, "_indexValue") < 0.6) continue;
+            wlShots.set(key, time + delay);
+            const hand = x.np.field("handRight").value;
+            const hit = __cast(ui.read3(hand.method("get_position").invoke()), ui.read3(hand.method("get_forward").invoke()), 200, -3180559);
+            if (!hit) continue;
+            try { fire({ np: x.np, pos: hit.method("get_point").invoke(), col: hit.method("get_collider").invoke() }); } catch (e) { __modErr(name, e); }
+        }
     }
     // --- pets: the server owns the real list. These are only added to this client's copy, and their ids aren't GUIDs, so
     // the game never asks the server about them. The game drops them whenever it reloads the list, so they get put back. ---
@@ -2604,7 +2979,7 @@ try {
     }
     function addPet(pet) {
         const Api = acCls("API.ApiUserPet"), off = f => Api.field(f).offset - Il2Cpp.Object.headerSize;
-        const box = Il2Cpp.array(Api, 1), p = box.elements.handle, pin = box.object.ref(true);
+        const box = Il2Cpp.array(Api, 1), p = box.elements.handle, pin = __pin(box.object);
         try {
             p.add(off("id")).writePointer(Il2Cpp.string(pet.id).handle);
             p.add(off("speciesID")).writePointer(Il2Cpp.string(pet.itemID).handle);
@@ -3581,6 +3956,19 @@ new ButtonInfo({
                 toolTip: "hi"
             }),
             new ButtonInfo({
+                buttonText: "Set Typed Name",
+                method: () => {
+                    const name = [...String(p.myName || "").trim()].slice(0, 16).join("");   // the synced name holds 16 characters
+                    if (!name) { sendNotification("type a name first", false); return; }
+                    const me = NetPlayer.method("get_localPlayer").invoke();
+                    if (!__alive(me)) { sendNotification("join a room first", false); return; }
+                    me.method("set_displayName").invoke(Il2Cpp.string(name));
+                    sendNotification("Name set to " + name, false);
+                },
+                isTogglable: false,
+                toolTip: "Sets your name to what you typed."
+            }),
+            new ButtonInfo({
                 buttonText: "set name to hi",
                 method: () => {
                     const netplayer = NetPlayer.method("get_localPlayer").invoke();
@@ -3615,12 +4003,12 @@ new ButtonInfo({
                         return;
                     if (rightTrigger) {
                         const handForward = rightHandTransform.method("get_forward").invoke();
-                        const flyForce = Vector3.method("op_Multiply", 2).invoke(handForward, flySpeed * deltaTime);
+                        const flyForce = Vector3.method("op_Multiply", 2).invoke(handForward, p.flySpeed * 0.8 * deltaTime);
                         rb.method("AddForce", 2).invoke(flyForce, 2);
                     }
                     if (leftTrigger) {
                         const handForward = leftHandTransform.method("get_forward").invoke();
-                        const flyForce = Vector3.method("op_Multiply", 2).invoke(handForward, flySpeed * deltaTime);
+                        const flyForce = Vector3.method("op_Multiply", 2).invoke(handForward, p.flySpeed * 0.8 * deltaTime);
                         rb.method("AddForce", 2).invoke(flyForce, 2);
                     }
                 },
@@ -3635,7 +4023,7 @@ new ButtonInfo({
                         return;
                     if (rightSecondary) {
                         const handForward = rightHandTransform.method("get_forward").invoke();
-                        const flyForce = Vector3.method("op_Multiply", 2).invoke(handForward, flySpeed * deltaTime);
+                        const flyForce = Vector3.method("op_Multiply", 2).invoke(handForward, p.flySpeed * 0.8 * deltaTime);
                         rb.method("AddForce", 2).invoke(flyForce, 2);
                     }
 
@@ -3683,7 +4071,7 @@ new ButtonInfo({
 
                             if (rightTrigger || leftTrigger) {
                                 // 2. BOOST CHECK: If BOTH triggers are held, double the speed!
-                                let currentMult = flySpeeds[flySpeedIndex];
+                                let currentMult = p.flySpeed;
                                 if (rightTrigger && leftTrigger) currentMult *= 2.5;
 
                                 // 3. Get direction
@@ -3745,7 +4133,7 @@ new ButtonInfo({
 
                             if (rightSecondary ) {
                                 // 2. BOOST CHECK: If BOTH triggers are held, double the speed!
-                                let currentMult = flySpeeds[flySpeedIndex];
+                                let currentMult = p.flySpeed;
                                 if (rightSecondary && leftTrigger) currentMult *= 1.0;
 
                                 // 3. Get direction
@@ -4810,6 +5198,24 @@ new ButtonInfo({
                     method: () => stashRun(() => broomMachine("Rocket Broom", true)) }),
                 new ButtonInfo({ buttonText: "Strong Brooms", isTogglable: true, toolTip: "brooms and fans you hold push 3x harder",
                     method: () => strongBrooms(true), disableMethod: () => strongBrooms(false) }),
+                ...[["Stash Jet", "2 broom engines, wings and missiles. hold the middle broom, trigger starts it. turn on No Weight"], ["Stash Fighter Jet", "the jet with 8 lasers and 2 shotguns"],
+                    ["Stash UFO", "a hoverpad saucer with lasers pointing down, trigger starts it. turn on No Weight"], ["Stash Jetpack Bundle", "8 jetpacks on one trigger, one big launch where you point it"],
+                    ["Stash Shotgun Cluster", "9 loaded shotguns on one trigger"], ["Stash Laser Gun", "a revolver with 16 tiny mining lasers around the barrel"], ["Stash Laser Shotgun", "a shotgun with 15 tiny mining lasers fanned out"],
+                    ["Stash Revolver Cluster", "9 loaded revolvers on one trigger"], ["Stash Drill Cluster", "7 drills on one trigger"], ["Stash Flame Cluster", "7 flamethrowers on one trigger"],
+                    ["Stash Laser Flying Machine", "the flying machine with 8 tiny mining lasers on the front"]].map(([stash, tip]) => [stash, stash.slice(6), tip]).flatMap(([stash, name, tip]) => [
+                    new ButtonInfo({ buttonText: name, isTogglable: false, toolTip: tip, method: () => stashRun(() => broomMachine(name)) }),
+                    new ButtonInfo({ buttonText: stash, isTogglable: false, toolTip: "puts one in your stash", method: () => stashRun(() => broomMachine(name, true)) })]),
+                new ButtonInfo({ buttonText: "Spawn Mikeybox Build", isTogglable: false, toolTip: "spawns the picked build in front of you", method: () => stashRun(() => mikeyBuild()) }),
+                new ButtonInfo({ buttonText: "Stash Mikeybox Build", isTogglable: false, toolTip: "puts the picked build in your stash", method: () => stashRun(() => mikeyBuild(true)) }),
+                new ButtonInfo({ buttonText: "Reload Mikeybox Builds", isTogglable: false, toolTip: "looks for new files", method: () => { mikeyRefresh(); sendNotification(mikeyFiles.size + " builds found", false); } }),
+                new ButtonInfo({ buttonText: "Weightless Items", isTogglable: true, toolTip: "goop builds, backpacks and anything else you carry don't slow you down",
+                    method: () => noWeight(true), disableMethod: () => noWeight(false) }),
+                new ButtonInfo({ buttonText: "Insta Kill Lasers", isTogglable: true, toolTip: "any mining laser you hold kills in one hit",
+                    method: () => killLasers(true), disableMethod: () => killLasers(false) }),
+                new ButtonInfo({ buttonText: "Write Prefab Text", isTogglable: false, toolTip: "writes your text in the air in front of you, replaces the last one",
+                    method: textWrite }),
+                new ButtonInfo({ buttonText: "Delete Prefab Text", isTogglable: false, toolTip: "deletes only the text's own pieces",
+                    method: textClear }),
                 new ButtonInfo({ buttonText: "Unlock All Pets", isTogglable: true, toolTip: "every pet in every rarity in your pet machine while this is on",
                     enableMethod: () => { petNext = 0; }, method: petsTick }),
                 new ButtonInfo({ buttonText: "Summon Rare Pet", isTogglable: false, toolTip: "summons a random pet of the highest rarity",
@@ -6084,41 +6490,20 @@ new ButtonInfo({
                         const gunTarget = getComponentInParent(ray.method("get_collider").invoke(), NetPlayer);
                         if (gunTarget && !gunTarget.handle.isNull() && !playerIsLocal(gunTarget)) {
                             targetrig = gunTarget;
-                            let isWhitelisted = false;
-                            for (let i = 0; i < whitelist.length; i++) {
-                                if (whitelist[i].field("_userID").value.toString() === targetrig.field("_userID").value.toString()) {
-                                    isWhitelisted = true;
-                                    break;
-                                }
-                            }
+                            const isWhitelisted = wlNames.has(strVal(targetrig.field("_userID").value));
                             gunColor = isWhitelisted ? [0.2, 1.0, 0.3, 1.0] : [1.0, 0.2, 0.2, 1.0];
                         }
                         else {
                             gunColor = [0.08, 0.08, 0.08, 0.75];
                         }
                     }
-                    if (rightTrigger && time > idGunDelay) {
-                        idGunDelay = time + 0.2;
+                    const pulled = rightTrigger && !wlGunTrig;
+                    wlGunTrig = rightTrigger;
+                    if (pulled) {
                         if (targetrig && !targetrig.isNull()) {
-                            let nn = [];
-                            let v = false;
-                            for (let i = 0; i < whitelist.length; i++) {
-                                const rig = whitelist[i];
-                                if (rig.field("_userID").value.toString() === targetrig.field("_userID").value.toString()) {
-                                    v = true;
-                                }
-                                else
-                                    nn.push(rig);
-                            }
-                            if (v) {
-                                whitelist = nn;
-                                sendNotification("Removed from whitelist", false);
-                                gunColor = [1.0, 0.2, 0.2, 1.0];
-                                return;
-                            }
-                            whitelist.push(targetrig);
-                            sendNotification("Added to whitelist", false);
-                            gunColor = [0.2, 1.0, 0.3, 1.0];
+                            wlRefresh();
+                            const id = strVal(targetrig.field("_userID").value);
+                            if (id) gunColor = wlToggle(id) ? [0.2, 1.0, 0.3, 1.0] : [1.0, 0.2, 0.2, 1.0];
                         }
                     }
                 },
@@ -6130,6 +6515,7 @@ new ButtonInfo({
                 buttonText: "Unwhitelist all",
                 method: () => {
                     whitelist = [];
+                    wlNames.clear();
                     sendNotification("Whitelist cleared", false);
                 },
                 isTogglable: false,
@@ -6140,56 +6526,10 @@ new ButtonInfo({
             new ButtonInfo({
                 buttonText: "Whitelist All Players",
                 method: () => {
-                    try {
-                        // Get all players in the lobby
-                        const playerDict = NetPlayer.field("playerIDToNetPlayer").value;
-                        const playerValues = playerDict.method("get_Values").invoke();
-                        const enumerator = playerValues.method("GetEnumerator").invoke();
-
-                        let addedCount = 0;
-                        let alreadyAddedCount = 0;
-
-                        while (enumerator.method("MoveNext").invoke()) {
-                            const player = enumerator.method("get_Current").invoke();
-                            if (!player || player.handle.isNull()) continue;
-
-                            // Skip yourself (local player)
-                            if (playerIsLocal(player)) continue;
-
-                            // Check if already whitelisted
-                            let isAlreadyWhitelisted = false;
-                            const playerID = player.field("_userID").value.toString();
-
-                            for (let i = 0; i < whitelist.length; i++) {
-                                if (whitelist[i].field("_userID").value.toString() === playerID) {
-                                    isAlreadyWhitelisted = true;
-                                    alreadyAddedCount++;
-                                    break;
-                                }
-                            }
-
-                            // Add if not already whitelisted
-                            if (!isAlreadyWhitelisted) {
-                                whitelist.push(player);
-                                addedCount++;
-                            }
-                        }
-
-                        // Send notification
-                        if (addedCount > 0) {
-                            sendNotification(`Added ${addedCount} players to whitelist! (${alreadyAddedCount} already whitelisted)`, false, 3);
-                            console.log(`[Whitelist] Added ${addedCount} new players. Total: ${whitelist.length}`);
-                        } else if (alreadyAddedCount > 0) {
-                            sendNotification(`All ${alreadyAddedCount} players already whitelisted.`, false, 2);
-                        } else {
-                            sendNotification("No other players found in lobby.", false, 2);
-                        }
-
-                        reloadMenu(); // Update UI
-                    } catch (e) {
-                        console.error("Whitelist All Error: " + e);
-                        sendNotification("Failed to whitelist players.", false, 2);
-                    }
+                    wlRefresh();
+                    wlLobby.forEach(x => wlNames.set(x.id, x.name));
+                    wlRefresh();
+                    sendNotification(wlLobby.length ? "Whitelisted: " + wlLobby.map(x => x.name).join(", ") : "No other players here", false);
                 },
                 isTogglable: false,
                 toolTip: "Adds all players in the lobby to your whitelist instantly."
@@ -6209,7 +6549,7 @@ new ButtonInfo({
                                     continue;
                                 if (righthandfingas.field("_thumbValue").value > 0.8) {
                                     const handForward = rig.field("handRight").value.method("get_forward").invoke();
-                                    const flyForce = Vector3.method("op_Multiply", 2).invoke(handForward, flySpeed * 0.08);
+                                    const flyForce = Vector3.method("op_Multiply", 2).invoke(handForward, p.wlFlySpeed * 0.08);
                                     rig.method("RPC_AddForce", 1).invoke(flyForce);
                                 }
                             }
@@ -6292,6 +6632,9 @@ new ButtonInfo({
     },
     toolTip: "Every whitelisted player gets 16 of your selected prefabs orbiting their head."
 }),
+            new ButtonInfo({ buttonText: "Whitelist Planks", isTogglable: true, toolTip: "whitelisted players get a plank under each hand while they hold grip",
+                method: wlPlankTick, disableMethod: wlPlanksOff }),
+            ...WL_GUNS.map(g => new ButtonInfo({ buttonText: g[0], isTogglable: true, toolTip: g[2] + " (their right grip + trigger)", method: () => wlGun(g) })),
             new ButtonInfo({
                 buttonText: "Whitelist Hand RPG",
                 method: () => {
@@ -9421,6 +9764,9 @@ function __frame() {
     try { updateSoundboardPlayback(); } catch (_) { }
     try { processPendingPrefabDeletes(); } catch (_) { }
     if (pendingBags.length) try { processPendingBags(); } catch (_) { }
+    if (airText || airOld.length) try { textTick(); } catch (e) { __modErr("prefab text", e); }
+    if (Date.now() >= wlNext) try { wlRefresh(); } catch (e) { __modErr("whitelist", e); }
+    if (wlGone.length) try { wlGone = netDrop(wlGone); } catch (e) { __modErr("planks", e); }
     if (petSummon) try { petSummonTick(); } catch (e) { petSummon = null; console.log("[pets] summon: " + e); }
     if (stashBuy) try { stashBuyTick(); } catch (e) { stashBuy = null; console.log("[stash] buy: " + e); }
     frameCount++;
@@ -9453,7 +9799,9 @@ function __rebind(rig) {
     leftHandTransform = rig.field("leftHandTransform").value; rightHandTransform = rig.field("rightHandTransform").value;
     headCollider = rig.field("headCollider").value; bodyCollider = rig.field("bodyCollider").value;
 }
+try { mikeyRefresh(); } catch (e) { console.log("[mikeybox] " + e); }
 return {
+    wl: { names: wlNames, lobby: () => wlLobby, toggle: wlToggle },
     name: "accopy18", buttons, frame: __frame, rebind: __rebind, changed: updateActiveModsList,
     pick: [
         { label: "Item", list: itemIDs, get: () => itemIndex, set: v => { itemIndex = v; } },
@@ -11676,7 +12024,7 @@ return function __initMisty() {
                         const desiredMag = Math.sqrt((desiredX * desiredX) + (desiredY * desiredY) + (desiredZ * desiredZ));
                         if (desiredMag < 0.01)
                             return;
-                        const speed = 0.32;
+                        const speed = 0.32 * p.flySpeed / 25;
                         const desired = [
                             (desiredX / desiredMag) * speed,
                             (desiredY / desiredMag) * speed,
@@ -15118,16 +15466,18 @@ function __modExtra() {
 
 // ======================================================================= layout
 // [module, original label, shown label]; A = accopy18, M = Misty. A plain string starts a sub group.
+// An object is a setting and goes into DEFS as is.
 // Only rows listed here show up (Misty duplicates of accopy mods were cut).
+var MIKEY_OPTS = [];         // filled from the goop_builds folder
 var LAYOUT = [
     ["Movement", [
         "Flying",
+        { type: "int", key: "flySpeed", label: "Fly Speed", min: 1, max: 150, default: 25, desc: "for every fly mod below" },
         ["A", "uhh flying", "Fly (hold trigger, both = boost)"],
         ["A", "uhh flying2", "Fly 2 (hold B)"],
         ["A", "TFly", "Push Fly (trigger)"],
         ["A", "BFly", "Push Fly (B)"],
         ["M", "Fly", "Fist Fly (smooth)"],
-        ["A", "change fly speed", "Change Fly Speed"],
         "Body",
         ["A", "noclip (click B)", "Noclip (press B)"],
         ["A", "platforms", "Platforms (grip)"],
@@ -15158,6 +15508,8 @@ var LAYOUT = [
         ["A", "set masterclient", "Make Me Master Client"],
         ["A", "Disconnect", "Disconnect"],
         "Name",
+        { type: "text", key: "myName", label: "Name", default: "", desc: "up to 16 characters, then press Set Name" },
+        ["A", "Set Typed Name", "Set Name"],
         ["A", "set name to hi", "Name: hi"],
         ["A", "set name to oxygen", "Name: oxygen real"],
         "Dev",
@@ -15255,13 +15607,45 @@ var LAYOUT = [
         ["A", "Unlock All Pets", "Unlock All Pets (keep on)"],
         ["A", "Summon Rare Pet", "Summon Random Mythic Pet"],
     ]],
-    ["Brooms", [
+    ["Goop", [
+        "Mikeybox Builds",
+        { type: "select", key: "mikeyPick", label: "Build", options: MIKEY_OPTS },
+        ["A", "Spawn Mikeybox Build", "Spawn It"],
+        ["A", "Stash Mikeybox Build", "Put It In Stash"],
+        ["A", "Reload Mikeybox Builds", "Look For New Builds"],
+        "Weapons",
+        ["A", "Laser Gun", "Laser Gun"],
+        ["A", "Laser Shotgun", "Laser Shotgun"],
+        ["A", "Revolver Cluster", "Revolver Cluster"],
+        ["A", "Drill Cluster", "Drill Cluster"],
+        ["A", "Flame Cluster", "Flame Cluster"],
+        ["A", "Laser Flying Machine", "Laser Flying Machine"],
+        ["A", "Shotgun Cluster", "Shotgun Cluster"],
+        ["A", "Insta Kill Lasers", "Insta Kill Lasers"],
+        ["A", "Weightless Items", "No Weight (builds, bags, all items)"],
+        "Flyers (turn on No Weight)",
+        ["A", "Jet", "Jet"],
+        ["A", "Fighter Jet", "Fighter Jet"],
+        ["A", "UFO", "UFO"],
+        ["A", "Jetpack Bundle", "Jetpack Bundle (one launch)"],
+        "Brooms",
         ["A", "Flying Machine", "Flying Machine (5 brooms)"],
         ["A", "Rocket Broom", "Rocket Broom (9 brooms)"],
         ["A", "Strong Brooms", "Strong Brooms (3x)"],
         "Stash",
         ["A", "Stash Flying Machine", "Flying Machine To Stash"],
         ["A", "Stash Rocket Broom", "Rocket Broom To Stash"],
+        ["A", "Stash Laser Gun", "Laser Gun To Stash"],
+        ["A", "Stash Jet", "Jet To Stash"],
+        ["A", "Stash Fighter Jet", "Fighter Jet To Stash"],
+        ["A", "Stash UFO", "UFO To Stash"],
+        ["A", "Stash Jetpack Bundle", "Jetpack Bundle To Stash"],
+        ["A", "Stash Shotgun Cluster", "Shotgun Cluster To Stash"],
+        ["A", "Stash Laser Shotgun", "Laser Shotgun To Stash"],
+        ["A", "Stash Revolver Cluster", "Revolver Cluster To Stash"],
+        ["A", "Stash Drill Cluster", "Drill Cluster To Stash"],
+        ["A", "Stash Flame Cluster", "Flame Cluster To Stash"],
+        ["A", "Stash Laser Flying Machine", "Laser Flying Machine To Stash"],
     ]],
     ["Weapons", [
         ["A", "Infinite Ammo", "Infinite Ammo"],
@@ -15389,6 +15773,14 @@ var LAYOUT = [
         ["A", "Delete Active Prefab List", "Delete Selected Prefab Type"],
         ["A", "Delete Batch Size: ", "Delete Batch Size (cycle)"],
     ]],
+    ["Prefab Text", [
+        { type: "text", key: "airText", label: "Text", default: "HI", desc: "letters, numbers and ! ? . - (about 16 letters, 150 pieces)" },
+        { type: "int", key: "airTextSize", label: "Letter Height (cm)", min: 40, max: 250, default: 100 },
+        { type: "int", key: "airTextDist", label: "Distance (m)", min: 1, max: 15, default: 4 },
+        { type: "select", key: "airTextPiece", label: "Made Of", options: ["D20", "Heart Chunk", "Selected Prefab"], default: "D20", desc: "dice and hearts stay up. Selected Prefab is the one picked in Selected, some of those delete themselves" },
+        ["A", "Write Prefab Text", "Write Text"],
+        ["A", "Delete Prefab Text", "Delete Text"],
+    ]],
     ["World", [
         ["A", "unlock/use all doors or machines", "Unlock All Doors / Machines"],
         ["A", "enable all boomboxes", "Toggle All Boomboxes"],
@@ -15432,8 +15824,21 @@ var LAYOUT = [
         ["A", "Whitelist gun", "Whitelist Gun (toggle)"],
         ["A", "Whitelist All Players", "Whitelist Everyone"],
         ["A", "Unwhitelist all", "Clear Whitelist"],
+        "Platforms (grip)",
+        ["A", "Whitelist Planks", "Planks (each hand)"],
+        "Guns (right grip + trigger)",
+        ["A", "Whitelist Teleport Gun", "Teleport Gun (them)"],
+        ["A", "Whitelist Explosion Gun", "Explosion Gun (picked Boom)"],
+        ["A", "Whitelist Fire Gun", "Fire Gun"],
+        ["A", "Whitelist Fling Gun", "Fling Gun"],
+        ["A", "Whitelist Rainbow Gun", "Rainbow Gun"],
+        ["A", "Whitelist Shrink Gun", "Shrink Ray Gun"],
+        ["A", "Whitelist Mob Stun Gun", "Mob Stun Gun"],
+        ["A", "Whitelist Item Gun", "Spawn Picked Item Gun"],
+        ["A", "Whitelist Mob Gun", "Spawn Picked Mob Gun"],
         "Powers (fist)",
         ["A", "Whitelist Fly (thumb)", "Fly (thumb)"],
+        { type: "int", key: "wlFlySpeed", label: "Their Fly Speed", min: 1, max: 150, default: 20 },
         ["A", "Whitelist Hand RPG", "Rocket"],
         ["A", "Whitelist Hand Flare", "Flare"],
         ["A", "Whitelist Hand Car", "Car"],
@@ -15478,7 +15883,7 @@ var LAYOUT = [
     ]],
 ];
 
-var TOGGLES = {"A|Unlock All Pets": 1, "A|Strong Brooms": 1, "A|uhh flying": 1, "A|uhh flying2": 1, "A|TFly": 1, "A|BFly": 1, "M|Fly": 1, "A|noclip (click B)": 1, "A|platforms": 1, "A|Long Arms": 1, "A|Longer Arms": 1, "A|Longerer Arms": 1, "A|Longererer Arms": 1, "M|Teleport Gun": 1, "A|Invisible Toggleable": 1, "A|invincible": 1, "A|no red watch test": 1, "A|Becoming: Selling Machine": 1, "A|unlock all": 1, "A|Unlock All Cosmetics": 1, "A|set name to hi": 1, "A|set name to oxygen": 1, "M|Dev Mode": 1, "A|Orbit Players": 1, "A|Mass Stun Everyone": 1, "A|Drop Everyone's Items": 1, "M|Spam Rainbow All": 1, "M|Kick All": 1, "A|TP ALL Gun": 1, "M|Telekinesis Gun": 1, "M|Teleport to Jail Gun": 1, "A|Teleport To Spawn [Gun]": 1, "A|Teleport To Lake [Gun]": 1, "A|Teleport To Above Water [Gun]": 1, "A|Teleport To Sewers [Gun]": 1, "A|Teleport To Moon [Gun]": 1, "A|Teleport To WaterTower [Gun]": 1, "M|TP Gun [Skybox]": 1, "M|TP Gun [Void]": 1, "A|instakill gun": 1, "A|Disintegrate Gun": 1, "A|fling gun": 1, "A|Kick Gun": 1, "M|Trap Player": 1, "A|apply all buffs gun": 1, "A|Stinky Gun": 1, "A|rainbow player gun": 1, "M|Color Gun": 1, "M|Spaz Color Gun": 1, "N|Fire Gun": 1, "N|Big Fire": 1, "N|Knockback Gun": 1, "N|Anti Grab": 1, "A|Shield": 1, "A|Arena Items Stay": 1, "A|Infinite Ammo": 1, "A|Rapid Fire": 1, "A|Inf Damage": 1, "A|No Recoil": 1, "A|activate grenade gun": 1, "A|COMPLETELY Randomize Held Item": 1, "A|random Held Item": 1, "A|Rainbow Held Item": 1, "A|Custom hue Held Item": 1, "A|Custom saturation Held Item": 1, "A|Custom Scale Held Item": 1, "A|Rainbow All Items": 1, "A|random All Items": 1, "A|Huge All Items": 1, "A|All Items Grabbable": 1, "A|Orbit Items Around You": 1, "A|Orbit Selected Items": 1, "A|zero weight gun": 1, "A|heavy item gun": 1, "A|max sell gun v2": 1, "A|Item Inspector Gun": 1, "A|Crossbow Dupe": 1, "A|Stash Dupe": 1, "A|Random Hand Duper": 1, "A|Spawn Items": 1, "A|Spawn Items Gun": 1, "M|Goop Fish Gun": 1, "A|random modifier item launcher (lauches your currently selected item in settings)": 1, "A|entirely randomized item launcher (launches literally random items)": 1, "A|Snowball minigun (works))": 1, "A|Pee Mod": 1, "M|Kamehameha (Blue Bags)": 1, "A|quiver launcher": 1, "A|Rocket Launcher": 1, "M|Robot Dog RPG Fist": 1, "A|boomspear": 1, "M|Boomspear Fist": 1, "A|egg": 1, "M|Egg Fist": 1, "A|flare": 1, "A|car": 1, "A|crate": 1, "A|Giant Rock Launcher": 1, "A|Spawn Mob": 1, "A|Spawn Mob Gun": 1, "A|spawn all mobs gun": 1, "A|Hold All Mobs": 1, "A|Orbit Monsters": 1, "A|Selected Mob Hand Follow": 1, "A|Selected Mob Hand Follow Offset": 1, "A|Prefab Gun": 1, "M|Spawn InflatedBalloon": 1, "M|Spawn InflatedHeartBalloon": 1, "M|Spawn ThunderController (lightning sounds)": 1, "A|Selected Prefab Hand Follow": 1, "A|ChristmasBox Prefab Hand Follow": 1, "A|Vehicle Buggy Prefab Hand Follow": 1, "A|Selling Machine Prefab Hand Follow": 1, "A|GiantRock Prefab Hand Follow": 1, "A|moving selling machine": 1, "A|moving currently selected prefab": 1, "A|Hold All Prefabs": 1, "A|orbit test": 1, "M|Selling Machine Orbit": 1, "M|Christmas Box Orbit": 1, "M|Dyson Sphere Christmas Boxes": 1, "M|ChristmasBox Dome self": 1, "M|Spiral Christmas Boxes": 1, "M|Spiral Selling Machines": 1, "M|Christmas Box Chain": 1, "M|Floating Christmas Box": 1, "M|Floating Selling Machine": 1, "M|Spawn Giant Christmas Box": 1, "M|Spawn Giant Selling Machine": 1, "A|haunted house light thingy gun": 1, "A|pop balloon gun idk": 1, "A|make ore spit out 255 ores": 1, "A|VFX gun": 1, "A|spawn VFX at hand boi": 1, "A|SFX gun": 1, "A|sfx": 1, "A|Real Explosion Gun": 1, "A|Shrink Ray Gun": 1, "A|Launch Player Gun": 1, "A|Trampoline Bounce Gun": 1, "A|Wet Gun": 1, "A|Tomato Splat Gun": 1, "A|Voodoo Prick Gun": 1, "A|Yeet Board Gun": 1, "A|Push Gun": 1, "A|Wireframe Gun": 1, "A|Mob Stun Gun": 1, "A|Thick Reactor Fog": 1, "A|Bad News": 1, "A|Whitelist gun": 1, "A|Whitelist Fly (thumb)": 1, "A|Whitelist Hand RPG": 1, "A|Whitelist Hand Flare": 1, "A|Whitelist Hand Car": 1, "A|Whitelist Hand Crate": 1, "A|Whitelist Hand Suitcase": 1, "A|Whitelist Hand Bomb": 1, "A|Whitelist Hand Egg": 1, "A|Whitelist Hand Balloon": 1, "A|Whitelist Hand Giveaway": 1, "A|Whitelist Disintegrate": 1, "A|Whitelist: Orbit Test": 1};
+var TOGGLES = {"A|Weightless Items": 1, "A|Insta Kill Lasers": 1, "A|Whitelist Planks": 1, "A|Whitelist Teleport Gun": 1, "A|Whitelist Explosion Gun": 1, "A|Whitelist Fire Gun": 1, "A|Whitelist Fling Gun": 1, "A|Whitelist Rainbow Gun": 1, "A|Whitelist Shrink Gun": 1, "A|Whitelist Mob Stun Gun": 1, "A|Whitelist Item Gun": 1, "A|Whitelist Mob Gun": 1, "A|Unlock All Pets": 1, "A|Strong Brooms": 1, "A|uhh flying": 1, "A|uhh flying2": 1, "A|TFly": 1, "A|BFly": 1, "M|Fly": 1, "A|noclip (click B)": 1, "A|platforms": 1, "A|Long Arms": 1, "A|Longer Arms": 1, "A|Longerer Arms": 1, "A|Longererer Arms": 1, "M|Teleport Gun": 1, "A|Invisible Toggleable": 1, "A|invincible": 1, "A|no red watch test": 1, "A|Becoming: Selling Machine": 1, "A|unlock all": 1, "A|Unlock All Cosmetics": 1, "A|set name to hi": 1, "A|set name to oxygen": 1, "M|Dev Mode": 1, "A|Orbit Players": 1, "A|Mass Stun Everyone": 1, "A|Drop Everyone's Items": 1, "M|Spam Rainbow All": 1, "M|Kick All": 1, "A|TP ALL Gun": 1, "M|Telekinesis Gun": 1, "M|Teleport to Jail Gun": 1, "A|Teleport To Spawn [Gun]": 1, "A|Teleport To Lake [Gun]": 1, "A|Teleport To Above Water [Gun]": 1, "A|Teleport To Sewers [Gun]": 1, "A|Teleport To Moon [Gun]": 1, "A|Teleport To WaterTower [Gun]": 1, "M|TP Gun [Skybox]": 1, "M|TP Gun [Void]": 1, "A|instakill gun": 1, "A|Disintegrate Gun": 1, "A|fling gun": 1, "A|Kick Gun": 1, "M|Trap Player": 1, "A|apply all buffs gun": 1, "A|Stinky Gun": 1, "A|rainbow player gun": 1, "M|Color Gun": 1, "M|Spaz Color Gun": 1, "N|Fire Gun": 1, "N|Big Fire": 1, "N|Knockback Gun": 1, "N|Anti Grab": 1, "A|Shield": 1, "A|Arena Items Stay": 1, "A|Infinite Ammo": 1, "A|Rapid Fire": 1, "A|Inf Damage": 1, "A|No Recoil": 1, "A|activate grenade gun": 1, "A|COMPLETELY Randomize Held Item": 1, "A|random Held Item": 1, "A|Rainbow Held Item": 1, "A|Custom hue Held Item": 1, "A|Custom saturation Held Item": 1, "A|Custom Scale Held Item": 1, "A|Rainbow All Items": 1, "A|random All Items": 1, "A|Huge All Items": 1, "A|All Items Grabbable": 1, "A|Orbit Items Around You": 1, "A|Orbit Selected Items": 1, "A|zero weight gun": 1, "A|heavy item gun": 1, "A|max sell gun v2": 1, "A|Item Inspector Gun": 1, "A|Crossbow Dupe": 1, "A|Stash Dupe": 1, "A|Random Hand Duper": 1, "A|Spawn Items": 1, "A|Spawn Items Gun": 1, "M|Goop Fish Gun": 1, "A|random modifier item launcher (lauches your currently selected item in settings)": 1, "A|entirely randomized item launcher (launches literally random items)": 1, "A|Snowball minigun (works))": 1, "A|Pee Mod": 1, "M|Kamehameha (Blue Bags)": 1, "A|quiver launcher": 1, "A|Rocket Launcher": 1, "M|Robot Dog RPG Fist": 1, "A|boomspear": 1, "M|Boomspear Fist": 1, "A|egg": 1, "M|Egg Fist": 1, "A|flare": 1, "A|car": 1, "A|crate": 1, "A|Giant Rock Launcher": 1, "A|Spawn Mob": 1, "A|Spawn Mob Gun": 1, "A|spawn all mobs gun": 1, "A|Hold All Mobs": 1, "A|Orbit Monsters": 1, "A|Selected Mob Hand Follow": 1, "A|Selected Mob Hand Follow Offset": 1, "A|Prefab Gun": 1, "M|Spawn InflatedBalloon": 1, "M|Spawn InflatedHeartBalloon": 1, "M|Spawn ThunderController (lightning sounds)": 1, "A|Selected Prefab Hand Follow": 1, "A|ChristmasBox Prefab Hand Follow": 1, "A|Vehicle Buggy Prefab Hand Follow": 1, "A|Selling Machine Prefab Hand Follow": 1, "A|GiantRock Prefab Hand Follow": 1, "A|moving selling machine": 1, "A|moving currently selected prefab": 1, "A|Hold All Prefabs": 1, "A|orbit test": 1, "M|Selling Machine Orbit": 1, "M|Christmas Box Orbit": 1, "M|Dyson Sphere Christmas Boxes": 1, "M|ChristmasBox Dome self": 1, "M|Spiral Christmas Boxes": 1, "M|Spiral Selling Machines": 1, "M|Christmas Box Chain": 1, "M|Floating Christmas Box": 1, "M|Floating Selling Machine": 1, "M|Spawn Giant Christmas Box": 1, "M|Spawn Giant Selling Machine": 1, "A|haunted house light thingy gun": 1, "A|pop balloon gun idk": 1, "A|make ore spit out 255 ores": 1, "A|VFX gun": 1, "A|spawn VFX at hand boi": 1, "A|SFX gun": 1, "A|sfx": 1, "A|Real Explosion Gun": 1, "A|Shrink Ray Gun": 1, "A|Launch Player Gun": 1, "A|Trampoline Bounce Gun": 1, "A|Wet Gun": 1, "A|Tomato Splat Gun": 1, "A|Voodoo Prick Gun": 1, "A|Yeet Board Gun": 1, "A|Push Gun": 1, "A|Wireframe Gun": 1, "A|Mob Stun Gun": 1, "A|Thick Reactor Fog": 1, "A|Bad News": 1, "A|Whitelist gun": 1, "A|Whitelist Fly (thumb)": 1, "A|Whitelist Hand RPG": 1, "A|Whitelist Hand Flare": 1, "A|Whitelist Hand Car": 1, "A|Whitelist Hand Crate": 1, "A|Whitelist Hand Suitcase": 1, "A|Whitelist Hand Bomb": 1, "A|Whitelist Hand Egg": 1, "A|Whitelist Hand Balloon": 1, "A|Whitelist Hand Giveaway": 1, "A|Whitelist Disintegrate": 1, "A|Whitelist: Orbit Test": 1};
 
 // ======================================================================= plugin shell
 // Drawn by the menu itself from props (like gorilla_tag.js): one collapsible section per category.
@@ -15504,6 +15909,7 @@ LAYOUT.forEach(function (c) {
     DEFS.push({ type: "label", label: c[0], section: true });
     c[1].forEach(function (e) {
         if (typeof e === "string") { DEFS.push({ type: "label", label: e }); return; }
+        if (!Array.isArray(e)) { DEFS.push(e); return; }         // a plain setting, not a mod
         if (e[0] === "M" && MISTY_SKIP.test(e[1])) return;
         var key = e[0] + "_" + e[1].replace(/[^A-Za-z0-9]+/g, "_");
         KEYS[key] = (KEYS[key] || 0) + 1;
@@ -15611,15 +16017,59 @@ onFrame(function () {
 var LABELS = {};
 DEFS.forEach(function (d) { if (d.type === "bool") LABELS[d.key] = d.label; });
 tab(function (ui) {
-    if (!started) ui.textDisabled("waiting for your player to load...");
     if (startErr) ui.text(startErr);
-    if (!started) return;
+    if (!started) { (ui.spinner || ui.textDisabled)("waiting for your player to load..."); return; }
+    // menus up to v1.14 have none of the newer widgets: plain buttons instead of chips, the speed sliders in the tabs instead of knobs
+    var chips = ui.chips || function (label, r, items, opts) {
+        var one = opts && opts.multi === false, hit = -1;
+        ui.text(label.split("##")[0]);
+        items.forEach(function (s, i) {
+            if (i % 3) ui.sameLine();
+            if (ui.button(((one ? r.v === i : r.v.indexOf(i) >= 0) ? "[on] " : "") + s + "##" + label + i)) hit = i;
+        });
+        if (hit >= 0) r.v = one ? hit : r.v.indexOf(hit) >= 0 ? r.v.filter(function (x) { return x !== hit; }) : r.v.concat(hit);
+        return hit >= 0;
+    };
+    var all = function (list) { return list.map(function (x, i) { return i; }); };
     var on = ROWS.filter(function (r) { return r.tog && r.bt && r.bt.enabled; });
-    ui.text(on.length ? on.length + " mod" + (on.length > 1 ? "s" : "") + " on (click one to turn it off)" : "no mods on");
-    on.forEach(function (r, i) {
-        if (i % 3) ui.sameLine();
-        if (ui.button(LABELS[r.key] + "##off" + r.key)) p[r.key] = false;   // syncToggles presses it next frame
+    if (on.length) {
+        var picked = { v: all(on) };
+        if (chips("Mods on (click one to turn it off)##on", picked, on.map(function (r) { return LABELS[r.key]; })))
+            on.forEach(function (r, i) { if (picked.v.indexOf(i) < 0) p[r.key] = false; });   // syncToggles presses it next frame
+    } else ui.textDisabled("no mods on");
+    if (ui.knob) [["Fly Speed", "flySpeed"], ["Their Fly Speed", "wlFlySpeed"]].forEach(function (k, i) {
+        var speed = { v: p[k[1]] };
+        if (i) ui.sameLine();
+        if (ui.knob(k[0] + "##knob", speed, 1, 150, 0)) p[k[1]] = speed.v;
     });
+    if (ui.gauge) {                                                  // gauge and playerCard came a bit later than knob and chips
+        var v = null;
+        try { v = ui.read3(rigField.value.field("_playerRigidBody").value.method("get_linearVelocity").invoke()); } catch (e) { }
+        if (v) { ui.sameLine(); ui.gauge("Your Speed", Math.hypot(v[0], v[1], v[2]), 0, 40, { unit: "m/s" }); }
+    }
+    if (MIKEY_OPTS.length) {
+        var build = { v: MIKEY_OPTS.indexOf(p.mikeyPick) };
+        if (chips("Mikeybox build##mikey", build, MIKEY_OPTS, { multi: false })) p.mikeyPick = MIKEY_OPTS[build.v];
+        ["Spawn Mikeybox Build", "Stash Mikeybox Build"].forEach(function (name, i) {
+            if (i) ui.sameLine();
+            if (ui.button((i ? "Put It In Stash" : "Spawn It") + "##mikey" + i)) press(mods.A, ROWS.find(function (r) { return r.text === name; }).bt);
+        });
+    }
+    var wl = mods.A && mods.A.wl; if (!wl) return;
+    var lobby = wl.lobby(), left = [];
+    wl.names.forEach(function (name, id) { if (!lobby.some(function (x) { return x.id === id; })) left.push(name); });
+    if (lobby.length && ui.playerCard) {
+        ui.text("Whitelist");
+        lobby.forEach(function (x) {
+            var has = wl.names.has(x.id);
+            if (ui.playerCard(x.name + "##wl" + x.id, { sub: x.far >= 0 ? Math.round(x.far) + " m away" : "", tag: has ? "whitelisted" : "" }, [has ? "Remove" : "Whitelist"]) === 0) wl.toggle(x.id);
+        });
+    } else if (lobby.length) {
+        var ok = { v: all(lobby).filter(function (i) { return wl.names.has(lobby[i].id); }) }, was = ok.v;
+        if (chips("Whitelist (click a player to add or remove them)##wl", ok, lobby.map(function (x) { return x.name; })))
+            lobby.forEach(function (x, i) { if ((ok.v.indexOf(i) < 0) !== (was.indexOf(i) < 0)) wl.toggle(x.id); });
+    } else ui.textDisabled("whitelist: nobody else is here");
+    if (left.length) ui.textDisabled("whitelisted but left: " + left.join(", "));
 });
 
 onDisable(allOff);
