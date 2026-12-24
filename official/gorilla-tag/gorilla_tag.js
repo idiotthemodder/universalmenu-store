@@ -1,4 +1,4 @@
-// gorilla_tag.js - Gorilla Tag plugin for the universal menu (v3.4).
+// gorilla_tag.js - Gorilla Tag plugin for the universal menu (v3.5).
 // game: com.AnotherAxiom.GorillaTag, com.tacticalV28
 // Ported from the J0ker Client source plus the il2cpp dump. v3.2 adds mods ported from the
 // Seralyth Menu and hamburbur sources (self-only movement, rig poses, ESP styles, visuals). Drop it in Mods/imgui_plugins,
@@ -8,7 +8,7 @@
 // Inputs: [G] = right grip, [G + T] = aim with right grip and fire with right trigger.
 // Mods that need their own button have a button picker next to them.
 // Left out on purpose: lag, kick, destroy, tag all, vibrate/slow all, big lobbies, anti report /
-// anti staff / auto mod bypass, report all, fling/freeze/grab all, spam mods, master-only chaos,
+// anti staff / auto mod bypass, report all, fling/freeze/grab all, spawn spam, master-only chaos,
 // currency / badge / level spoofing.
 
 var input = ui.input;
@@ -51,8 +51,21 @@ var PROJ = {
 };
 var COMP_COLORS = { "White": "#ffffff", "Purple": "#b36bff", "Green": "#4dff88", "Cyan": "#4dd9ff", "Pink": "#ff7ac8", "Red": "#ff5a5a", "Yellow": "#ffe45c" };
 var COMP_COLOR_NAMES = Object.keys(COMP_COLORS);
+var COMP_WALLS = { "Night": [[0.13, 0.10, 0.27], [0.02, 0.02, 0.07]], "Calm": [[0.12, 0.26, 0.34], [0.03, 0.06, 0.13]], "Blue": [[0.06, 0.24, 0.62], [0.02, 0.06, 0.24]], "Sunset": [[0.50, 0.19, 0.33], [0.10, 0.04, 0.17]], "Forest": [[0.07, 0.29, 0.18], [0.02, 0.08, 0.07]], "Black": [[0, 0, 0], [0, 0, 0]] };
+var COMP_WALL_NAMES = Object.keys(COMP_WALLS);
+// leaderboards: fonts every Quest has, and button shapes as distance from the middle at an angle (or a rounded box: width, height, corner)
+var LB_FONTS = { "Game": "", "Meta": "/product/fonts/Optimistic_A_Bold.ttf", "Clean": "/system/fonts/SourceSansPro-Bold.ttf", "Roboto": "/system/fonts/RobotoStatic-Regular.ttf", "Small Caps": "/system/fonts/CarroisGothicSC-Regular.ttf",
+    "Handwritten": "/system/fonts/ComingSoon.ttf", "Fancy": "/system/fonts/DancingScript-Regular.ttf", "Typewriter": "/system/fonts/CutiveMono.ttf", "Serif": "/system/fonts/NotoSerif-Bold.ttf", "Code": "/system/fonts/DroidSansMono.ttf" };
+var LB_SHAPES = { "Rounded": [1, 1, 0.3], "Square": [1, 1, 0.08], "Circle": [1, 1, 0.5], "Pill": [1, 0.64, 0.32],
+    "Cookie": function (a) { return 0.462 + 0.038 * Math.cos(8 * a); }, "Clover": function (a) { return 0.44 - 0.07 * Math.cos(4 * a); },
+    "Hexagon": function (a) { var s = Math.PI / 3, q = ((a % s) + s) % s - s / 2; return Math.min(0.5, 0.45 / Math.cos(q)); } };
 var ESP_PAL = { "Cyan": [0.35, 0.8, 0.95], "Green": [0.4, 0.9, 0.5], "Pink": [1, 0.5, 0.75], "Purple": [0.7, 0.5, 1], "White": [0.95, 0.95, 0.95], "Orange": [1, 0.65, 0.3], "Yellow": [0.95, 0.9, 0.4], "Soft Red": [0.95, 0.4, 0.42], "Rainbow": null };
 var ESP_PAL_NAMES = Object.keys(ESP_PAL);
+// modes that run on every map, by the game's own names
+var MOD_MODES = { "Same As Game": "", "Casual": "Casual", "Infection": "Infection", "Freeze Tag": "FreezeTag", "Hunt": "HuntDown", "Paintbrawl": "Paintbrawl", "Ambush": "Ambush" };
+var TAG_COLS = ["Status", "Their Colour", "Custom"].concat(ESP_PAL_NAMES);   // name tag colours
+// the game's own map numbers (GTZone)
+var MAPS = { "Forest": 0, "City": 1, "Canyon": 3, "Beach": 4, "Mountain": 5, "Clouds": 6, "Cave": 7, "Metropolis": 12, "Arcade": 15, "Bayou": 16, "Monke Blocks": 18, "Mall": 19, "Mines": 20, "Arena": 21, "Hoverboard": 22, "Critters": 23, "Ghost Reactor": 24, "Space": 38 };
 var BTNS = ["Right Trigger", "Left Trigger", "A", "B", "X", "Y"];
 // drawn with the menu's keybind widget. add new names at the end: settings save the position
 var BINDS = ["Right Trigger", "B", "A", "Right Grip", "Left Trigger", "X", "Y", "Left Grip", "Right Stick", "Left Stick", "Off"];
@@ -77,231 +90,303 @@ var THROW = [
 ];
 var SOUNDS = { "Hand Tap": 1, "Pop": 84, "Eat": 86, "Duck": 75, "Crystal": 20, "JMAN Okay": 336, "JMAN AHH": 337 };
 
+// needs: "fly" = the menu only shows the row while fly is on, "head=Head Bang" = while head is on that, a list = any of them.
+// menus from before 2026-12-24 ignore it and show every row
 var DEFS = [
-    { type: "label", label: "Movement", section: true },
+    { type: "label", label: "Fly", section: true },
     { type: "bool", key: "fly", label: "Fly", default: false, desc: "hold the chosen button to fly where you look" },
-    { type: "select", key: "flyBtn", label: "Fly Button", options: BTNS, default: "B" },
-    { type: "bool", key: "handFly", label: "Hand Fly", default: false, desc: "fly where your right hand points instead of where you look" },
+    { type: "select", needs: "fly", key: "flyBtn", label: "Fly Button", options: BTNS, default: "B" },
+    { type: "select", needs: "fly", key: "flyStyle", label: "Fly Style", options: ["Teleport", "Slingshot", "Zero-G Slingshot"], default: "Teleport", desc: "teleport is the classic fly. slingshot adds velocity instead, so it feels elastic. zero-g also cancels gravity while you hold the button" },
+    { type: "bool", needs: "fly", key: "handFly", label: "Hand Fly", default: false, desc: "fly where your right hand points instead of where you look" },
     { type: "float", key: "flySpeed", label: "Fly Speed", min: 1, max: 40, default: 10, decimals: 1 },
-    { type: "bool", key: "ironMonke", label: "Iron Monke [G]", default: false, desc: "grip pushes you off the side of that hand" },
-    { type: "bool", key: "longArms", label: "Long Arms", default: false, desc: "scales the player" },
-    { type: "float", key: "longArmSize", label: "Long Arm Size", min: 0.5, max: 20, default: 1.5, decimals: 1 },
-    { type: "bool", key: "platforms", label: "Platforms", default: false, desc: "hold grip (or trigger) to drop a platform under that hand" },
-    { type: "bool", key: "platTrigger", label: "Platforms Use Trigger", default: false },
-    { type: "bool", key: "handNoclip", label: "Hand Noclip", default: false, desc: "your hands stop colliding with the map" },
-    { type: "select", key: "platColor", label: "Platform Color", options: ["Black", "White", "Red", "Green", "Blue", "Yellow", "Magenta"], default: "Black" },
-    { type: "bool", key: "noclip", label: "No Clip", default: false, desc: "hold the chosen button to turn the map colliders off" },
-    { type: "select", key: "clipBtn", label: "No Clip Button", options: BTNS, default: "Left Trigger" },
-    { type: "bool", key: "flipMe", label: "Whole Game Upside Down", default: false, desc: "you, your view and gravity all turn over, so you walk on ceilings" },
-    { type: "select", key: "gravity", label: "Gravity", options: ["Normal", "Zero", "Low", "High", "Invert"], default: "Normal" },
-    { type: "bool", key: "speed", label: "Speed Boost", default: false },
-    { type: "float", key: "maxJumpSpeed", label: "Max Jump Speed", min: 6.5, max: 20, default: 9, decimals: 1 },
-    { type: "float", key: "jumpMult", label: "Jump Multiplier", min: 1.1, max: 20, default: 1.6, decimals: 1 },
-    { type: "bool", key: "noVelLimit", label: "No Velocity Limit", default: false },
-    { type: "bool", key: "wallWalk", label: "Wall Walk [G]", default: false, desc: "grip sticks you to whatever your hand last touched" },
-    { type: "bool", key: "funnyRun", label: "Auto Funny Run", default: false, desc: "hold the chosen button" },
-    { type: "select", key: "funnyBtn", label: "Funny Run Button", options: BTNS, default: "Left Trigger" },
-    { type: "bool", key: "spamTaps", label: "Spam Hand Taps", default: false, desc: "removes the hand tap cooldown" },
-    { type: "bool", key: "sizeOn", label: "Size Changer", default: false, desc: "uses the game's own scale multiplier" },
-    { type: "float", key: "size", label: "Size", min: 0.2, max: 3, default: 1, decimals: 2 },
-    { type: "select", key: "timeWarp", label: "Time Warp", options: ["Normal", "Slow", "Quick"], default: "Normal", desc: "slows down or speeds up your own physics" },
-    { type: "bool", key: "upDown", label: "Up And Down [T / G]", default: false, desc: "right trigger goes up, right grip goes down, both together freeze you" },
-    { type: "bool", key: "noTagFreeze", label: "No Tag Freeze", default: false },
-    { type: "bool", key: "slideControl", label: "Slide Control", default: false, desc: "full control on ice" },
-    { type: "bool", key: "dash", label: "Dash", default: false, desc: "the chosen button flings you forward" },
-    { type: "select", key: "dashBtn", label: "Dash Button", options: BTNS, default: "A" },
-    { type: "bool", key: "checkpoint", label: "Checkpoint [G]", default: false, desc: "hold right grip to place it, the chosen button teleports you back" },
-    { type: "select", key: "cpBtn", label: "Checkpoint Button", options: BTNS, default: "A" },
-    { type: "bool", key: "rewind", label: "Rewind", default: false, desc: "hold the chosen button to run back through where you've been" },
-    { type: "select", key: "rewindBtn", label: "Rewind Button", options: BTNS, default: "Y" },
-    { type: "label", label: "Movement+  (ported from Seralyth / hamburbur)" },
-    { type: "select", key: "flyStyle", label: "Fly Style", options: ["Teleport", "Slingshot", "Zero-G Slingshot"], default: "Teleport", desc: "teleport is the classic fly. slingshot adds velocity instead, so it feels elastic. zero-g also cancels gravity while you hold the button" },
     { type: "bool", key: "joyFly", label: "Joystick Fly [J]", default: false, desc: "left stick moves you relative to where you look, no button needed" },
     { type: "bool", key: "barkFly", label: "Bark Fly [J]", default: false, desc: "left stick moves, right stick goes up and down, gravity is off. the fly from the Bark menu" },
-    { type: "bool", key: "drive", label: "Drive [J]", default: false, desc: "left stick drives you along the ground like an invisible car" },
-    { type: "float", key: "driveSpeed", label: "Drive Speed", min: 1, max: 30, default: 8, decimals: 1 },
+    { type: "bool", key: "noclipFly", label: "Noclip Fly", default: false, desc: "hold the chosen button to fly where you look through everything, you keep the speed when you let go" },
+    { type: "select", needs: "noclipFly", key: "noclipFlyBtn", label: "Noclip Fly Button", options: BTNS, default: "X" },
     { type: "bool", key: "drStrange", label: "Dr Strange Fly [G + G]", default: false, desc: "hold both grips, you fly along the line from your left hand to your right hand" },
-    { type: "bool", key: "grapple", label: "Grappling Hooks [G]", default: false, desc: "grip shoots a hook out of that hand and pulls you towards it" },
-    { type: "bool", key: "enderPearl", label: "Ender Pearl [G]", default: false, desc: "hold grip to hold a pearl in that hand, let go to throw it, you teleport to where it lands" },
-    { type: "bool", key: "reverseVel", label: "Reverse Velocity", default: false, desc: "the chosen button flips your velocity (half a second cooldown)" },
-    { type: "select", key: "reverseBtn", label: "Reverse Velocity Button", options: BTNS, default: "A" },
-    { type: "float", key: "dashPower", label: "Dash Power", min: 2, max: 40, default: 10, decimals: 0 },
-    { type: "bool", key: "longJump", label: "Long Jump", default: false, desc: "hold the chosen button in the air to keep sliding forward, looks like a legit long jump" },
-    { type: "select", key: "longJumpBtn", label: "Long Jump Button", options: BTNS, default: "A" },
-    { type: "bool", key: "flickJump", label: "Flick Jump", default: false, desc: "the chosen button snaps your right hand 1.5m down for a huge push" },
-    { type: "select", key: "flickBtn", label: "Flick Jump Button", options: BTNS, default: "A" },
-    { type: "bool", key: "bunnyHop", label: "Bunny Hop", default: false, desc: "you jump again every time you touch the ground" },
-    { type: "bool", key: "strafe", label: "Strafe", default: false, desc: "keeps you moving forward at max jump speed while you are in the air" },
-    { type: "bool", key: "featherFall", label: "Feather Falling", default: false, desc: "you drift down slowly instead of dropping" },
-    { type: "bool", key: "bouncy", label: "Bouncy", default: false, desc: "your body bounces off the ground" },
-    { type: "bool", key: "gripSpeed", label: "Speed Boost: Right Grip Only", default: false, desc: "the speed boost above only applies while right grip is held" },
-    { type: "bool", key: "alwaysMax", label: "Always Max Velocity", default: false, desc: "every touch sends you off at the velocity limit" },
-    { type: "bool", key: "pullMod", label: "Pull Mod [G]", default: false, desc: "a small pull forward every time a gripped hand leaves the ground, speed without touching the speed values" },
-    { type: "float", key: "pullPower", label: "Pull Power", min: 0.01, max: 0.5, default: 0.1, decimals: 2 },
-    { type: "bool", key: "groundHelper", label: "Ground Helper [G]", default: false, desc: "right grip kills upward velocity so you stay on the ground while running" },
-    { type: "bool", key: "wallAssist", label: "Wall Assist [G]", default: false, desc: "left grip pulls you into the last wall you touched" },
-    { type: "float", key: "wallAssistPow", label: "Wall Assist Strength", min: 1, max: 10, default: 3, decimals: 1 },
-    { type: "bool", key: "frozone", label: "Frozone [G]", default: false, desc: "grip leaves a trail of slippery ice platforms under that hand" },
-    { type: "bool", key: "airSwim", label: "Air Swim", default: false, desc: "puts a water volume around you so you swim through the air (copies the cave water, load the beach side first)" },
-    { type: "bool", key: "noBodyCol", label: "No Body Collider", default: false },
-    { type: "bool", key: "noHeadCol", label: "No Head Collider", default: false },
-    { type: "select", key: "autoClimb", label: "Auto Climb [G]", options: ["Off", "Pinch Climb", "Elevator Climb"], default: "Off", desc: "hold right grip and your hands do the climbing animation for you" },
-    { type: "bool", key: "autoWalk", label: "Auto Walk [J]", default: false, desc: "push the left stick and your hands walk for you. click the stick to go faster" },
+    { type: "bool", key: "ironMonke", label: "Iron Monke [G]", default: false, desc: "grip pushes you off the side of that hand" },
+    { type: "bool", key: "jetpack", label: "Jetpack", default: false, desc: "hold the button to thrust up and towards where you look" },
+    { type: "select", needs: "jetpack", key: "jetBtn", label: "Jetpack Button", options: BTNS, default: "Left Trigger" },
+    { type: "float", needs: "jetpack", key: "jetPow", label: "Jetpack Power", min: 10, max: 60, default: 20, decimals: 0 },
+    { type: "bool", key: "drive", label: "Drive [J]", default: false, desc: "left stick drives you along the ground like an invisible car" },
+    { type: "float", needs: "drive", key: "driveSpeed", label: "Drive Speed", min: 1, max: 30, default: 8, decimals: 1 },
+    { type: "bool", key: "wingsuit", label: "Wingsuit", default: false, desc: "spread your arms in the air and steer by looking. dive to pick up speed, look up to trade it for height" },
+    { type: "bool", key: "upDown", label: "Up And Down [T / G]", default: false, desc: "right trigger goes up, right grip goes down, both together freeze you" },
     { type: "bool", key: "leftRight", label: "Left And Right [T / G]", default: false, desc: "right trigger slides you left, right grip slides you right, gravity is off while held" },
     { type: "bool", key: "fwdBack", label: "Forwards And Backwards [T / G]", default: false, desc: "right trigger pushes you forward, right grip pulls you back, gravity is off while held" },
-    { type: "select", key: "armStyle", label: "Arm Style", options: ["Normal", "Vertical", "Horizontal", "Velocity"], default: "Normal", desc: "other long arm flavours. vertical and horizontal use the Long Arm Size slider, velocity stretches your arms the faster you swing them" },
-    { type: "float", key: "velArmPow", label: "Velocity Arm Power", min: 0.02, max: 0.5, default: 0.15, decimals: 2 },
-    { type: "bool", key: "noclipFly", label: "Noclip Fly", default: false, desc: "hold the chosen button to fly where you look through everything, you keep the speed when you let go" },
-    { type: "select", key: "noclipFlyBtn", label: "Noclip Fly Button", options: BTNS, default: "X" },
-    { type: "bool", key: "safetyBubble", label: "Safety Bubble", default: false, desc: "teleports you 2m away from anyone who gets within 2m of you" },
-    { type: "bool", key: "solidPlayers", label: "Solid Players", default: false, desc: "invisible colliders on every other player so you can stand on them (only on your side)" },
-    { type: "bool", key: "throwCtrl", label: "Throw Controllers [X / A]", default: false, desc: "X throws your left hand, A throws your right hand, let go to get it back" },
+
+    { type: "label", label: "Speed & Jumps", section: true },
+    { type: "bool", key: "speed", label: "Speed Boost", default: false },
+    { type: "float", needs: "speed", key: "maxJumpSpeed", label: "Max Jump Speed", min: 6.5, max: 20, default: 9, decimals: 1 },
+    { type: "float", needs: "speed", key: "jumpMult", label: "Jump Multiplier", min: 1.1, max: 20, default: 1.6, decimals: 1 },
+    { type: "bool", needs: "speed", key: "gripSpeed", label: "Speed Boost: Right Grip Only", default: false, desc: "the speed boost above only applies while right grip is held" },
+    { type: "bool", key: "noVelLimit", label: "No Velocity Limit", default: false },
+    { type: "bool", key: "alwaysMax", label: "Always Max Velocity", default: false, desc: "every touch sends you off at the velocity limit" },
+    { type: "bool", key: "dash", label: "Dash", default: false, desc: "the chosen button flings you forward" },
+    { type: "select", needs: "dash", key: "dashBtn", label: "Dash Button", options: BTNS, default: "A" },
+    { type: "float", needs: "dash", key: "dashPower", label: "Dash Power", min: 2, max: 40, default: 10, decimals: 0 },
+    { type: "bool", key: "pullMod", label: "Pull Mod [G]", default: false, desc: "a small pull forward every time a gripped hand leaves the ground, speed without touching the speed values" },
+    { type: "float", needs: "pullMod", key: "pullPower", label: "Pull Power", min: 0.01, max: 0.5, default: 0.1, decimals: 2 },
+    { type: "bool", key: "strafe", label: "Strafe", default: false, desc: "keeps you moving forward at max jump speed while you are in the air" },
+    { type: "bool", key: "slideControl", label: "Slide Control", default: false, desc: "full control on ice" },
+    { type: "bool", key: "frozone", label: "Frozone [G]", default: false, desc: "grip leaves a trail of slippery ice platforms under that hand" },
+    { type: "bool", key: "funnyRun", label: "Auto Funny Run", default: false, desc: "hold the chosen button" },
+    { type: "select", needs: "funnyRun", key: "funnyBtn", label: "Funny Run Button", options: BTNS, default: "Left Trigger" },
+    { type: "bool", key: "autoWalk", label: "Auto Walk [J]", default: false, desc: "push the left stick and your hands walk for you. click the stick to go faster" },
+    { type: "bool", key: "reverseVel", label: "Reverse Velocity", default: false, desc: "the chosen button flips your velocity (half a second cooldown)" },
+    { type: "select", needs: "reverseVel", key: "reverseBtn", label: "Reverse Velocity Button", options: BTNS, default: "A" },
+    { type: "label", label: "Jumps" },
+    { type: "select", key: "airJump", label: "Air Jump", options: ["Off", "Double", "Infinite"], default: "Off", desc: "press the button in the air to jump again. double = once until a hand touches something" },
+    { type: "select", needs: "airJump", key: "airJumpBtn", label: "Air Jump Button", options: BTNS, default: "A" },
+    { type: "float", needs: "airJump", key: "airJumpPow", label: "Air Jump Power", min: 4, max: 25, default: 9, decimals: 0 },
+    { type: "bool", key: "longJump", label: "Long Jump", default: false, desc: "hold the chosen button in the air to keep sliding forward, looks like a legit long jump" },
+    { type: "select", needs: "longJump", key: "longJumpBtn", label: "Long Jump Button", options: BTNS, default: "A" },
+    { type: "bool", key: "flickJump", label: "Flick Jump", default: false, desc: "the chosen button snaps your right hand 1.5m down for a huge push" },
+    { type: "select", needs: "flickJump", key: "flickBtn", label: "Flick Jump Button", options: BTNS, default: "A" },
+    { type: "bool", key: "rocketJump", label: "Rocket Jump", default: false, desc: "press the button to blast where your right hand points. aim at the ground or a wall close to you to get launched" },
+    { type: "select", needs: "rocketJump", key: "rocketBtn", label: "Rocket Button", options: BTNS, default: "B" },
+    { type: "float", needs: "rocketJump", key: "rocketPow", label: "Rocket Power", min: 5, max: 40, default: 16, decimals: 0 },
+    { type: "bool", key: "slingSelf", label: "Slingshot Yourself", default: false, desc: "hold the button, pull your right hand back, let go" },
+    { type: "select", needs: "slingSelf", key: "slingBtn", label: "Slingshot Button", options: BTNS, default: "A" },
+    { type: "float", needs: "slingSelf", key: "slingPow", label: "Slingshot Power", min: 10, max: 80, default: 35, decimals: 0 },
+    { type: "bool", key: "bunnyHop", label: "Bunny Hop", default: false, desc: "you jump again every time you touch the ground" },
+    { type: "bool", key: "bouncy", label: "Bouncy", default: false, desc: "your body bounces off the ground" },
+    { type: "bool", key: "featherFall", label: "Feather Falling", default: false, desc: "you drift down slowly instead of dropping" },
+    { type: "bool", key: "airGrab", label: "Air Grab [G]", default: false, desc: "hold grip and pull yourself through the air with that hand, let go to throw yourself" },
+    { type: "float", needs: "airGrab", key: "airGrabPow", label: "Air Grab Power", min: 0.5, max: 5, default: 1.5, decimals: 1 },
+    { type: "bool", key: "birdFly", label: "Bird Fly", default: false, desc: "flap both arms down to fly up and forward, keep them stretched out to glide" },
+    { type: "float", needs: "birdFly", key: "birdPow", label: "Flap Power", min: 1, max: 15, default: 5, decimals: 1 },
+    { type: "bool", key: "airStuck", label: "Air Stuck", default: false, desc: "hold the chosen button to stop dead in mid-air" },
+    { type: "select", style: "bind", needs: "airStuck", key: "airStuckBtn", label: "Air Stuck Button", options: BINDS, default: "A" },
+    { type: "bool", key: "lockHeight", label: "Lock Height", default: false, desc: "you stay at the height you turned it on at" },
+    { type: "bool", key: "fastSwim", label: "Fast Swim", default: false, desc: "real water only, Air Swim counts too" },
+    { type: "float", needs: "fastSwim", key: "swimMax", label: "Top Swim Speed", min: 4, max: 30, default: 12, decimals: 0 },
+    { type: "label", label: "Gravity & Time" },
+    { type: "select", key: "gravity", label: "Gravity", options: ["Normal", "Zero", "Low", "High", "Invert"], default: "Normal" },
+    { type: "select", key: "timeWarp", label: "Time Warp", options: ["Normal", "Slow", "Quick"], default: "Normal", desc: "slows down or speeds up your own physics" },
     { type: "float", key: "gameSpeed", label: "Game Speed", min: 0.25, max: 2, default: 1, decimals: 2, desc: "your own time scale, 1 is normal. only you see it" },
+
+    { type: "label", label: "Walls & Climbing", section: true },
+    { type: "bool", key: "noclip", label: "No Clip", default: false, desc: "hold the chosen button to turn the map colliders off" },
+    { type: "select", needs: "noclip", key: "clipBtn", label: "No Clip Button", options: BTNS, default: "Left Trigger" },
+    { type: "bool", key: "handNoclip", label: "Hand Noclip", default: false, desc: "your hands stop colliding with the map" },
+    { type: "bool", key: "wallWalk", label: "Wall Walk [G]", default: false, desc: "grip sticks you to whatever your hand last touched" },
+    { type: "bool", key: "wallAssist", label: "Wall Assist [G]", default: false, desc: "left grip pulls you into the last wall you touched" },
+    { type: "float", needs: "wallAssist", key: "wallAssistPow", label: "Wall Assist Strength", min: 1, max: 10, default: 3, decimals: 1 },
+    { type: "select", key: "autoClimb", label: "Auto Climb [G]", options: ["Off", "Pinch Climb", "Elevator Climb"], default: "Off", desc: "hold right grip and your hands do the climbing animation for you" },
+    { type: "bool", key: "groundHelper", label: "Ground Helper [G]", default: false, desc: "right grip kills upward velocity so you stay on the ground while running" },
+    { type: "bool", key: "ropeReach", label: "Rope Grab Reach", default: false, desc: "grab ropes and vines from further away" },
+    { type: "bool", key: "climbAny", label: "Climb Anything [G]", default: false, desc: "touch any surface and hold grip, your hand sticks there. let go while moving to throw yourself" },
+    { type: "select", key: "slip", label: "Surfaces", options: ["Normal", "No Slip", "All Ice"], default: "Normal", desc: "no slip = ice and slippery walls hold like normal ground. all ice = the opposite. a few special surfaces keep their own grip" },
+    { type: "bool", key: "platforms", label: "Platforms", default: false, desc: "hold grip (or trigger) and a platform appears at your palm, turned like your hand. let go and it's gone" },
+    { type: "bool", needs: "platforms", key: "platTrigger", label: "Platforms Use Trigger", default: false },
+    { type: "select", needs: "platforms", key: "platColor", label: "Platform Color", options: ["Black", "White", "Red", "Green", "Blue", "Yellow", "Magenta"], default: "Black" },
+    { type: "bool", needs: "platforms", key: "platNet", label: "Networked Platforms", default: true, desc: "players who also run this plugin see your platforms. everyone else still sees nothing" },
+    { type: "bool", key: "platSee", label: "See Mod Users' Platforms", default: true, desc: "shows the platforms of players who run this plugin. you can't stand on them, so nobody can box you in" },
+    { type: "bool", key: "grapple", label: "Grappling Hooks [G]", default: false, desc: "grip shoots a hook out of that hand and pulls you towards it" },
+    { type: "bool", key: "spider", label: "Spider Swing [G + T]", default: false, desc: "grip shoots a web where that hand points and you swing on it, trigger on the same hand reels you in, let go to fly off. keep Grappling Hooks off, they use grip too" },
+    { type: "float", needs: "spider", key: "webRange", label: "Web Range", min: 10, max: 150, default: 60, decimals: 0 },
+    { type: "float", needs: "spider", key: "webReel", label: "Web Reel Speed", min: 2, max: 30, default: 10, decimals: 0 },
+    { type: "bool", key: "airSwim", label: "Air Swim", default: false, desc: "puts a water volume around you so you swim through the air (copies the cave water, load the beach side first)" },
+    { type: "label", label: "Colliders" },
+    { type: "bool", key: "noBodyCol", label: "No Body Collider", default: false },
+    { type: "bool", key: "noHeadCol", label: "No Head Collider", default: false },
+    { type: "bool", key: "solidPlayers", label: "Solid Players", default: false, desc: "invisible colliders on every other player so you can stand on them (only on your side)" },
+    { type: "bool", key: "safetyBubble", label: "Safety Bubble", default: false, desc: "teleports you 2m away from anyone who gets within 2m of you" },
+    { type: "button", label: "Disable Block Colliders", desc: "removes the colliders from placed monke blocks on your side", onClick: function () { run(disableBlockColliders); } },
+
+    { type: "label", label: "Teleport", section: true },
     { type: "select", key: "teleGun", label: "Teleport Gun [G + T]", options: ["Off", "Teleport", "Airstrike", "Fly Towards"], default: "Off", desc: "hold right grip to aim (line + dot), right trigger teleports you there. airstrike drops you from 30m up, fly towards flies you at the dot while you hold the trigger" },
     { type: "button", label: "Teleport To Random Player", onClick: function () { run(function () { tpRandom(0); }); } },
     { type: "button", label: "Airstrike Random Player", onClick: function () { run(function () { tpRandom(30); }); } },
-    { type: "bool", key: "punch", label: "Punch Mod", default: false, desc: "other players can punch you across the map" },
-    { type: "float", key: "punchPower", label: "Punch Power", min: 2, max: 15, default: 5, decimals: 1 },
-    { type: "select", key: "hitSound", label: "Hit Sound [G]", options: ["Off", "Hand Tap", "Pop", "Eat", "Duck", "Crystal", "JMAN Okay", "JMAN AHH", "Random"], default: "Off", desc: "plays a hand tap sound while you hold right grip" },
-    { type: "bool", key: "hitNet", label: "Hit Sound: Networked", default: false, desc: "send it over the network so other players hear it too (slower rate so it doesn't trip the rpc limiter)" },
-    { type: "float", key: "hitVol", label: "Hit Sound Volume", min: 0.05, max: 1, default: 0.5, decimals: 2 },
-    { type: "bool", key: "splash", label: "Water Splash Hands [G]", default: false, desc: "networked splash effect at the hand whose grip you hold" },
-    { type: "bool", key: "splashWalk", label: "Water Splash Walk", default: false, desc: "a splash every time a hand touches the ground" },
-    { type: "select", key: "splashWhere", label: "Water Splash From", options: ["Hands", "Body", "Head (Vomit)", "Aura", "Ring", "Halo"], default: "Hands", desc: "where the splash above comes out of. aura sprays randomly around you, ring circles your body, halo circles over your head" },
-    { type: "bool", key: "impactHands", label: "Impact Effect Hands [G]", default: false, desc: "the snowball-hit impact effect at the hand whose grip you hold, in your color" },
-
-    { type: "label", label: "Rig", section: true },
-    { type: "bool", key: "ghost", label: "Ghost [B]", default: false, desc: "B toggles your rig on/off for other players" },
-    { type: "bool", key: "invisible", label: "Invisible [B]", default: false, desc: "B toggles, also parks your rig far away" },
-    { type: "bool", key: "grabRig", label: "Grab Rig [G]", default: false, desc: "grip pulls your rig to that hand" },
-    { type: "bool", key: "spaz", label: "Spaz Rig", default: false },
-    { type: "select", key: "head", label: "Head", options: ["Normal", "Spin X", "Spin Y", "Spin Z", "Upside Down", "Broken Neck", "Backwards", "Sideways", "Head Bang"], default: "Normal" },
-    { type: "float", key: "bangBpm", label: "Head Bang BPM", min: 40, max: 240, default: 120, decimals: 0 },
-    { type: "select", key: "rigMode", label: "Rig Mode", options: ["Normal", "Freeze", "Upside Down", "T-Pose", "Helicopter", "Beyblade", "Still Beyblade", "Fan", "Dance", "Griddy", "Chicken", "Paralyze", "Minecraft", "Ghost Animations", "Bees"], default: "Normal", desc: "the chosen button toggles the mode on and off. minecraft: right trigger swings the arms, B points the right arm" },
-    { type: "select", key: "rigBtn", label: "Rig Mode Button", options: BTNS, default: "Y" },
-    { type: "select", style: "bind", key: "backflipBtn", label: "Backflip Button", options: BINDS, default: "Off", desc: "your body does a backflip, everyone sees it. your own view stays level" },
-    { type: "select", style: "bind", key: "frontflipBtn", label: "Frontflip Button", options: BINDS, default: "Off" },
-    { type: "select", style: "bind", key: "cartLBtn", label: "Cartwheel Left Button", options: BINDS, default: "Off" },
-    { type: "select", style: "bind", key: "cartRBtn", label: "Cartwheel Right Button", options: BINDS, default: "Off" },
-    { type: "select", style: "bind", key: "spinBtn", label: "360 Spin Button", options: BINDS, default: "Off" },
-    { type: "bool", key: "rigGun", label: "Rig Gun [G + T]", default: false, desc: "hold right grip to aim, hold right trigger to put your rig where the dot is" },
-    { type: "select", key: "playerGun", label: "Player Gun [G + T]", options: ["Off", "Orbit", "Follow", "Piggyback", "Stare", "Copy", "Vomit"], default: "Off", desc: "hold right grip to aim at a player, right trigger locks on. orbit and follow move your rig around them, piggyback teleports you onto their head, stare turns your rig's head towards them, copy mirrors their rig, vomit stands your rig on them and sprays water from your head. keep the other guns off" },
-
-    { type: "label", label: "Player" },
-    { type: "select", key: "body", label: "Body", options: ["Default", "No Head", "Skeleton", "Invisible"], default: "Default" },
-    { type: "bool", key: "matRandom", label: "Material Changer", default: false },
-    { type: "bool", key: "rgbBody", label: "RGB Body", default: false, desc: "cycles your color, shown locally" },
-    { type: "select", key: "tapVol", label: "Hand Tap Volume", options: ["Normal", "Loud", "Silent"], default: "Normal" },
-    { type: "select", key: "colorFx", label: "Color Effect", options: ["Off", "Flash", "Strobe", "Rainbow", "Pulse", "Copy Nearest"], default: "Off", desc: "flash blinks black and white, strobe cycles random colors, rainbow fades through all of them, pulse breathes your own color, copy nearest wears the closest player's color. your real color comes back when you turn it off" },
-    { type: "bool", key: "colorNet", label: "Color Effect: Networked", default: true, desc: "everyone sees the color effect. the game only accepts color changes in the stump, so anywhere else your rig is parked there while the effect is on: you keep playing where you are, others see and hear you in the stump. off = only you see it" },
-    { type: "float", key: "colorNetRate", label: "Seconds Between Networked Colors", min: 0.2, max: 2, default: 0.3, decimals: 1 },
-    { type: "bool", key: "flipHands", label: "Flip Hands", default: false, desc: "your left hand goes where your right one is and the other way round" },
-    { type: "bool", key: "autoClick", label: "Auto Clicker [T]", default: false, desc: "hold a trigger to spam that trigger" },
-
-    { type: "label", label: "Board" },
-    { type: "button", label: "Spawn Hoverboard", onClick: function () { run(spawnHoverboard); } },
-    { type: "select", key: "boardColor", label: "Board Color", options: ["Normal", "RGB", "Strobe"], default: "Normal" },
-    { type: "select", key: "boardSpeed", label: "Board Speed", options: ["Normal", "Fast", "Slow"], default: "Normal" },
-
-    { type: "label", label: "Toys (move only you)", section: true },
+    { type: "bool", key: "enderPearl", label: "Ender Pearl [G]", default: false, desc: "hold grip to hold a pearl in that hand, let go to throw it, you teleport to where it lands" },
     { type: "bool", key: "portalGun", label: "Portal Gun [G]", default: false, desc: "hold right grip to aim, right trigger = blue portal, left trigger = orange. walk or fall into one and you fly out of the other at the same speed" },
     { type: "button", label: "Clear Portals", onClick: function () { run(portalsClear); } },
-    { type: "bool", key: "rocketJump", label: "Rocket Jump", default: false, desc: "press the button to blast where your right hand points. aim at the ground or a wall close to you to get launched" },
-    { type: "select", key: "rocketBtn", label: "Rocket Button", options: BTNS, default: "B" },
-    { type: "float", key: "rocketPow", label: "Rocket Power", min: 5, max: 40, default: 16, decimals: 0 },
-    { type: "bool", key: "wingsuit", label: "Wingsuit", default: false, desc: "spread your arms in the air and steer by looking. dive to pick up speed, look up to trade it for height" },
-    { type: "bool", key: "spider", label: "Spider Swing [G + T]", default: false, desc: "grip shoots a web where that hand points and you swing on it, trigger on the same hand reels you in, let go to fly off. keep Grappling Hooks off, they use grip too" },
-    { type: "float", key: "webRange", label: "Web Range", min: 10, max: 150, default: 60, decimals: 0 },
-    { type: "float", key: "webReel", label: "Web Reel Speed", min: 2, max: 30, default: 10, decimals: 0 },
-    { type: "bool", key: "slingSelf", label: "Slingshot Yourself", default: false, desc: "hold the button, pull your right hand back, let go" },
-    { type: "select", key: "slingBtn", label: "Slingshot Button", options: BTNS, default: "A" },
-    { type: "float", key: "slingPow", label: "Slingshot Power", min: 10, max: 80, default: 35, decimals: 0 },
-    { type: "bool", key: "jetpack", label: "Jetpack", default: false, desc: "hold the button to thrust up and towards where you look" },
-    { type: "select", key: "jetBtn", label: "Jetpack Button", options: BTNS, default: "Left Trigger" },
-    { type: "float", key: "jetPow", label: "Jetpack Power", min: 10, max: 60, default: 20, decimals: 0 },
-    { type: "select", key: "airJump", label: "Air Jump", options: ["Off", "Double", "Infinite"], default: "Off", desc: "press the button in the air to jump again. double = once until a hand touches something" },
-    { type: "select", key: "airJumpBtn", label: "Air Jump Button", options: BTNS, default: "A" },
-    { type: "float", key: "airJumpPow", label: "Air Jump Power", min: 4, max: 25, default: 9, decimals: 0 },
-
-    { type: "label", label: "Waypoints", section: true },
+    { type: "bool", key: "checkpoint", label: "Checkpoint [G]", default: false, desc: "hold right grip to place it, the chosen button teleports you back" },
+    { type: "select", needs: "checkpoint", key: "cpBtn", label: "Checkpoint Button", options: BTNS, default: "A" },
+    { type: "bool", key: "rewind", label: "Rewind", default: false, desc: "hold the chosen button to run back through where you've been" },
+    { type: "select", needs: "rewind", key: "rewindBtn", label: "Rewind Button", options: BTNS, default: "Y" },
+    { type: "bool", key: "macro", label: "Macro", default: false, desc: "hold the record button while you run a route (up to 60 s), then hold the play button to run it again from its start" },
+    { type: "select", style: "bind", needs: "macro", key: "macroRecBtn", label: "Macro Record Button", options: BINDS, default: "Left Stick" },
+    { type: "select", style: "bind", needs: "macro", key: "macroPlayBtn", label: "Macro Play Button", options: BINDS, default: "Right Stick" },
+    { type: "select", key: "mapSel", label: "Map", options: Object.keys(MAPS), default: "Forest" },
+    { type: "button", label: "Teleport To Map", desc: "loads the map and puts you at its spawn. in a public room this can switch your room like walking there does, No Network Triggers stops that", onClick: function () { run(mapGo); } },
+    { type: "label", label: "Waypoints" },
     { type: "int", key: "wpSlot", label: "Waypoint Slot", min: 1, max: 5, default: 1 },
     { type: "button", label: "Save Waypoint", onClick: function () { run(function () { if (!init()) throw new Error("not ready"); wpDrop(p.wpSlot); toy.wp[p.wpSlot] = { at: bodyPos(), vis: null }; notify("Waypoint " + p.wpSlot + " saved"); }); }, desc: "kept until the game closes" },
     { type: "button", label: "Go To Waypoint", onClick: function () { run(function () { var w = toy.wp[p.wpSlot]; if (!w) { notify("Waypoint " + p.wpSlot + " is empty"); return; } teleportTo(w.at); }); } },
     { type: "button", label: "Clear Waypoint", onClick: function () { run(function () { wpDrop(p.wpSlot); delete toy.wp[p.wpSlot]; }); } },
     { type: "bool", key: "wpShow", label: "Show Waypoints", default: true, desc: "a coloured beam through every saved waypoint, only you see it" },
 
+    { type: "label", label: "Tag", section: true },
+    { type: "bool", key: "tagGun", label: "Tag Gun [G + T]", default: false, desc: "hold right grip to aim (line + dot), right trigger tags the target. share the grip with platforms, so keep those off" },
+    { type: "bool", key: "tagAll", label: "Tag Everyone", default: false, desc: "while you are infected, tags everyone who isn't, one after another. for players further than 4.5 m your body hides in the ground under them for a moment, you stay where you are" },
+    { type: "bool", key: "tagAura", label: "Tag Aura", default: false, desc: "while you are infected, tags uninfected players inside the range" },
+    { type: "float", needs: "tagAura", key: "auraRange", label: "Aura Range", min: 1, max: 6, default: 3, decimals: 1 },
+    { type: "bool", needs: "tagAura", key: "auraInView", label: "Tag Aura: In View Only", default: false, desc: "only tags players you are roughly looking at, looks a lot more natural" },
+    { type: "bool", key: "tagReach", label: "Tag Reach", default: false, desc: "raises GorillaTagger.maxTagDistance" },
+    { type: "float", needs: "tagReach", key: "tagReachDist", label: "Reach Distance", min: 0.5, max: 6, default: 2, decimals: 1 },
+    { type: "bool", key: "tagSelf", label: "Tag Self", default: false, desc: "hold the chosen button to get tagged by an infected player" },
+    { type: "select", needs: "tagSelf", key: "selfBtn", label: "Tag Self Button", options: BTNS, default: "X" },
+    { type: "bool", key: "noCooldown", label: "No Tag Cooldown", default: false },
+    { type: "bool", key: "noTagFreeze", label: "No Tag Freeze", default: false },
+    { type: "bool", key: "rockGun", label: "Rock Gun [G + T] [master]", default: false, desc: "aim at a player and pull the trigger to make them it, works when you are the master client in infection" },
+    { type: "select", key: "tagSound", label: "Tag Sound", options: TAG_SOUNDS, default: "Tag" },
+    { type: "button", label: "Play Tag Sound [master]", desc: "plays the chosen game sound for the whole room, the game only accepts it from the master client", onClick: function () { run(playTagSound); } },
+
     { type: "label", label: "ESP (through walls)", section: true },
-    { type: "bool", key: "radar", label: "Hand Radar", default: false, desc: "a little 3D radar floating over your left hand. dots are in their real direction and height, in your ESP colours. anyone out of range sits on the edge" },
-    { type: "float", key: "radarRange", label: "Radar Range", min: 10, max: 150, default: 40, decimals: 0 },
     { type: "bool", key: "espBoxes", label: "Box ESP", default: false, desc: "infected color vs normal color (infection modes)" },
-    { type: "select", key: "espRenderer", label: "ESP Renderer", options: ["Classic", "Text Shader"], default: "Classic", desc: "classic is the original look, text shader is the flat one" },
-    { type: "select", key: "espColor", label: "ESP Color", options: ESP_PAL_NAMES, default: "Cyan" },
-    { type: "select", key: "espInfColor", label: "ESP Infected Color", options: ESP_PAL_NAMES, default: "Orange", desc: "softer than pure red on purpose, change it if you like" },
-    { type: "float", key: "espAlpha", label: "ESP Opacity", min: 0.05, max: 0.8, default: 0.25, decimals: 2, desc: "lower is easier on the eyes" },
-    { type: "select", key: "espFilter", label: "ESP Who", options: ["Everyone", "Infected Only", "Not Infected Only", "Auto"], default: "Everyone", desc: "auto = the other team in infection modes, your target and whoever hunts you in hunt" },
-    { type: "bool", key: "espModes", label: "Mode Colours", default: true, desc: "ESP, chams and name tags show the game mode: frozen = blue, guardian = gold, prop = pink, hunt target = gold / hunter = red, paintbrawl team colour + lives. off = only infected or not" },
-    { type: "bool", key: "espHeads", label: "Head Dots", default: false, desc: "a small dot on every head" },
-    { type: "bool", key: "espSkeleton", label: "Skeleton", default: false, desc: "thin lines from the body to the head and both hands" },
-    { type: "bool", key: "espLines", label: "Tracers", default: false, desc: "a line from your right hand to every other player" },
-    { type: "bool", key: "espNearest", label: "Tracers: Nearest Only", default: false },
-    { type: "int", key: "espEvery", label: "ESP: Read Players Every (frames)", min: 1, max: 8, default: 3, desc: "higher is faster. boxes, tracers, name tags, radar and arrows keep moving smoothly in between" },
-    { type: "bool", key: "espArrows", label: "Offscreen Arrows", default: false, desc: "an arrow in front of your eyes for every player you can't see right now, pointing where they are. closer players get a bigger one. uses your ESP colours and ESP Who" },
-    { type: "select", key: "espShape", label: "Box ESP Shape", options: ["Cuboid", "Cube", "Sphere", "Capsule"], default: "Cuboid" },
+    { type: "select", needs: "espBoxes", key: "espShape", label: "Box ESP Shape", options: ["Cuboid", "Cube", "Sphere", "Capsule"], default: "Cuboid" },
     { type: "bool", key: "espHollow", label: "Hollow Box ESP", default: false, desc: "a square outline on every player that always faces you" },
+    { type: "bool", key: "chams", label: "Player ESP (chams)", default: false, desc: "recolors every other rig and draws it on top of everything" },
+    { type: "bool", key: "espSkeleton", label: "Skeleton", default: false, desc: "thin lines from the body to the head and both hands" },
+    { type: "bool", key: "espBones", label: "Bone ESP", default: false, desc: "turns on the game's own x-ray skeleton on every player" },
+    { type: "bool", key: "espHeads", label: "Head Dots", default: false, desc: "a small dot on every head" },
+    { type: "bool", key: "espLines", label: "Tracers", default: false, desc: "a line from your right hand to every other player" },
+    { type: "bool", needs: "espLines", key: "espNearest", label: "Tracers: Nearest Only", default: false },
+    { type: "select", needs: "espLines", key: "espLineFrom", label: "Tracers From", options: ["Right Hand", "Left Hand", "Body"], default: "Right Hand" },
+    { type: "bool", key: "espArrows", label: "Offscreen Arrows", default: false, desc: "an arrow in front of your eyes for every player you can't see right now, pointing where they are. closer players get a bigger one. uses your ESP colours and ESP Who" },
+    { type: "bool", key: "nameTags", label: "Name Tags", default: false, desc: "a name label above every other player" },
+    { type: "select", needs: "nameTags", key: "tagLook", label: "Tag Style", options: ["Plate", "Plate + Bar", "Glass", "Outline", "Text Only"], default: "Plate + Bar", desc: "what's behind the text" },
+    { type: "select", needs: "nameTags", key: "tagNameCol", label: "Name Colour", options: TAG_COLS, default: "Status", desc: "status = white, red when tagged, the game mode's colour (needs Mode Colours). their colour = the gorilla's own, brightened so you can read it" },
+    { type: "color", needs: "tagNameCol=Custom", key: "tagNameCustom", label: "Custom Name Colour", default: [1, 0.6, 0.85, 1], alpha: false },
+    { type: "select", needs: "nameTags", key: "tagBarCol", label: "Bar / Outline Colour", options: TAG_COLS, default: "Their Colour" },
+    { type: "color", needs: "tagBarCol=Custom", key: "tagBarCustom", label: "Custom Bar Colour", default: [0.6, 0.5, 1, 1], alpha: false },
+    { type: "color", needs: "nameTags", key: "tagPlateCol", label: "Plate Colour", default: [0.05, 0.05, 0.08, 1], alpha: false },
+    { type: "float", needs: "nameTags", key: "tagPlateA", label: "Plate Opacity", min: 0.05, max: 1, default: 0.65, decimals: 2 },
+    { type: "float", needs: "nameTags", key: "tagRound", label: "Plate Corners", min: 0, max: 1, default: 0.6, decimals: 2, desc: "0 = square, 1 = a pill" },
+    { type: "select", needs: "nameTags", key: "tagLayout", label: "Info Goes", options: ["Under The Name", "Above The Name", "Next To It"], default: "Under The Name" },
+    { type: "bool", needs: "nameTags", key: "tagStatus", label: "Show: Status", default: true, desc: "tagged, frozen, guardian, target, lives..." },
+    { type: "bool", needs: "nameTags", key: "tagDist", label: "Show: Distance", default: true },
+    { type: "bool", needs: "nameTags", key: "tagFps", label: "Show: FPS", default: false },
+    { type: "bool", needs: "nameTags", key: "tagPlat", label: "Show: Platform", default: false },
+    { type: "bool", needs: "nameTags", key: "tagSpeed", label: "Show: Speed", default: false },
+    { type: "bool", needs: "nameTags", key: "tagCode", label: "Show: Colour Code", default: false },
+    { type: "bool", needs: "nameTags", key: "tagHost", label: "Show: Host", default: false },
+    { type: "float", needs: "nameTags", key: "nameSize", label: "Name Tag Size", min: 0.5, max: 8, default: 2, decimals: 1 },
+    { type: "float", needs: "nameTags", key: "tagInfoSize", label: "Info Text Size (%)", min: 40, max: 100, default: 70, decimals: 0 },
+    { type: "bool", needs: "nameTags", key: "tagBold", label: "Bold Names", default: true },
+    { type: "float", needs: "nameTags", key: "tagHeight", label: "Tag Height", min: 0.2, max: 2, default: 0.65, decimals: 2, desc: "metres above their body" },
+    { type: "float", needs: "nameTags", key: "tagGrow", label: "Grow With Distance", min: 0, max: 1, default: 0.3, decimals: 2, desc: "0 = real size, 1 = looks the same size however far away they are" },
+    { type: "int", needs: "nameTags", key: "tagMax", label: "Show Within (m)", min: 5, max: 200, default: 200 },
+    { type: "bool", needs: "nameTags", key: "tagWalls", label: "Tags Through Walls", default: true },
+    { type: "bool", needs: "nameTags", key: "tagWho", label: "Only ESP Who", default: false, desc: "only the players picked in ESP Who get a tag" },
+    { type: "bool", key: "radar", label: "Hand Radar", default: false, desc: "a little 3D radar floating over your left hand. dots are in their real direction and height, in your ESP colours. anyone out of range sits on the edge" },
+    { type: "float", needs: "radar", key: "radarRange", label: "Radar Range", min: 10, max: 150, default: 40, decimals: 0 },
     { type: "bool", key: "espBeacons", label: "Beacons", default: false, desc: "a tall vertical line through every player" },
     { type: "bool", key: "espTrails", label: "Breadcrumbs", default: false, desc: "a fading trail behind every player's head" },
     { type: "bool", key: "espJump", label: "Jump Predictions", default: false, desc: "draws the arc every moving player is about to fly along" },
     { type: "bool", key: "espHitbox", label: "Hitbox Predictions", default: false, desc: "a capsule where each moving player will be in half a second" },
-    { type: "bool", key: "espBones", label: "Bone ESP", default: false, desc: "turns on the game's own x-ray skeleton on every player" },
     { type: "bool", key: "voiceEsp", label: "Voice ESP", default: false, desc: "a dot above anyone talking that grows with how loud they are" },
+    { type: "label", label: "Look" },
+    { type: "select", key: "espFilter", label: "ESP Who", options: ["Everyone", "Infected Only", "Not Infected Only", "Auto"], default: "Everyone", desc: "auto = the other team in infection modes, your target and whoever hunts you in hunt" },
+    { type: "select", key: "espColor", label: "ESP Color", options: ESP_PAL_NAMES, default: "Cyan" },
+    { type: "select", key: "espInfColor", label: "ESP Infected Color", options: ESP_PAL_NAMES, default: "Orange", desc: "softer than pure red on purpose, change it if you like" },
+    { type: "float", key: "espAlpha", label: "ESP Opacity", min: 0.05, max: 0.8, default: 0.25, decimals: 2, desc: "lower is easier on the eyes" },
+    { type: "bool", key: "espModes", label: "Mode Colours", default: true, desc: "ESP, chams and name tags show the game mode: frozen = blue, guardian = gold, prop = pink, hunt target = gold / hunter = red, paintbrawl team colour + lives. off = only infected or not" },
+    { type: "select", key: "espRenderer", label: "ESP Renderer", options: ["Classic", "Text Shader"], default: "Classic", desc: "classic is the original look, text shader is the flat one" },
+    { type: "int", key: "espEvery", label: "ESP: Read Players Every (frames)", min: 1, max: 8, default: 3, desc: "higher is faster. boxes, tracers, name tags, radar and arrows keep moving smoothly in between" },
+    { type: "label", label: "Other" },
     { type: "bool", key: "xray", label: "X-Ray", default: false, desc: "hold the chosen button to hide the map. heavy: it touches every renderer in the scene, expect a hitch on press and release" },
-    { type: "select", key: "xrayBtn", label: "X-Ray Button", options: BTNS, default: "Left Trigger" },
+    { type: "select", needs: "xray", key: "xrayBtn", label: "X-Ray Button", options: BTNS, default: "Left Trigger" },
     { type: "bool", key: "creatureEsp", label: "Creature ESP", default: false, desc: "dots on every bug, bat and firefly that is loaded" },
     { type: "bool", key: "lavaPing", label: "Tagger Ping", default: false, desc: "a notification when a tagger gets within the distance below (infection modes, while you are not tagged)" },
-    { type: "float", key: "lavaDist", label: "Tagger Ping Distance", min: 3, max: 40, default: 12, decimals: 0 },
-    { type: "bool", key: "nameTags", label: "Name Tags", default: false, desc: "a name label above every other player" },
-    { type: "select", key: "nameMode", label: "Name Tag Info", options: ["Name", "Name + Distance", "Name + Infected", "Name + FPS", "Name + Platform", "Compact"], default: "Name + Distance", desc: "compact = platform | fps | distance | master on one line" },
-    { type: "float", key: "nameSize", label: "Name Tag Size", min: 0.5, max: 8, default: 2, decimals: 1 },
-    { type: "bool", key: "chams", label: "Player ESP (chams)", default: false, desc: "recolors every other rig and draws it on top of everything" },
+    { type: "float", needs: "lavaPing", key: "lavaDist", label: "Tagger Ping Distance", min: 3, max: 40, default: 12, decimals: 0 },
 
-    { type: "label", label: "Tag", section: true },
-    { type: "bool", key: "tagGun", label: "Tag Gun [G + T]", default: false, desc: "hold right grip to aim (line + dot), right trigger tags the target. share the grip with platforms, so keep those off" },
-    { type: "bool", key: "tagAll", label: "Tag Everyone", default: false, desc: "while you are infected, your body goes to everyone who isn't, one after another, and tags them. you stay where you are" },
-    { type: "bool", key: "tagAura", label: "Tag Aura", default: false, desc: "while you are infected, tags uninfected players inside the range" },
-    { type: "float", key: "auraRange", label: "Aura Range", min: 1, max: 6, default: 3, decimals: 1 },
-    { type: "bool", key: "auraInView", label: "Tag Aura: In View Only", default: false, desc: "only tags players you are roughly looking at, looks a lot more natural" },
-    { type: "bool", key: "tagSelf", label: "Tag Self", default: false, desc: "hold the chosen button to get tagged by an infected player" },
-    { type: "select", key: "selfBtn", label: "Tag Self Button", options: BTNS, default: "X" },
-    { type: "bool", key: "tagReach", label: "Tag Reach", default: false, desc: "raises GorillaTagger.maxTagDistance" },
-    { type: "float", key: "tagReachDist", label: "Reach Distance", min: 0.5, max: 6, default: 2, decimals: 1 },
-    { type: "bool", key: "noCooldown", label: "No Tag Cooldown", default: false },
-    { type: "select", key: "tagSound", label: "Tag Sound", options: TAG_SOUNDS, default: "Tag" },
-    { type: "button", label: "Play Tag Sound [master]", desc: "plays the chosen game sound for the whole room, the game only accepts it from the master client", onClick: function () { run(playTagSound); } },
-    { type: "bool", key: "rockGun", label: "Rock Gun [G + T] [master]", default: false, desc: "aim at a player and pull the trigger to make them it, works when you are the master client in infection" },
+    { type: "label", label: "Players", section: true },
+    { type: "select", key: "targetSel", label: "Target Player", options: ["Nearest", "Nearest Tagger", "Nearest Runner", "Slot 1", "Slot 2", "Slot 3", "Slot 4", "Slot 5", "Slot 6", "Slot 7", "Slot 8"], default: "Nearest", desc: "slots are players by join order. the chosen player's name shows in this label while follow or orbit is on" },
+    { type: "bool", key: "follow", label: "Follow Target", default: false, desc: "flies you along behind the target at the distance below" },
+    { type: "float", needs: "follow", key: "followDist", label: "Follow Distance", min: 0.5, max: 8, default: 2, decimals: 1 },
+    { type: "bool", key: "orbit", label: "Orbit Target", default: false, desc: "circles around the target. wins over follow" },
+    { type: "float", needs: "orbit", key: "orbitRadius", label: "Orbit Radius", min: 0.5, max: 8, default: 2, decimals: 1 },
+    { type: "float", needs: "orbit", key: "orbitSpeed", label: "Orbit Speed (deg/s)", min: 10, max: 360, default: 90, decimals: 0 },
+    { type: "select", needs: ["follow", "orbit"], key: "followBtn", label: "Follow / Orbit Button", options: ["Always", "Left Grip", "Right Grip", "Left Trigger", "Right Trigger", "A", "B", "X", "Y"], default: "Always" },
+    { type: "float", needs: ["follow", "orbit"], key: "followMax", label: "Follow Max Speed", min: 5, max: 60, default: 25, decimals: 0 },
+    { type: "select", key: "playerGun", label: "Player Gun [G + T]", options: ["Off", "Orbit", "Follow", "Piggyback", "Stare", "Copy", "Vomit"], default: "Off", desc: "hold right grip to aim at a player, right trigger locks on. orbit and follow move your rig around them, piggyback teleports you onto their head, stare turns your rig's head towards them, copy mirrors their rig, vomit stands your rig on them and sprays water from your head. keep the other guns off" },
+    { type: "bool", key: "punch", label: "Punch Mod", default: false, desc: "other players can punch you across the map" },
+    { type: "float", needs: "punch", key: "punchPower", label: "Punch Power", min: 2, max: 15, default: 5, decimals: 1 },
+    { type: "bool", key: "voiceCtl", label: "Player Volumes", default: false, desc: "the sliders below get named after the players in the room, by join order. 1 = normal, 0 = mute, up to 3x" },
+    { type: "float", needs: "voiceCtl", key: "voiceBoost", label: "Everyone Volume", min: 0, max: 3, default: 1, decimals: 2 },
+    { type: "bool", needs: "voiceCtl", key: "muteAll", label: "Mute Everyone", default: false },
+    { type: "button", needs: "voiceCtl", label: "Reset Volumes", onClick: function () { run(resetVolumes); } },
+    { type: "float", needs: "voiceCtl", key: "vol1", label: "Vol 1: (empty)", min: 0, max: 3, default: 1, decimals: 2 },
+    { type: "float", needs: "voiceCtl", key: "vol2", label: "Vol 2: (empty)", min: 0, max: 3, default: 1, decimals: 2 },
+    { type: "float", needs: "voiceCtl", key: "vol3", label: "Vol 3: (empty)", min: 0, max: 3, default: 1, decimals: 2 },
+    { type: "float", needs: "voiceCtl", key: "vol4", label: "Vol 4: (empty)", min: 0, max: 3, default: 1, decimals: 2 },
+    { type: "float", needs: "voiceCtl", key: "vol5", label: "Vol 5: (empty)", min: 0, max: 3, default: 1, decimals: 2 },
+    { type: "float", needs: "voiceCtl", key: "vol6", label: "Vol 6: (empty)", min: 0, max: 3, default: 1, decimals: 2 },
+    { type: "float", needs: "voiceCtl", key: "vol7", label: "Vol 7: (empty)", min: 0, max: 3, default: 1, decimals: 2 },
+    { type: "float", needs: "voiceCtl", key: "vol8", label: "Vol 8: (empty)", min: 0, max: 3, default: 1, decimals: 2 },
 
-    { type: "label", label: "Projectiles / Throwables", section: true },
+    { type: "label", label: "My Gorilla", section: true },
+    { type: "bool", key: "longArms", label: "Long Arms", default: false, desc: "scales the player" },
+    { type: "select", key: "armStyle", label: "Arm Style", options: ["Normal", "Vertical", "Horizontal", "Velocity"], default: "Normal", desc: "other long arm flavours. vertical and horizontal use the Long Arm Size slider, velocity stretches your arms the faster you swing them" },
+    { type: "float", needs: ["longArms", "armStyle"], key: "longArmSize", label: "Long Arm Size", min: 0.5, max: 20, default: 1.5, decimals: 1 },
+    { type: "float", needs: "armStyle=Velocity", key: "velArmPow", label: "Velocity Arm Power", min: 0.02, max: 0.5, default: 0.15, decimals: 2 },
+    { type: "bool", key: "sizeOn", label: "Size Changer", default: false, desc: "uses the game's own scale multiplier" },
+    { type: "float", needs: "sizeOn", key: "size", label: "Size", min: 0.2, max: 3, default: 1, decimals: 2 },
+    { type: "select", key: "head", label: "Head", options: ["Normal", "Spin X", "Spin Y", "Spin Z", "Upside Down", "Broken Neck", "Backwards", "Sideways", "Head Bang"], default: "Normal" },
+    { type: "float", needs: "head=Head Bang", key: "bangBpm", label: "Head Bang BPM", min: 40, max: 240, default: 120, decimals: 0 },
+    { type: "select", key: "rigMode", label: "Rig Mode", options: ["Normal", "Freeze", "Upside Down", "T-Pose", "Helicopter", "Beyblade", "Still Beyblade", "Fan", "Dance", "Griddy", "Chicken", "Paralyze", "Minecraft", "Ghost Animations", "Bees", "Lay Down", "Crawl", "Backwards", "Weeping Angel"], default: "Normal", desc: "the chosen button toggles the mode on and off. weeping angel needs no button: you freeze for everyone while somebody looks at you. minecraft: right trigger swings the arms, B points the right arm" },
+    { type: "select", needs: "rigMode", key: "rigBtn", label: "Rig Mode Button", options: BTNS, default: "Y" },
+    { type: "bool", key: "ghost", label: "Ghost [B]", default: false, desc: "B toggles your rig on/off for other players" },
+    { type: "bool", key: "invisible", label: "Invisible [B]", default: false, desc: "B toggles, also parks your rig far away" },
+    { type: "bool", key: "grabRig", label: "Grab Rig [G]", default: false, desc: "grip pulls your rig to that hand" },
+    { type: "bool", key: "rigGun", label: "Rig Gun [G + T]", default: false, desc: "hold right grip to aim, hold right trigger to put your rig where the dot is" },
+    { type: "bool", key: "spaz", label: "Spaz Rig", default: false },
+    { type: "bool", key: "throwCtrl", label: "Throw Controllers [X / A]", default: false, desc: "X throws your left hand, A throws your right hand, let go to get it back" },
+    { type: "bool", key: "flipHands", label: "Flip Hands", default: false, desc: "your left hand goes where your right one is and the other way round" },
+    { type: "bool", key: "flipMe", label: "Whole Game Upside Down", default: false, desc: "you, your view and gravity all turn over, so you walk on ceilings" },
+    { type: "bool", key: "noFingers", label: "No Finger Movement", default: false, desc: "zeroes your finger and button input" },
+    { type: "bool", key: "smoothRig", label: "Smooth Rig", default: false, desc: "sends your rig position 3x as often (30/s), you look smoother to everyone else" },
+    { type: "bool", key: "noRigLerp", label: "Disable Rig Smoothing", default: false, desc: "other players snap to their real position instead of gliding there" },
+    { type: "label", label: "Flips" },
+    { type: "select", style: "bind", key: "backflipBtn", label: "Backflip Button", options: BINDS, default: "Off", desc: "your body does a backflip, everyone sees it. your own view stays level" },
+    { type: "select", style: "bind", key: "frontflipBtn", label: "Frontflip Button", options: BINDS, default: "Off" },
+    { type: "select", style: "bind", key: "cartLBtn", label: "Cartwheel Left Button", options: BINDS, default: "Off" },
+    { type: "select", style: "bind", key: "cartRBtn", label: "Cartwheel Right Button", options: BINDS, default: "Off" },
+    { type: "select", style: "bind", key: "spinBtn", label: "360 Spin Button", options: BINDS, default: "Off" },
+
+    { type: "label", label: "Looks & Sounds", section: true },
+    { type: "select", key: "body", label: "Body", options: ["Default", "No Head", "Skeleton", "Invisible"], default: "Default" },
+    { type: "bool", key: "matRandom", label: "Material Changer", default: false },
+    { type: "bool", key: "rgbBody", label: "RGB Body", default: false, desc: "cycles your color, shown locally" },
+    { type: "select", key: "colorFx", label: "Color Effect", options: ["Off", "Flash", "Strobe", "Rainbow", "Pulse", "Copy Nearest"], default: "Off", desc: "flash blinks black and white, strobe cycles random colors, rainbow fades through all of them, pulse breathes your own color, copy nearest wears the closest player's color. your real color comes back when you turn it off" },
+    { type: "bool", needs: "colorFx", key: "colorNet", label: "Color Effect: Networked", default: true, desc: "everyone sees the color effect. the game only accepts color changes in the stump, so anywhere else your rig is parked there while the effect is on: you keep playing where you are, others see and hear you in the stump. off = only you see it" },
+    { type: "float", needs: "colorNet", key: "colorNetRate", label: "Seconds Between Networked Colors", min: 0.2, max: 2, default: 0.3, decimals: 1 },
+    { type: "bool", key: "splash", label: "Water Splash Hands [G]", default: false, desc: "networked splash effect at the hand whose grip you hold" },
+    { type: "select", needs: "splash", key: "splashWhere", label: "Water Splash From", options: ["Hands", "Body", "Head (Vomit)", "Aura", "Ring", "Halo"], default: "Hands", desc: "where the splash above comes out of. aura sprays randomly around you, ring circles your body, halo circles over your head" },
+    { type: "bool", key: "splashWalk", label: "Water Splash Walk", default: false, desc: "a splash every time a hand touches the ground" },
+    { type: "bool", key: "impactHands", label: "Impact Effect Hands [G]", default: false, desc: "the snowball-hit impact effect at the hand whose grip you hold, in your color" },
+    { type: "label", label: "Sounds" },
+    { type: "select", key: "tapVol", label: "Hand Tap Volume", options: ["Normal", "Loud", "Silent"], default: "Normal" },
+    { type: "bool", key: "spamTaps", label: "Spam Hand Taps", default: false, desc: "removes the hand tap cooldown" },
+    { type: "select", key: "hitSound", label: "Hit Sound [G]", options: ["Off", "Hand Tap", "Pop", "Eat", "Duck", "Crystal", "JMAN Okay", "JMAN AHH", "Random"], default: "Off", desc: "plays a hand tap sound while you hold right grip" },
+    { type: "bool", needs: "hitSound", key: "hitNet", label: "Hit Sound: Networked", default: false, desc: "send it over the network so other players hear it too (slower rate so it doesn't trip the rpc limiter)" },
+    { type: "float", needs: "hitSound", key: "hitVol", label: "Hit Sound Volume", min: 0.05, max: 1, default: 0.5, decimals: 2 },
+
+    { type: "label", label: "Throw & Shoot", section: true },
     { type: "label", label: "Projectiles (only you, and other players running this plugin, see them)" },
     { type: "select", key: "projType", label: "Projectile", options: ["Off"].concat(Object.keys(PROJ)), default: "Off", desc: "fires from your right hand with the button below" },
-    { type: "select", style: "bind", key: "projBtn", label: "Launch Button", options: BINDS, default: "Right Grip", desc: "with anything but right grip here, right grip holds the projectile in your hand until you launch it" },
-    { type: "float", key: "projSpeed", label: "Launch Speed", min: 5, max: 60, default: 15.3, decimals: 1 },
-    { type: "float", key: "projRate", label: "Seconds Between Shots", min: 0.05, max: 1, default: 0.15, decimals: 2 },
+    { type: "select", needs: "projType", style: "bind", key: "projBtn", label: "Launch Button", options: BINDS, default: "Right Grip", desc: "with anything but right grip here, right grip holds the projectile in your hand until you launch it" },
+    { type: "float", needs: "projType", key: "projSpeed", label: "Launch Speed", min: 5, max: 60, default: 15.3, decimals: 1 },
+    { type: "float", needs: "projType", key: "projRate", label: "Seconds Between Shots", min: 0.05, max: 1, default: 0.15, decimals: 2 },
     { type: "bool", key: "projSync", label: "Share Projectiles With Mod Users", default: true, desc: "sends your shots to players who also run this plugin and shows theirs to you. players without it still see nothing" },
-
     { type: "label", label: "Throwables (networked, everyone sees them)" },
-    { type: "button", label: "Preload Throwables", onClick: function () { run(preloadThrowables); } },
     { type: "select", key: "throwType", label: "Throwable", options: ["Off"].concat(THROW.map(function (t) { return t.l; })).concat(["Random"]), default: "Off", desc: "hold the chosen button to throw where your right hand points, same direction as the projectiles. it loads the item by itself the first time, that can take a few seconds" },
-    { type: "select", key: "throwLook", label: "Look", options: ["Random"], default: "Random", desc: "for items with more than one model. the list fills in once the item you picked has loaded" },
-    { type: "select", key: "throwColMode", label: "Throwable Colour", options: ["Normal", "Custom", "Rainbow"], default: "Normal", desc: "everyone sees it. works on items the game can colour, like water balloons. big snowballs can't be coloured, the game doesn't send a colour for them" },
-    { type: "color", key: "throwCol", label: "Custom Throwable Colour", default: [1, 0.4, 0.8, 1], alpha: false },
-    { type: "int", key: "throwSize", label: "Big Item Size", min: 1, max: 6, default: 1, desc: "for Big Snowball, Mashed Potato and Stuffing. everyone sees it" },
-    { type: "bool", key: "throwHide", label: "Hide Item In Hand (for you)", default: true, desc: "you do not see the item in your own hand while you throw. holding it with grip still shows it. other players still do: their game needs it there to know what you threw" },
-    { type: "select", style: "bind", key: "throwBtn", label: "Throw Button", options: BINDS, default: "Right Trigger", desc: "with anything but right grip here, right grip holds the item in your hand until you throw it" },
-    { type: "float", key: "throwDist", label: "Throw Spawn Distance", min: 0.1, max: 1.5, default: 0.5, decimals: 2, desc: "how far in front of your hand the item starts" },
-    { type: "float", key: "throwSpeed", label: "Throw Speed", min: 5, max: 40, default: 20, decimals: 1 },
-    { type: "float", key: "throwRate", label: "Seconds Between Throws", min: 0.2, max: 2, default: 0.3, decimals: 2 },
-    { type: "select", key: "throwPattern", label: "Throw Pattern", options: ["Off", "Spiral", "Ring", "Fan", "Around Me"], default: "Off", desc: "keep holding the throw button and the throws draw the shape one by one. spiral and ring go around your aim, fan sweeps side to side, around me goes in a full circle. everyone sees it" },
-    { type: "int", key: "throwCount", label: "Pattern: Throws Per Turn", min: 3, max: 24, default: 8 },
-    { type: "float", key: "throwSpread", label: "Pattern: Spread (deg)", min: 5, max: 80, default: 25, decimals: 0 },
+    { type: "select", needs: "throwType", key: "throwLook", label: "Look", options: ["Random"], default: "Random", desc: "for items with more than one model. the list fills in once the item you picked has loaded" },
+    { type: "select", needs: "throwType", key: "throwColMode", label: "Throwable Colour", options: ["Normal", "Custom", "Rainbow"], default: "Normal", desc: "everyone sees it. works on items the game can colour, like water balloons. big snowballs can't be coloured, the game doesn't send a colour for them" },
+    { type: "color", needs: "throwColMode=Custom", key: "throwCol", label: "Custom Throwable Colour", default: [1, 0.4, 0.8, 1], alpha: false },
+    { type: "int", needs: "throwType", key: "throwSize", label: "Big Item Size", min: 1, max: 6, default: 1, desc: "for Big Snowball, Mashed Potato and Stuffing. everyone sees it" },
+    { type: "select", needs: "throwType", style: "bind", key: "throwBtn", label: "Throw Button", options: BINDS, default: "Right Trigger", desc: "with anything but right grip here, right grip holds the item in your hand until you throw it" },
+    { type: "float", needs: "throwType", key: "throwDist", label: "Throw Spawn Distance", min: 0.1, max: 1.5, default: 0.5, decimals: 2, desc: "how far in front of your hand the item starts" },
+    { type: "float", needs: "throwType", key: "throwSpeed", label: "Throw Speed", min: 5, max: 40, default: 20, decimals: 1 },
+    { type: "float", needs: "throwType", key: "throwRate", label: "Seconds Between Throws", min: 0.2, max: 2, default: 0.3, decimals: 2 },
+    { type: "bool", needs: "throwType", key: "throwHide", label: "Hide Item In Hand (for you)", default: true, desc: "you do not see the item in your own hand while you throw. holding it with grip still shows it. other players still do: their game needs it there to know what you threw" },
+    { type: "select", needs: "throwType", key: "throwPattern", label: "Throw Pattern", options: ["Off", "Spiral", "Ring", "Fan", "Around Me"], default: "Off", desc: "keep holding the throw button and the throws draw the shape one by one. spiral and ring go around your aim, fan sweeps side to side, around me goes in a full circle. everyone sees it" },
+    { type: "int", needs: "throwPattern", key: "throwCount", label: "Pattern: Throws Per Turn", min: 3, max: 24, default: 8 },
+    { type: "float", needs: "throwPattern", key: "throwSpread", label: "Pattern: Spread (deg)", min: 5, max: 80, default: 25, decimals: 0 },
+    { type: "button", label: "Preload Throwables", onClick: function () { run(preloadThrowables); } },
 
     { type: "label", label: "Cosmetics", section: true },
     { type: "label", label: "Only you, and other players running this plugin, see them" },
@@ -314,119 +399,146 @@ var DEFS = [
     }); } },
     { type: "bool", key: "keepUnlocked", label: "Re-apply Every 15s", default: false, desc: "the game can reset the list when it refreshes your inventory" },
     { type: "bool", key: "cosSync", label: "Share Cosmetics With Mod Users", default: true, desc: "players who also run this plugin see what you wear, and you see what they wear. everyone else still sees only owned cosmetics" },
+    { type: "label", label: "Shirts (GorillaShirts, the PC mod)" },
+    { type: "bool", key: "shOn", label: "Shirts", default: true, desc: "pick yours under Shirts at the bottom of this page. shirts that cover different body parts can be worn together. each one is downloaded the first time someone wears it" },
+    { type: "bool", needs: "shOn", key: "shCustom", label: "Custom Shirt Color", default: false, desc: "off = shirts that can change color use your gorilla's color" },
+    { type: "color", needs: "shCustom", key: "shCol", label: "Shirt Color", default: [1, 0.35, 0.8, 1], alpha: false },
+    { type: "bool", needs: "shOn", key: "shOthers", label: "See Other Players' Shirts", default: true, desc: "from players on PC with GorillaShirts, and players who run this plugin" },
+    { type: "bool", needs: "shOn", key: "shShare", label: "Show Mine To Them", default: true },
+    { type: "text", needs: "shOn=never", key: "shWorn", label: "Worn shirts", default: "" },   // only here to be saved
+    { type: "label", label: "Shop" },
+    { type: "button", label: "Buy All Free Items", desc: "buys every cosmetic the shop lists at 0 shiny rocks that you don't own yet", onClick: function () { run(buyAllFree); } },
+    { type: "button", label: "Unlimited Shiny Rocks (display)", desc: "only changes the number on the boards, nothing is really added", onClick: function () { run(unlimitedRocks); } },
 
     { type: "label", label: "World", section: true },
-    { type: "button", label: "Cycle Time of Day", onClick: function () { run(cycleTime); } },
     { type: "select", key: "timeOfDay", label: "Time Of Day", options: ["Game", "Morning", "Day", "Evening", "Night"], default: "Game" },
+    { type: "button", label: "Cycle Time of Day", onClick: function () { run(cycleTime); } },
     { type: "bool", key: "fullbright", label: "Fullbright", default: false, desc: "turns off the dynamic lighting in maps that use it" },
-    { type: "bool", key: "noBlindfold", label: "Remove Blindfold [Prop Hunt]", default: false },
+    { type: "bool", key: "rain", label: "Always Rain", default: false },
+    { type: "bool", key: "noRain", label: "No Rain", default: false, desc: "wins over Always Rain" },
+    { type: "bool", key: "noFog", label: "No Fog", default: false },
+    { type: "bool", key: "noWind", label: "Disable Wind [Forest]", default: false },
+    { type: "select", key: "water", label: "Beach Water", options: ["Normal", "Walk On Water", "No Water"], default: "Normal" },
+    { type: "button", label: "Mega Diving Board [Beach]", onClick: function () { run(megaBoard); } },
     { type: "bool", key: "nearClip", label: "Near Clip", default: false, desc: "face cosmetics stop blocking your view" },
     { type: "select", key: "fpsCap", label: "FPS Cap", options: ["Game", "72", "90", "120", "Unlocked"], default: "Game", desc: "sets the target frame rate. the headset may still clamp it to the display rate" },
-    { type: "bool", key: "rain", label: "Always Rain", default: false },
-    { type: "select", key: "water", label: "Beach Water", options: ["Normal", "Walk On Water", "No Water"], default: "Normal" },
-    { type: "bool", key: "noWind", label: "Disable Wind [Forest]", default: false },
-    { type: "button", label: "Mega Diving Board [Beach]", onClick: function () { run(megaBoard); } },
+    { type: "label", label: "Mess With The Map (everyone sees it)" },
+    { type: "bool", key: "doorSpam", label: "Door Spam [City]", default: false, desc: "the basement door keeps opening and closing" },
+    { type: "bool", key: "liftSpam", label: "Elevator Door Spam", default: false, desc: "only presses open and close, never sends anyone anywhere" },
+    { type: "bool", key: "ropeSpaz", label: "Spaz Ropes", default: false, desc: "ropes within 4.5 m of you whip around. skips ropes other players are on" },
+    { type: "bool", key: "gliderSpaz", label: "Spaz Gliders [Clouds]", default: false, desc: "every glider nobody is flying" },
+    { type: "bool", key: "bugSpaz", label: "Spaz Bugs & Bat", default: false, desc: "stand near them, the game only hands them over up close" },
+    { type: "label", label: "Hoverboard" },
+    { type: "button", label: "Spawn Hoverboard", onClick: function () { run(spawnHoverboard); } },
+    { type: "select", key: "boardColor", label: "Hoverboard Color", options: ["Normal", "RGB", "Strobe"], default: "Normal" },
+    { type: "select", key: "boardSpeed", label: "Hoverboard Speed", options: ["Normal", "Fast", "Slow"], default: "Normal" },
 
-    { type: "label", label: "Misc", section: true },
-    { type: "bool", key: "noFingers", label: "No Finger Movement", default: false, desc: "zeroes your finger and button input" },
-    { type: "bool", key: "antiAfk", label: "Anti AFK Kick", default: false },
-    { type: "bool", key: "smoothRig", label: "Smooth Rig", default: false, desc: "sends your rig position 3x as often (30/s), you look smoother to everyone else" },
-    { type: "bool", key: "noRigLerp", label: "Disable Rig Smoothing", default: false, desc: "other players snap to their real position instead of gliding there" },
-    { type: "bool", key: "ropeReach", label: "Rope Grab Reach", default: false, desc: "grab ropes and vines from further away" },
-    { type: "bool", key: "handLabels", label: "Hand Labels", default: false, desc: "text on your left hand: your speed and the distance to the nearest player on the other team" },
-
-    { type: "label", label: "Notifications" },
-    { type: "bool", key: "joinNotes", label: "Join Notifications", default: true, desc: "a normal notification with the name, platform and master status when someone joins" },
-    { type: "bool", key: "leaveNotes", label: "Leave Notifications", default: true },
-    { type: "bool", key: "joinIds", label: "Show User IDs", default: false, desc: "adds the start of their user id to the join notification" },
-
-    { type: "label", label: "Gorilla Computer", section: true },
-    { type: "bool", key: "compOn", label: "Computer Mods", default: false, desc: "custom start screen plus MODS and STATS pages (they replace the Credits and Support pages in the up/down list)" },
-    { type: "bool", key: "compBlack", label: "Black Screen", default: true },
-    { type: "select", key: "compColor", label: "Screen Color", options: COMP_COLOR_NAMES, default: "Purple", desc: "accent color for the custom pages. key 0 on the MODS page cycles it" },
-    { type: "text", key: "compTitle", label: "Start Screen Title", default: "GORILLA TAG // MODDED" },
-    { type: "text", key: "compMsg", label: "Start Screen Message", default: "have fun out there" },
+    { type: "label", label: "Rooms & Computer", section: true },
+    { type: "text", key: "roomCode", label: "Room Code", default: "" },
+    { type: "button", label: "Join Room Code", desc: "joins the private room typed above", onClick: function () { run(joinRoomCode); } },
     { type: "button", label: "Join Random Room", onClick: function () { run(function () { photonNet().method("JoinRandomRoom", 0).invoke(); }); } },
+    { type: "button", label: "Rejoin Last Room", onClick: function () { run(rejoinLast); } },
+    { type: "button", label: "Disconnect", onClick: function () { run(function () { photonNet().method("Disconnect", 0).invoke(); }); } },
     { type: "button", label: "Connect: US", onClick: function () { run(function () { photonNet().method("ConnectToRegion").invoke(Il2Cpp.string("us")); }); } },
     { type: "button", label: "Connect: US West", onClick: function () { run(function () { photonNet().method("ConnectToRegion").invoke(Il2Cpp.string("usw")); }); } },
     { type: "button", label: "Connect: EU", onClick: function () { run(function () { photonNet().method("ConnectToRegion").invoke(Il2Cpp.string("eu")); }); } },
-    { type: "button", label: "Disconnect", onClick: function () { run(function () { photonNet().method("Disconnect", 0).invoke(); }); } },
-    { type: "text", key: "roomCode", label: "Room Code", default: "" },
-    { type: "button", label: "Join Room Code", desc: "joins the private room typed above", onClick: function () { run(joinRoomCode); } },
-    { type: "button", label: "Rejoin Last Room", onClick: function () { run(rejoinLast); } },
+    { type: "button", label: "Unlock Competitive Queue", onClick: function () { run(unlockComp); } },
+    { type: "label", label: "Modded Lobbies" },
+    { type: "bool", key: "modded", label: "Modded Lobbies", default: false, desc: "like Utilla on PC: the lobbies you join and the rooms you make are modded ones, only with people who have this too" },
+    { type: "select", needs: "modded", key: "modMode", label: "Modded Game Mode", options: Object.keys(MOD_MODES), default: "Same As Game", desc: "for the next lobby you join or make" },
+    { type: "button", label: "Join Modded Lobby", desc: "finds a modded lobby for the map you're in, or makes one", onClick: function () { run(joinModded); } },
+    { type: "bool", key: "antiAfk", label: "Anti AFK Kick", default: false },
+    { type: "bool", key: "autoClick", label: "Auto Clicker [T]", default: false, desc: "hold a trigger to spam that trigger" },
+    { type: "label", label: "Computer" },
+    { type: "bool", key: "compOn", label: "Computer Mods", default: false, desc: "a better computer like the PCVR mod GorillaComputer: up / down switches pages, plus a Friends page and a Mods page" },
+    { type: "select", needs: "compOn", key: "compWall", label: "Wallpaper", options: COMP_WALL_NAMES, default: "Night" },
+    { type: "select", needs: "compOn", key: "compColor", label: "Screen Color", options: COMP_COLOR_NAMES, default: "Purple", desc: "for the values and the bar behind the open page" },
+    { type: "select", needs: "compOn", key: "compCase", label: "Case Color", options: ["Original", "Match Text", "Custom", "Black"].concat(ESP_PAL_NAMES), default: "Match Text", desc: "the computer's box and keyboard, only you see it" },
+    { type: "color", needs: "compCase=Custom", key: "compCaseCol", label: "Custom Case Color", default: [1, 0.35, 0.7, 1], alpha: false },
+    { type: "text", needs: "compOn", key: "compTitle", label: "Start Screen Title", default: "GORILLA TAG // MODDED" },
+    { type: "text", needs: "compOn", key: "compMsg", label: "Start Screen Message", default: "have fun out there" },
+    { type: "label", label: "Leaderboards" },
+    { type: "bool", key: "lbOn", label: "Custom Leaderboards", default: false, desc: "your own look for the player list boards. only you see it, the buttons keep working" },
+    { type: "select", needs: "lbOn", key: "lbWall", label: "Board Background", options: ["Original", "Custom"].concat(COMP_WALL_NAMES), default: "Night" },
+    { type: "color", needs: "lbWall=Custom", key: "lbWallCol", label: "Custom Background", default: [0.16, 0.08, 0.24, 1], alpha: false },
+    { type: "color", needs: "lbOn", key: "lbAccent", label: "Accent Color", default: [0.72, 0.5, 1, 1], alpha: false, desc: "the titles and the border" },
+    { type: "bool", needs: "lbOn", key: "lbEdge", label: "Border", default: true },
+    { type: "select", needs: "lbOn", key: "lbFont", label: "Board Font", options: Object.keys(LB_FONTS), default: "Game", desc: "Game is the pixel one, the others come from the headset" },
+    { type: "int", needs: "lbOn", key: "lbSize", label: "Board Text Size (%)", min: 60, max: 130, default: 100 },
+    { type: "select", needs: "lbOn", key: "lbNameCol", label: "Board Names", options: TAG_COLS, default: "Their Colour", desc: "the names get the colour, so there's no colour square anymore and its place shows the info below" },
+    { type: "color", needs: "lbNameCol=Custom", key: "lbNameCustom", label: "Custom Board Names", default: [1, 0.6, 0.85, 1], alpha: false },
+    { type: "select", needs: "lbOn", key: "lbRows", label: "Player Rows", options: ["Cards + Bars", "Cards", "Bars", "Stripes", "None"], default: "Cards + Bars", desc: "what's behind every player, in their colour" },
+    { type: "select", needs: "lbOn", key: "lbBtn", label: "Button Shape", options: ["Original"].concat(Object.keys(LB_SHAPES)), default: "Rounded", desc: "the mute and report buttons" },
+    { type: "color", needs: "lbOn", key: "lbBtnOff", label: "Button Color", default: [0.93, 0.9, 1, 1], alpha: false },
+    { type: "color", needs: "lbOn", key: "lbBtnOn", label: "Pressed Button Color", default: [1, 0.33, 0.4, 1], alpha: false },
+    { type: "select", needs: "lbOn", key: "lbBtnText", label: "Button Text", options: ["Words", "Letters", "None"], default: "Words" },
+    { type: "bool", needs: "lbOn", key: "lbStatus", label: "Board: Status", default: true, desc: "tagged, frozen, guardian, target..." },
+    { type: "bool", needs: "lbOn", key: "lbPlat", label: "Board: Platform", default: true },
+    { type: "bool", needs: "lbOn", key: "lbFps", label: "Board: FPS", default: true },
+    { type: "bool", needs: "lbOn", key: "lbDist", label: "Board: Distance", default: false },
+    { type: "bool", needs: "lbOn", key: "lbCode", label: "Board: Colour Code", default: false },
+    { type: "bool", needs: "lbOn", key: "lbHost", label: "Board: Host", default: false },
 
-    { type: "label", label: "Game Modes / Party", section: true },
-    { type: "label", label: "Paintbrawl  (from J0ker)" },
-    { type: "bool", key: "pbAimbot", label: "Paintbrawl Aimbot [G]", default: false, desc: "while you hold grip, your own paintballs get moved onto a random other player" },
-    { type: "bool", key: "pbAutoFire", label: "Paintbrawl Auto Fire [G]", default: false, desc: "hold grip and the slingshot fires itself" },
-    { type: "button", label: "Revive All [master]", onClick: function () { run(reviveAll); } },
-    { type: "bool", key: "reviveGun", label: "Revive Gun [G + T] [master]", default: false, desc: "aim at a player and pull the trigger to give them their 3 lives back" },
-
+    { type: "label", label: "Game Modes & Party", section: true },
     { type: "label", label: "Party" },
     { type: "bool", key: "braceletBoth", label: "Bracelet: Both Hands", default: false },
     { type: "button", label: "Bracelet On", onClick: function () { run(function () { bracelet(true); }); } },
     { type: "button", label: "Bracelet Off", onClick: function () { run(function () { bracelet(false); }); } },
     { type: "button", label: "Leave Party", onClick: function () { run(leaveParty); } },
-
-    { type: "label", label: "Ghost Reactor  (master only, in the reactor)" },
-    { type: "select", key: "grSpawn", label: "GR Spawn At Hand [G]", options: ["Off"].concat(Object.keys(GR_ITEMS)), default: "Off", desc: "hold right grip to drop the item out of your right hand, 4 a second" },
-    { type: "select", key: "grGun", label: "GR Gun [G + T]", options: ["Off", "Items", "Monsters", "Door", "Kiosks"], default: "Off", desc: "aim, pull the trigger, a random one from that list appears at the dot" },
-
-    { type: "label", label: "Super Infection  (master only)" },
-    { type: "select", key: "siSpawn", label: "SI Gadget At Hand [G]", options: ["Off"].concat(Object.keys(SI_ITEMS)), default: "Off", desc: "hold right grip to drop the gadget out of your right hand" },
-
-    { type: "label", label: "Critters & Beach  (from J0ker)" },
+    { type: "label", label: "Paintbrawl" },
+    { type: "bool", key: "pbAimbot", label: "Paintbrawl Aimbot [G]", default: false, desc: "while you hold grip, your own paintballs get moved onto a random other player" },
+    { type: "bool", key: "pbAutoFire", label: "Paintbrawl Auto Fire [G]", default: false, desc: "hold grip and the slingshot fires itself" },
+    { type: "button", label: "Revive All [master]", onClick: function () { run(reviveAll); } },
+    { type: "bool", key: "reviveGun", label: "Revive Gun [G + T] [master]", default: false, desc: "aim at a player and pull the trigger to give them their 3 lives back" },
+    { type: "label", label: "Prop Hunt" },
+    { type: "bool", key: "noBlindfold", label: "Remove Blindfold [Prop Hunt]", default: false },
+    { type: "label", label: "Critters & Beach" },
     { type: "bool", key: "rideBug", label: "Ride Bug [G]", default: false, desc: "hold right grip to sit on the floating bug (map colliders off while riding)" },
     { type: "bool", key: "rideBat", label: "Ride Bat [G]", default: false, desc: "same for the cave bat" },
     { type: "select", key: "bugSpeed", label: "Bug & Bat Speed", options: ["Game", "Normal", "Fast"], default: "Game" },
     { type: "select", key: "critterGun", label: "Critter Gun [G + T]", options: ["Off", "Bugs", "Bat", "Beach Ball"], default: "Off", desc: "aim and pull the trigger to move that thing to the dot" },
     { type: "bool", key: "grabBall", label: "Grab Beach Ball [G]", default: false, desc: "hold right grip and the beach ball sits in your hand" },
-
-    { type: "label", label: "Guardian  (master only)" },
+    { type: "label", label: "Ghost Reactor (master only, in the reactor)" },
+    { type: "select", key: "grSpawn", label: "GR Spawn At Hand [G]", options: ["Off"].concat(Object.keys(GR_ITEMS)), default: "Off", desc: "hold right grip to drop the item out of your right hand, 4 a second" },
+    { type: "select", key: "grGun", label: "GR Gun [G + T]", options: ["Off", "Items", "Monsters", "Door", "Kiosks"], default: "Off", desc: "aim, pull the trigger, a random one from that list appears at the dot" },
+    { type: "label", label: "Super Infection" },
+    { type: "bool", key: "siInf", label: "Infinite Gadgets", default: false, desc: "the jets, tentacles, platforms, air juke, air grab, zipline and yo-yo you hold never run out or cool down" },
+    { type: "label", label: "Super Infection (master only)" },
+    { type: "select", key: "siSpawn", label: "SI Gadget At Hand [G]", options: ["Off"].concat(Object.keys(SI_ITEMS)), default: "Off", desc: "hold right grip to drop the gadget out of your right hand" },
+    { type: "label", label: "Guardian (master only)" },
     { type: "button", label: "Become Guardian", onClick: function () { run(function () { setGuardian(false); }); } },
     { type: "button", label: "Random Guardian", onClick: function () { run(function () { setGuardian(true); }); } },
 
-    { type: "label", label: "Cosmetics+", section: true },
-    { type: "button", label: "Buy All Free Items", desc: "buys every cosmetic the shop lists at 0 shiny rocks that you don't own yet", onClick: function () { run(buyAllFree); } },
-    { type: "button", label: "Unlimited Shiny Rocks (display)", desc: "only changes the number on the boards, nothing is really added", onClick: function () { run(unlimitedRocks); } },
-    { type: "button", label: "Unlock Competitive Queue", onClick: function () { run(unlockComp); } },
-    { type: "button", label: "Disable Block Colliders", desc: "removes the colliders from placed monke blocks on your side", onClick: function () { run(disableBlockColliders); } },
-    { type: "label", label: "Defensive", section: true },
-    { type: "bool", key: "rpcLimit", label: "RPC Rate Limiter", default: true, desc: "drops a player's events once they send more than the limit in one second. a shield against lag and crash mods aimed at you. never touches rig movement or Photon's own room events" },
-    { type: "int", key: "rpcMax", label: "Max Events Per Second Per Player", min: 20, max: 400, default: 120 },
-    { type: "bool", key: "crashWatch", label: "Freeze Watchdog", default: true, desc: "when the game freezes for over 1.5s, tells you who sent the last events right before it (also in the log)" },
-    { type: "bool", key: "antiTp", label: "Anti Teleport (snap back)", default: false, desc: "undoes a jump bigger than physics could do in one frame. ignores your own teleports for 1.5s and room joins for 8s. turn off if Rewind fights it" },
-    { type: "float", key: "antiTpDist", label: "Anti Teleport Distance", min: 5, max: 60, default: 15, decimals: 0 },
-    { type: "label", label: "Player Volumes", section: true },
-    { type: "bool", key: "voiceCtl", label: "Player Volumes", default: false, desc: "the sliders below get named after the players in the room, by join order. 1 = normal, 0 = mute, up to 3x" },
-    { type: "float", key: "voiceBoost", label: "Everyone Volume", min: 0, max: 3, default: 1, decimals: 2 },
-    { type: "bool", key: "muteAll", label: "Mute Everyone", default: false },
-    { type: "button", label: "Reset Volumes", onClick: function () { run(resetVolumes); } },
-    { type: "float", key: "vol1", label: "Vol 1: (empty)", min: 0, max: 3, default: 1, decimals: 2 },
-    { type: "float", key: "vol2", label: "Vol 2: (empty)", min: 0, max: 3, default: 1, decimals: 2 },
-    { type: "float", key: "vol3", label: "Vol 3: (empty)", min: 0, max: 3, default: 1, decimals: 2 },
-    { type: "float", key: "vol4", label: "Vol 4: (empty)", min: 0, max: 3, default: 1, decimals: 2 },
-    { type: "float", key: "vol5", label: "Vol 5: (empty)", min: 0, max: 3, default: 1, decimals: 2 },
-    { type: "float", key: "vol6", label: "Vol 6: (empty)", min: 0, max: 3, default: 1, decimals: 2 },
-    { type: "float", key: "vol7", label: "Vol 7: (empty)", min: 0, max: 3, default: 1, decimals: 2 },
-    { type: "float", key: "vol8", label: "Vol 8: (empty)", min: 0, max: 3, default: 1, decimals: 2 },
-    { type: "label", label: "Info", section: true },
-    { type: "bool", key: "roomInfo", label: "Room Info On Wrist", default: false, desc: "room code, region, player count, game mode, host, ping and fps above your left hand (stacks above Hand Labels)" },
+    { type: "label", label: "Alerts & Safety", section: true },
+    { type: "bool", key: "joinNotes", label: "Join Notifications", default: true, desc: "a normal notification with the name, platform and master status when someone joins" },
+    { type: "bool", key: "leaveNotes", label: "Leave Notifications", default: true },
+    { type: "bool", key: "rareAlert", label: "Rare Cosmetic Alert", default: false, desc: "tells you when someone in the room owns a finger painter, illustrator, creator, GT winner or gold lemming item" },
+    { type: "bool", needs: ["joinNotes", "leaveNotes"], key: "joinIds", label: "Show User IDs", default: false, desc: "adds the start of their user id to the join notification" },
     { type: "bool", key: "tagFeed", label: "Tag Feed", default: true, desc: "a notification for every tag: who tagged who, and how far away they were when they got you" },
-    { type: "bool", key: "tagFeedMe", label: "Tag Feed: Only Mine", default: false, desc: "only tags you gave or got" },
-    { type: "bool", key: "tagFeedBuzz", label: "Tag Feed: Buzz When Tagged", default: true },
+    { type: "bool", needs: "tagFeed", key: "tagFeedMe", label: "Tag Feed: Only Mine", default: false, desc: "only tags you gave or got" },
+    { type: "bool", needs: "tagFeed", key: "tagFeedBuzz", label: "Tag Feed: Buzz When Tagged", default: true },
+    { type: "bool", key: "roomInfo", label: "Room Info On Wrist", default: false, desc: "room code, region, player count, game mode, host, ping and fps above your left hand (stacks above Hand Labels)" },
+    { type: "bool", key: "handLabels", label: "Hand Labels", default: false, desc: "text on your left hand: your speed and the distance to the nearest player on the other team" },
     { type: "bool", key: "ambushReveal", label: "Ambush Reveal", default: false, desc: "shows the hidden taggers in Ambush mode by turning their rig back on with the normal tagger material" },
     { type: "bool", key: "reportAlert", label: "Report Board Alert", default: true, desc: "tells you when another player's hand is on the report button next to your name on a scoreboard. only a notification, it does not stop anything" },
-    { type: "float", key: "reportRange", label: "Report Alert Hand Range", min: 0.15, max: 1, default: 0.5, decimals: 2 },
-    { type: "label", label: "Follow / Orbit", section: true },
-    { type: "select", key: "targetSel", label: "Target Player", options: ["Nearest", "Nearest Tagger", "Nearest Runner", "Slot 1", "Slot 2", "Slot 3", "Slot 4", "Slot 5", "Slot 6", "Slot 7", "Slot 8"], default: "Nearest", desc: "slots are players by join order. the chosen player's name shows in this label while follow or orbit is on" },
-    { type: "bool", key: "follow", label: "Follow Target", default: false, desc: "flies you along behind the target at the distance below" },
-    { type: "float", key: "followDist", label: "Follow Distance", min: 0.5, max: 8, default: 2, decimals: 1 },
-    { type: "bool", key: "orbit", label: "Orbit Target", default: false, desc: "circles around the target. wins over follow" },
-    { type: "float", key: "orbitRadius", label: "Orbit Radius", min: 0.5, max: 8, default: 2, decimals: 1 },
-    { type: "float", key: "orbitSpeed", label: "Orbit Speed (deg/s)", min: 10, max: 360, default: 90, decimals: 0 },
-    { type: "select", key: "followBtn", label: "Follow / Orbit Button", options: ["Always", "Left Grip", "Right Grip", "Left Trigger", "Right Trigger", "A", "B", "X", "Y"], default: "Always" },
-    { type: "float", key: "followMax", label: "Follow Max Speed", min: 5, max: 60, default: 25, decimals: 0 },
+    { type: "float", needs: "reportAlert", key: "reportRange", label: "Report Alert Hand Range", min: 0.15, max: 1, default: 0.5, decimals: 2 },
+    { type: "bool", key: "acFlags", label: "Anticheat Flags", default: true, desc: "a notification every time your game's anticheat flags someone, you included, and what for. flags raised by other people's games go straight to the server, so those can't be shown" },
+    { type: "label", label: "Safety" },
+    { type: "bool", key: "guard", label: "Crash & Lag Guard", default: true, desc: "checks every event before the game sees it and throws away the ones built to crash, freeze, deafen or lag you. also covers voice chat. never touches rig movement or Photon's own room events" },
+    { type: "bool", key: "antiKick", label: "Kick Guard", default: true, desc: "ignores the group, elevator and shuttle joins that kick mods use to pull you out of a room. you won't follow your group through those either, parties still work" },
+    { type: "bool", key: "antiFling", label: "Fling Guard", default: true, desc: "nobody can launch, throw, grab or knock you around. turns No Knockback on too, so knockback from normal gameplay is gone as well" },
+    { type: "bool", key: "rpcLimit", label: "RPC Rate Limiter", default: true, desc: "drops a player's events once they send more than the limit in one second. a shield against lag and crash mods aimed at you. never touches rig movement or Photon's own room events" },
+    { type: "int", needs: "rpcLimit", key: "rpcMax", label: "Max Events Per Second Per Player", min: 20, max: 400, default: 120 },
+    { type: "bool", key: "crashWatch", label: "Freeze Watchdog", default: true, desc: "when the game freezes for over 1.5s, tells you who sent the last events right before it (also in the log)" },
+    { type: "bool", key: "antiTp", label: "Anti Teleport (snap back)", default: false, desc: "undoes a jump bigger than physics could do in one frame. ignores your own teleports for 1.5s and room joins for 8s. turn off if Rewind fights it" },
+    { type: "float", needs: "antiTp", key: "antiTpDist", label: "Anti Teleport Distance", min: 5, max: 60, default: 15, decimals: 0 },
+    { type: "bool", key: "noKnock", label: "No Knockback", default: false, desc: "snowballs, explosions and knockback triggers can't push you" },
+    { type: "bool", key: "noGrabMe", label: "Can't Be Grabbed", default: false, desc: "nobody can hold your hand and drag you along. you can't grab others either while this is on" },
+    { type: "bool", key: "noGroupPull", label: "No Group Pull", default: false, desc: "ignores group, elevator and shuttle joins sent by other players, which can be used to pull you out of a room. you won't follow your group through those either. parties still work" },
+    { type: "bool", key: "noJoinTrig", label: "No Network Triggers", default: false, desc: "walking between maps doesn't switch your room" },
+    { type: "bool", key: "noQuitBox", label: "No Quit Box", default: false, desc: "falling out of the map doesn't close the game" },
+    { type: "bool", key: "masterSpam", label: "Leave On Master Spam", default: false, desc: "disconnects you when the master client changes 5 times in 3 seconds" },
+    { type: "bool", key: "tagLag", label: "Tag Lag Alert", default: false, desc: "tells you when the master client is lagging, so tags count late, and when it's over" },
 ];
 var p = props(DEFS);
 
@@ -438,7 +550,14 @@ var seenErr = {};
 // false for an object the game has destroyed: the pointer stays, calls on it throw
 function alive(o) { return !!o && !o.isNull() && !!G.UObject.method("op_Implicit", 1).invoke(o); }
 function run(fn) { try { fn(); } catch (e) { log("error: " + e); notify("Failed, see log"); } }
-function safe(name, fn) { try { fn(); } catch (e) { if (!seenErr[name]) { seenErr[name] = String(e); log(name + ": " + e); } } }
+var cost = { by: {}, frames: 0, from: 0 };
+function safe(name, fn) {
+    var t = Date.now();
+    try { fn(); } catch (e) { if (!seenErr[name]) { seenErr[name] = String(e); log(name + ": " + e); } }
+    t = Date.now() - t; if (t) cost.by[name] = (cost.by[name] || 0) + t;
+}
+function undo(fn) { try { fn(); } catch (e) { log("cleanup: " + e); } }
+function costText(n) { return Object.keys(cost.by).sort(function (a, b) { return cost.by[b] - cost.by[a]; }).slice(0, n).map(function (k) { return k + " " + (cost.by[k] / Math.max(1, cost.frames)).toFixed(2); }).join(", "); }
 function cs() { return Il2Cpp.domain.assembly("Assembly-CSharp").image; }
 function core() { return Il2Cpp.domain.assembly("UnityEngine.CoreModule").image; }
 function physics() { return Il2Cpp.domain.assembly("UnityEngine.PhysicsModule").image; }
@@ -706,23 +825,82 @@ function needsReapply() {
 // ------------------------------------------------------------------------------------------
 // movement
 // ------------------------------------------------------------------------------------------
-var platL = null, platR = null, clipped = false, prevClipTrig = false;
+var clipped = false, prevClipTrig = false;
 var speedOn = false, velOn = false, armsOn = false, lastSize = 1, tapsOn = false, walkPos = null, walkNormal = null, frames = 0;
-var PCOLORS = { Black: [0, 0, 0, 1], White: [9, 9, 9, 1], Red: [9, 0, 0, 1], Green: [0, 9, 0, 1], Blue: [0, 0, 9, 1], Yellow: [5, 5, 0, 1], Magenta: [9, 0.5, 9, 1] };
+var PCOLORS = { Black: [0, 0, 0, 1], White: [1, 1, 1, 1], Red: [1, 0, 0, 1], Green: [0, 1, 0, 1], Blue: [0, 0, 1, 1], Yellow: [1, 1, 0, 1], Magenta: [1, 0, 1, 1] };
 
-function makePlat(left) {
-    var hf = handState(left).field("handFollower").value;
-    var go = G.GameObject.method("CreatePrimitive").invoke(3);
-    var t1 = tr(go);
-    t1.method("set_position").invoke(add3(pos3(hf), [0, -0.05, 0]));
-    t1.method("set_rotation").invoke(tr(hf).method("get_rotation").invoke());
-    t1.method("set_localScale").invoke([0.03, 0.3, 0.3]);
-    try { getComp(go, G.Renderer).method("get_material").invoke().method("set_color").invoke(PCOLORS[p.platColor] || PCOLORS.Black); } catch (e) {}
-    return go;
+// a hand sized slab with an edge in another color, so it shows up against anything. made once per hand, then hidden and shown
+var plats = {};
+function mkPlat(solid) {
+    var o = mkEspObj(null, 3, solid), edge = mkEspObj(null);
+    edge.t.method("SetParent", 2).invoke(o.t, false);
+    edge.t.method("set_localScale").invoke([0.9, 1.07, 1.05]);
+    o.t.method("set_localScale").invoke([0.025, 0.3, 0.4]);
+    o.edge = edge.go; o.on = true;
+    return o;
 }
-function dropPlat(which) {
-    if (which == "L" && platL) { G.UObject.method("Destroy", 1).invoke(platL); platL = null; }
-    if (which == "R" && platR) { G.UObject.method("Destroy", 1).invoke(platR); platR = null; }
+function platPut(o, at, q, color) {
+    o.t.method("set_position").invoke(at);
+    o.t.method("set_rotation").invoke(q);
+    paint(o.go, PCOLORS[color]); paint(o.edge, color === "Black" ? PCOLORS.White : PCOLORS.Black);
+    setActive(o, true);
+}
+function platHide(o) { if (o && o.on && alive(o.go)) setActive(o, false); }
+// on the palm side and turned like the hand when you grip, then it stays there so you can stand on it
+function holdPlat(hand, held) {
+    var o = plats[hand], left = hand === "L";
+    if (!held) { if (o && o.held) { o.held = false; platHide(o); platSend(hand, null); } return; }
+    if (o && o.held) return;
+    if (!o || !alive(o.go)) o = plats[hand] = mkPlat(true);
+    var t = tr(handState(left).field("handFollower").value);
+    platPut(o, add3(X(t.method("get_position").invoke()), mul3(rightOf(t), left ? 0.05 : -0.05)), t.method("get_rotation").invoke(), PCOLORS.hasOwnProperty(p.platColor) ? p.platColor : "Black");
+    o.held = true;
+    platSend(hand, o.t);
+}
+function platsClear() { ["L", "R"].forEach(function (h) { holdPlat(h, false); if (plats[h] && alive(plats[h].go)) destroyNow(plats[h].go); }); plats = {}; }
+// ---- networked platforms: other copies of this plugin draw yours, and you see theirs ----
+var PLAT_EV = 170, pn = { sent: {}, q: {}, shown: {}, at: 0 };
+function platSend(hand, t) {   // t = null: it's gone
+    if (t ? !p.platNet : !pn.sent[hand]) return;
+    safe("platform send", function () {
+        var r = function (v) { return Math.round(v * 1000) / 1000; }, msg = "gtl1|" + hand;
+        if (t) {
+            var q = t.method("get_rotation").invoke();
+            msg += "|" + X(t.method("get_position").invoke()).map(r).join(",") + "|" + X(q).concat(q.handle.add(12).readFloat()).map(r).join(",") + "|" + p.platColor;
+        }
+        pn.sent[hand] = modRaise(PLAT_EV, msg, true) && !!t;
+    });
+}
+// runs inside the OnEvent hook: only parse + remember the newest state of that hand
+function platRecv(ev, sender) {
+    if (!p.platSee) return;
+    var t = evText(ev), m = t && t.length < 200 ? t.split("|") : [], e = { at: null };
+    if (m[0] !== "gtl1" || (m[1] !== "L" && m[1] !== "R")) return;
+    if (m.length > 2) {
+        if (m.length !== 5 || !PCOLORS.hasOwnProperty(m[4])) return;
+        e = { at: m[2].split(",").map(Number), q: m[3].split(",").map(Number), color: m[4] };
+        if (e.at.length !== 3 || e.q.length !== 4 || !e.at.concat(e.q).every(isFinite) || len3(e.at) > 1e5) return;
+        if (Math.abs(e.q.reduce(function (n, v) { return n + v * v; }, 0) - 1) > 0.05) return;   // not a rotation
+    }
+    pn.q[sender + m[1]] = e;
+}
+function platShow(k, e) {
+    var o = pn.shown[k];
+    if (!e.at) { platHide(o); return; }
+    if (!o || !alive(o.go)) o = pn.shown[k] = mkPlat(false);   // reused from then on, so spamming platforms makes no garbage
+    platPut(o, e.at, e.q, e.color);
+}
+function platGone(k) { var o = pn.shown[k]; delete pn.shown[k]; if (alive(o.go)) destroyNow(o.go); }
+function platNetClear() { pn.q = {}; Object.keys(pn.shown).forEach(platGone); }
+function platNetStep(now) {
+    if (!p.platSee) { platNetClear(); return; }
+    Object.keys(pn.q).forEach(function (k) { var e = pn.q[k]; delete pn.q[k]; safe("platform recv", function () { platShow(k, e); }); });
+    if (now - pn.at < 1000) return;
+    pn.at = now;
+    var shown = Object.keys(pn.shown);
+    if (!shown.length) return;
+    var here = otherRigs().map(function (r) { return actorOf(rigNet(r)); });
+    shown.forEach(function (k) { if (here.indexOf(parseInt(k, 10)) < 0) platGone(k); });   // they left, or you did
 }
 function setColliders(on) {
     var arr = findObjs(physics().class("UnityEngine.MeshCollider"));
@@ -780,9 +958,9 @@ function movementStep(dt) {
 
     if (p.platforms) {
         var pt = p.platTrigger;
-        if (pt ? input.trigger(0) > 0.6 : input.grip(0)) { if (!platL) platL = makePlat(true); } else dropPlat("L");
-        if (pt ? input.trigger(1) > 0.6 : input.grip(1)) { if (!platR) platR = makePlat(false); } else dropPlat("R");
-    } else { dropPlat("L"); dropPlat("R"); }
+        holdPlat("L", pt ? input.trigger(0) > 0.6 : input.grip(0));
+        holdPlat("R", pt ? input.trigger(1) > 0.6 : input.grip(1));
+    } else { holdPlat("L", false); holdPlat("R", false); }
 
     if (p.handNoclip) {
         handClip = true;
@@ -884,7 +1062,7 @@ function flipFree() {
     flipGo = flipZone = null;
 }
 function rigStep() {
-    var b = input.secondary(1);
+    var b = (p.ghost || p.invisible) && input.secondary(1);
     if (p.ghost && b && !prevGhost) G.localRig.method("set_enabled").invoke(!G.localRig.method("get_enabled").invoke());
     if (p.invisible) {
         if (b && !prevGhost) G.localRig.method("set_enabled").invoke(!G.localRig.method("get_enabled").invoke());
@@ -929,6 +1107,7 @@ function rigModeStep(now, dt) {
         return;
     }
     rigModeOn = true;
+    if (m === "Weeping Angel") { rigOff = watched(); G.localRig.method("set_enabled").invoke(!rigOff); return; }
     var tg = btnHeld(p.rigBtn);
     if (tg && !prevRigTrig && now - rigDelay > 300) { rigDelay = now; rigOff = !rigOff; }
     prevRigTrig = tg;
@@ -1017,10 +1196,11 @@ var espMats = null, espBoxPool = [], espLinePool = [], chamsOrig = {}, guiShader
 function setMatInt(m, Mat, name, val) {
     pickM(m, Mat, "SetInt", 2, function (ps) { return ps[0].type.name === "System.String"; }).invoke(Il2Cpp.string(name), val);
 }
-function overlayMat(c) {
+// solid = a normal opaque object instead of one drawn over everything
+function overlayMat(c, solid) {
     var Mat = core().class("UnityEngine.Material"), Sh = core().class("UnityEngine.Shader");
     // Classic = the original look (Hidden/Internal-Colored). Text Shader = GUI/Text Shader, flatter but always see-through.
-    var names = p.espRenderer === "Text Shader"
+    var names = !solid && p.espRenderer === "Text Shader"
         ? ["GUI/Text Shader", "Hidden/Internal-Colored", "Particles/Standard Unlit", "Sprites/Default"]
         : ["Hidden/Internal-Colored", "Particles/Standard Unlit", "Universal Render Pipeline/Unlit", "Sprites/Default", "GUI/Text Shader"];
     for (var i = 0; i < names.length; i++) {
@@ -1032,16 +1212,20 @@ function overlayMat(c) {
             if (names[i] !== "GUI/Text Shader") {
                 var hasZ = !!pickM(m, Mat, "HasProperty", 1, function (ps) { return ps[0].type.name === "System.String"; }).invoke(Il2Cpp.string("_ZTest"));
                 if (!hasZ) continue;
-                var kv = [["_ZTest", 8], ["_ZWrite", 0], ["_Cull", 0], ["_SrcBlend", 5], ["_DstBlend", 10]];
+                var kv = solid ? [["_ZTest", 4], ["_ZWrite", 1], ["_Cull", 2], ["_SrcBlend", 1], ["_DstBlend", 0]]
+                    : [["_ZTest", 8], ["_ZWrite", 0], ["_Cull", 0], ["_SrcBlend", 5], ["_DstBlend", 10]];
                 for (var k = 0; k < kv.length; k++) { try { setMatInt(m, Mat, kv[k][0], kv[k][1]); } catch (e) {} }
             }
             m.method("set_color").invoke(c);
-            try { m.method("set_renderQueue").invoke(4000); } catch (e) {}
+            try { m.method("set_renderQueue").invoke(solid ? 3000 : 4000); } catch (e) {}
             return m;
         } catch (e) {}
     }
     return null;
 }
+// a look nobody wears right now is garbage to the C# GC (the handle stops that) and to Unity's asset cleanup (32 = DontUnloadUnusedAsset)
+function espKeepMat(m) { if (m) { keep(m); try { m.method("set_hideFlags").invoke(32); } catch (e) {} } return m; }
+function espDropMats() { for (var k in espMats) { try { espMats[k].method("set_hideFlags").invoke(0); } catch (e) {} } }   // Unity frees them once nothing draws with them
 var espMatKey = "", espMatAt = 0;
 function palCol(name, a) { var c = name === "Rainbow" ? hsv(Date.now() / 4000 % 1) : ESP_PAL[name] || ESP_PAL.Cyan; return [c[0], c[1], c[2], a]; }
 function espInit() {
@@ -1050,13 +1234,14 @@ function espInit() {
     if (espMats && key === espMatKey) { espRainbow(now); return; }
     if (espMats && now - espMatAt < 400) return;
     espMatAt = now; espMatKey = key;
+    espDropMats();
     espMats = {
-        boxNormal: overlayMat(palCol(p.espColor, p.espAlpha)),
-        boxInfected: overlayMat(palCol(p.espInfColor, p.espAlpha)),
-        lineNormal: overlayMat(palCol(p.espColor, 0.85)),
-        lineInfected: overlayMat(palCol(p.espInfColor, 0.85)),
-        softNormal: overlayMat(palCol(p.espColor, 0.6)),
-        softInfected: overlayMat(palCol(p.espInfColor, 0.6)),
+        boxNormal: espKeepMat(overlayMat(palCol(p.espColor, p.espAlpha))),
+        boxInfected: espKeepMat(overlayMat(palCol(p.espInfColor, p.espAlpha))),
+        lineNormal: espKeepMat(overlayMat(palCol(p.espColor, 0.85))),
+        lineInfected: espKeepMat(overlayMat(palCol(p.espInfColor, 0.85))),
+        softNormal: espKeepMat(overlayMat(palCol(p.espColor, 0.6))),
+        softInfected: espKeepMat(overlayMat(palCol(p.espInfColor, 0.6))),
     };
     if (!espMats.boxNormal) log("esp: no through-wall shader found, esp will be depth tested");
 }
@@ -1069,9 +1254,18 @@ function espRainbow(now) {
         for (var k in ESP_KIND) { var m = espMats[k + c[0]]; if (m) m.method("set_color").invoke(palCol(c[1], ESP_KIND[k] || p.espAlpha)); }
     });
 }
-function mkEspObj(mat, kind) {
+// the Quest build left out the shader Unity's plain shapes use, so a new cube is invisible until it gets one of these
+var solidMats = {};
+function paint(go, c) {
+    safe("paint", function () {
+        var k = c.join(), m = solidMats[k] || (solidMats[k] = espKeepMat(overlayMat(c, true)));
+        if (!m) throw new Error("no usable shader");
+        getComp(go, G.Renderer).method("set_sharedMaterial").invoke(m);
+    });
+}
+function mkEspObj(mat, kind, solid) {
     var go = G.GameObject.method("CreatePrimitive").invoke(kind === undefined ? 3 : kind);
-    try { if (G.Collider) { var col = getComp(go, G.Collider); if (col) G.UObject.method("Destroy", 1).invoke(col); } } catch (e) {}
+    try { if (!solid && G.Collider) { var col = getComp(go, G.Collider); if (col) G.UObject.method("Destroy", 1).invoke(col); } } catch (e) {}
     if (mat) { try { getComp(go, G.Renderer).method("set_sharedMaterial").invoke(mat); } catch (e) {} }
     return { go: go, mat: mat, t: keep(go) && keep(tr(go)) };
 }
@@ -1118,7 +1312,7 @@ function espStep() {
     var any = p.espBoxes || p.espLines || p.espHeads || p.espSkeleton;
     var rigs = any ? otherRigs() : [];
     var ctx = rigs.length ? espCtx() : null;
-    var from = p.espLines && rigs.length ? pos3(G.rightHand) : null;
+    var from = p.espLines && rigs.length ? (p.espLineFrom === "Body" ? sub3(bodyPos(), [0, 0.2, 0]) : pos3(p.espLineFrom === "Left Hand" ? G.leftHand : G.rightHand)) : null;
     var nearest = -1;
     if (p.espLines && p.espNearest && rigs.length) {
         var head = myHead(), bd = Infinity;
@@ -1242,13 +1436,17 @@ function chamsStep() {
     if (!p.chams) { chamsRestore(); return; }
     if (Date.now() - chamsAt < 100) return;
     chamsAt = Date.now();
-    if (!guiShader) guiShader = core().class("UnityEngine.Shader").method("Find").invoke(Il2Cpp.string("GUI/Text Shader"));
+    if (!guiShader) keep(guiShader = core().class("UnityEngine.Shader").method("Find").invoke(Il2Cpp.string("GUI/Text Shader")));
     var rigs = otherRigs();
     var ctx = rigs.length ? espCtx() : null;
     for (var i = 0; i < rigs.length; i++) {
         var r = rigs[i], key = r.handle.toString();
         var mat = r.field("mainSkin").value.method("get_material").invoke();
-        if (!chamsOrig[key]) chamsOrig[key] = { mat: mat, shader: mat.method("get_shader").invoke() };
+        var was = chamsOrig[key];
+        if (!was || !was.mat.handle.equals(mat.handle)) {   // new player, or the game swapped the skin (tagged, frozen...)
+            was = chamsOrig[key] = { mat: mat, shader: mat.method("get_shader").invoke() };
+            keep(was.mat); keep(was.shader);
+        }
         mat.method("set_shader").invoke(guiShader);
         var col = espColOf({ inf: !!ctx.tag && isInfected(ctx.tag, rigNet(r)), role: modeRole(r, ctx) }, 0.9);
         mat.method("set_color").invoke(col);
@@ -1263,10 +1461,10 @@ var GUN = plugin.gun || { draw: function () {}, fired: function () {} }, gunTold
 if (!GUN.step) GUN.step = function (t) { if (t && !gunTold) { gunTold = true; notify("player guns need menu v1.12 or newer, update the menu", 6); } return null; };
 // aim like the menu's laser: straight out of the controller. the game's own hand sits and points a bit off from it
 function gunHand() { return (GUN.aim && GUN.aim(0.01)) || { from: pos3(G.rightHand), dir: fwdOf(tr(G.rightHand)) }; }
-var lastGunWarn = 0, gunRigMoved = false;
+var lastGunWarn = 0, gunRigMoved = false, gunBackAt = 0;
 var auraAt = 0, auraHit = {}, selfMoved = false, reachOn = false, coolOn = false;
 
-function gunRigBack() { if (gunRigMoved) { G.localRig.method("set_enabled").invoke(true); gunRigMoved = false; } }
+function gunRigBack() { if (gunRigMoved) { G.localRig.method("set_enabled").invoke(true); gunRigMoved = false; gunBackAt = Date.now(); } }
 // one lock for every gun that aims at players: trigger locks on and the line stays on them, wherever you aim, until you let go
 var lk = null;
 function lockStep() {
@@ -1286,8 +1484,13 @@ function missText() {
     var d = norm3(sub3(lk.aim, lk.from)), off = otherRigs().map(function (r) { return Math.acos(Math.max(-1, Math.min(1, dot3(d, norm3(sub3(rigPos(r), lk.from)))))) * 180 / Math.PI; });
     return "tag gun: nobody near the line, " + off.length + " players, closest " + (off.length ? Math.round(Math.min.apply(null, off)) + " degrees off" : "none");
 }
-// the host only counts a tag while it sees you within 6 m of the target (disassembled 1.1.155), and your moved rig takes a moment to
-// arrive there. so: ride over first, report after that, and stay until it counted, even when the trigger was only tapped
+// the host only counts a tag while your rig is within 6 m (times their size) of the target, and reports you ("extremely far tag") when it
+// isn't (disassembled 1.1.155). closer than 4.5 m your rig stays where it is. further away it goes under the floor below them, waits until
+// the host has seen it arrive, and stays until the tag counted, even when the trigger was only tapped
+function tagSpot(rig) {
+    var at = rigPos(rig), s = Math.min(1, opt(function () { return rig.method("get_scaleFactor").invoke(); }, 1));
+    return !gunRigMoved && len3(sub3(at, bodyPos())) < 4.5 * s ? null : sub3(at, [0, 3.5 * s, 0]);
+}
 var tagJob = null, tagSkip = {}, tagAllAt = 0;
 // tag everyone: the next player who isn't it yet. someone the host wouldn't count gets a break of 5 s
 function nextTag(now) {
@@ -1296,13 +1499,13 @@ function nextTag(now) {
     var mgr = tagManager();
     if (!mgr || !isInfected(mgr, localNet())) return null;
     var r = otherRigs().filter(function (r) { var n = rigNet(r); return n && !n.isNull() && !isInfected(mgr, n) && !(tagSkip[r.handle.toString()] > now); })[0];
-    return r ? { id: r.handle.toString(), at: now + 250, until: now + 2000, sent: 0 } : null;
+    return r ? { id: r.handle.toString(), at: now + 400, until: now + 2000, sent: 0 } : null;
 }
 function gunStep(now) {
     if (!p.tagGun && !p.tagAll) { tagJob = null; gunRigBack(); return; }
     if (lk && lk.locked) {
         var id = lk.hit.rig.handle.toString();
-        if (!tagJob || tagJob.id !== id) tagJob = { id: id, at: now + 250, until: 0, sent: 0 };
+        if (!tagJob || tagJob.id !== id) tagJob = { id: id, at: now + 400, until: 0, sent: 0 };
         tagJob.until = now + 2000;
     }
     if (lk && lk.pulled && !lk.locked) log(missText());
@@ -1319,9 +1522,14 @@ function gunStep(now) {
         if (!tagJob) gunRigBack();
         return;
     }
-    G.localRig.method("set_enabled").invoke(false);
-    tr(G.localRig).method("set_position").invoke(rigPos(rig));
-    gunRigMoved = true;
+    var spot = tagSpot(rig);
+    if (!spot) { if (!tagJob.sent) tagJob.at = Math.max(now, gunBackAt + 500); }   // the host may still see it on the way back
+    else {
+        if (!gunRigMoved) tagJob.at = now + 400;
+        G.localRig.method("set_enabled").invoke(false);
+        tr(G.localRig).method("set_position").invoke(spot);
+        gunRigMoved = true;
+    }
     if (now >= tagJob.at) { tagJob.at = now + 200; tagJob.sent++; reportTag(net, 1); GUN.fired(); }
 }
 function gunClear() {
@@ -1597,68 +1805,24 @@ function miscStep() {
 // ------------------------------------------------------------------------------------------
 // which physical button a mod listens to (side 0 = left, 1 = right)
 // ---------------------------------------------------------------------------
-// Gorilla Computer: custom start screen, black screen, and two extra pages.
-// Pages live in the Credits slot (MODS) and the Support slot (STATS) of the computer's
-// up/down list. Key presses are read with a passive Interceptor.attach on PressButton,
-// so the game's own handling is never replaced.
+// Gorilla Computer in the style of the PCVR mod GorillaComputer (github.com/struuct/GorillaComputer,
+// GPL: it works the same way, none of its code or pictures are in here).
+// Every computer gets its own text on top of the game's, so the two never overwrite each other.
+// Keys go to the game's own page code, which does the typing, joining and saving. Only the look is ours.
 // ---------------------------------------------------------------------------
-var ST_CREDITS = 10, ST_SUPPORT = 15, ST_STARTUP = 0;
-var KEY_OPT = { 14: 1, 15: 2, 16: 3, 43: 4 };
-var COMP_TOGGLES = [
-    ["fly", "Fly"], ["noclip", "No Clip"], ["espBoxes", "Box ESP"], ["espLines", "Tracers"],
-    ["nameTags", "Name Tags"], ["tagAura", "Tag Aura"], ["platforms", "Platforms"], ["longArms", "Long Arms"], ["invisible", "Invisible"],
-];
-var comp = { tickHook: null, inst: null, lastState: -1, logState: -2, applied: 0, hook: null, keys: [], cache: "", cacheKey: "", cacheAt: 0, matAt: 0, mats: null, matSaved: null, black: false, fps: 60, err: "" };
+var CK = { up: 10, down: 11, enter: 13, o1: 14, o2: 15, A: 17, D: 20, S: 35, W: 39 };   // GorillaKeyboardBindings: 0-9 are the digits
+var comp = { on: false, own: false, keys: [], terms: [], scenes: -1, scan: 0, scanAt: 0, at: 0, drawn: 0, pressed: 0, i: null, off: null, tint: null, st: -1, page: -1, sel: 0, shown: [], join: null, hook: null, writes: 0 };
 
 function cstr(v) { try { if (v === null || v === undefined) return ""; if (v.isNull && v.isNull()) return ""; return v.content !== undefined ? String(v.content) : String(v); } catch (e) { return ""; } }
 function compInst() { var i = cs().class("GorillaNetworking.GorillaComputer").field("instance").value; return (i && !i.isNull()) ? i : null; }
-var COMP_STATE_NAMES = ["Startup", "Color", "Name", "Turn", "Mic", "Room", "Queue", "Group", "Voice", "AutoMute", "Credits", "Visuals", "Time", "NameWarning", "Loading", "Support", "Troop", "KID", "Redemption", "Language", "Snake"];
-// the bridge hands enums back as objects, so Number() on them is NaN; dig the int out instead
-function enumNum(v) {
-    if (typeof v === "number") return v;
-    try { var f = v.field("value__").value; if (typeof f === "number") return f; } catch (e) {}
-    var t = String(v), n = parseInt(t, 10);
-    if (!isNaN(n)) return n;
-    var i = COMP_STATE_NAMES.indexOf(t.replace(/^.*\./, "").trim());
-    return i;
-}
-function compState(inst) { return enumNum(inst.method("get_currentState").invoke()); }
 function compColor() { return COMP_COLORS[p.compColor] || "#ffffff"; }
-
-function compHookOn(inst) {
-    if (comp.hook) return;
-    var addr = inst.class.method("PressButton").virtualAddress;
-    comp.hook = Interceptor.attach(addr, {
-        onEnter: function (args) {
-            try { comp.keys.push({ k: args[1].toInt32(), s: comp.lastState }); if (comp.keys.length > 20) comp.keys.shift(); } catch (e) {}
-        },
-    });
-}
-function compTickHookOn() {
-    if (comp.tickHook) return;
-    var addr = cs().class("GorillaNetworking.GorillaTextManager").method("PostTick").virtualAddress;
-    comp.tickHook = Interceptor.attach(addr, { onEnter: function () { try { compApply(); } catch (e) { comp.err = String(e); } } });
-}
-function compHookOff() {
-    if (comp.hook) { try { comp.hook.detach(); } catch (e) {} comp.hook = null; }
-    if (comp.tickHook) { try { comp.tickHook.detach(); } catch (e) {} comp.tickHook = null; }
-    comp.keys = []; comp.inst = null;
-}
-// also runs inside GorillaTextManager.PostTick, after the game has written its own text for that tick
-function compApply() {
-    var inst = comp.inst;
-    if (!inst || !p.compOn) return;
-    if (comp.cache) {
-        var gt = inst.field("screenText").value;
-        if (cstr(gt.field("currentText").value) !== comp.cache) { gt.method("Set").invoke(Il2Cpp.string(comp.cache)); comp.applied++; }
-    }
-    var fs = inst.field("functionSelectText").value;
-    var ft = cstr(fs.field("currentText").value);
-    if (ft) {
-        var nt = ft.replace(/CREDITS/gi, "MODS").replace(/SUPPORT/gi, "STATS");
-        if (nt !== ft) fs.method("Set").invoke(Il2Cpp.string(nt));
-    }
-}
+function compNum(i, name) { return i.handle.add(i.class.field(name).offset).readS32(); }   // enums come back as objects from the bridge, so read the number itself
+function compStr(i, name) { return cstr(i.field(name).value).replace(/[<>]/g, ""); }
+function cHi(s) { return "<color=" + compColor() + ">" + s + "</color>"; }
+function cGrey(s) { return "<color=#a6aac0>" + s + "</color>"; }
+function cRed(s) { return "<color=#ff6b6b>" + s + "</color>"; }
+function cGreen(s) { return "<color=#6bff95>" + s + "</color>"; }
+function cBig(n) { return String(n).replace(/\B(?=(\d{3})+$)/g, ","); }
 
 function netInfo() {
     var o = { room: "not in a room", n: 0, master: false };
@@ -1672,115 +1836,785 @@ function netInfo() {
     } catch (e) {}
     return o;
 }
+function compOnline() { return cBig(opt(function () { return Number(cs().class("NetworkSystem").field("Instance").value.method("GlobalPlayerCount").invoke()); }, 0)); }
 
-function compPage(st) {
-    var c = compColor(), hd = "<color=" + c + ">", e = "</color>", L = [];
-    var ni = netInfo();
-    if (st === ST_STARTUP) {
-        L.push(hd + p.compTitle + e);
-        L.push("");
-        L.push("room: " + ni.room);
-        L.push("players: " + ni.n + (ni.master ? "   (master)" : ""));
-        L.push("");
-        L.push(hd + p.compMsg + e);
-        L.push("");
-        L.push("press any key to begin");
-        return L.join("\n");
-    }
-    if (st === ST_CREDITS) {
-        L.push(hd + "MODS" + e + "  (press the number)");
-        L.push("");
-        for (var i = 0; i < COMP_TOGGLES.length; i++) {
-            var t = COMP_TOGGLES[i];
-            L.push((i + 1) + " " + t[1] + ": " + (p[t[0]] ? hd + "ON" + e : "off"));
+// W / S pick a line, A / D or a number change the page, ENTER uses it
+function compPick(n, k, enter) {
+    if (!n) return;
+    var s = Math.min(comp.sel, n - 1), pg = Math.floor(s / 10), pages = Math.ceil(n / 10);
+    if (k === CK.W) s = (s + n - 1) % n;
+    else if (k === CK.S) s = (s + 1) % n;
+    else if (k === CK.A) s = (pg + pages - 1) % pages * 10;
+    else if (k === CK.D) s = (pg + 1) % pages * 10;
+    else if (k <= 9) { if ((k + 9) % 10 < pages) s = (k + 9) % 10 * 10; }
+    else if (k === CK.enter) enter(s);
+    comp.sel = s;
+}
+function compList(n, row) {
+    var sel = Math.min(comp.sel, n - 1), a = Math.floor(sel / 10) * 10, L = [];
+    for (var j = a; j < Math.min(n, a + 10); j++) L.push(row(j) + (j === sel ? cHi("  <") : ""));
+    return L.join("\n") + "\n\n" + cGrey("Page " + (a / 10 + 1) + "/" + Math.ceil(n / 10));
+}
+
+var compModList = null;
+function compMods() { return compModList || (compModList = DEFS.filter(function (d) { return d.type === "bool" && !d.needs && d.key !== "compOn"; })); }
+
+function compFriendList() {
+    var be = cs().class("FriendBackendController").field("Instance").value;
+    var l = alive(be) ? be.method("get_FriendsList").invoke() : null;
+    return l && !l.isNull() ? l : null;
+}
+function compFriend(l, j) {
+    var o = { name: "?", raw: "", room: "", join: false }, f = l.method("get_Item").invoke(j), pr = f.isNull() ? null : f.method("get_Presence").invoke();
+    if (!pr || pr.isNull()) return o;
+    o.name = cstr(pr.method("get_UserName").invoke()).replace(/[<>]/g, "") || "?";
+    o.raw = cstr(pr.method("get_RoomId").invoke());
+    if (!o.raw) return o;
+    var pub = pr.handle.add(pr.class.field("<IsPublic>k__BackingField").offset), stump = o.raw[0] === "@", here = o.raw === netInfo().room;   // bool?: has a value, then the value
+    o.room = here ? "This room" : o.raw.replace("@", "").replace(/[<>]/g, "").toUpperCase();
+    o.join = !here && !stump && pub.readU8() === 1 && pub.add(1).readU8() === 1;
+    return o;
+}
+
+var COMP_REDEEM = ["", cRed("Invalid or expired code"), "Validating ...", cRed("Someone already claimed this code"), cRed("This code isn't active yet"), cRed("This code has run out"), cRed("You already have this"), cGreen("Code redeemed!")];
+// n: name, st: the game's own page, f: its key function (Process...State), tip: line on top, t: the text, key: extra key handling
+var COMP_PAGES = [
+    { n: "Room", st: 5, f: "Room", tip: "Type a code, ENTER joins it\nOPTION 1 leaves the room", key: function (i, k) {
+        if (k === CK.enter && compStr(i, "roomToJoin")) comp.join = { code: compStr(i, "roomToJoin"), at: Date.now() };
+        compSend(i, "Room", k);
+    }, t: function (i) {
+        var o = netInfo(), j = comp.join, bad = i.field("roomFull").value ? "This room is full" : i.field("roomNotAllowed").value ? "Can't join this room from here" : "";
+        if (j && (bad || o.room === j.code || Date.now() - j.at > 10000)) j = comp.join = null;
+        return ["Current room: " + cHi(o.n ? o.room : "Not in room"), "", o.n ? "Players in room: " + cHi(o.n) : "Players online: " + cHi(compOnline()), "", "Room to join: " + cHi(compStr(i, "roomToJoin")), "", bad ? cRed(bad) : j ? "Joining room ..." : ""];
+    } },
+    { n: "Name", st: 2, f: "Name", tip: "Type a name, ENTER saves it\nOPTION 1 turns name tags on or off", t: function (i) {
+        var tags = i.method("get_NametagsEnabled").invoke();
+        return ["Current name: " + cHi(compStr(i, "savedName")), "", "New name: " + cHi(compStr(i, "currentName")), "", "Name tags: " + (tags ? cGreen("On") : cRed("Off") + cGrey("  (needed to change your name)"))];
+    } },
+    { n: "Color", st: 1, f: "Color", tip: "OPTION 1-3 picks red, green or blue\n0-9 sets it", t: function (i) {
+        var at = compNum(i, "colorCursorLine"), L = [];
+        [["Red", "redValue"], ["Green", "greenValue"], ["Blue", "blueValue"]].forEach(function (c, j) { L.push(c[0] + ": " + cHi(Math.floor(Number(i.field(c[1]).value) * 9 + 0.01)) + (j === at ? cHi("  <") : ""), ""); });
+        return L;
+    } },
+    { n: "Turn", st: 3, f: "Turn", tip: "OPTION 1-3: snap, smooth or none\n0-9 sets the speed", t: function () {
+        var g = cs().class("UnityEngine.XR.Interaction.Toolkit.GorillaSnapTurn").method("get_CachedSnapTurnRef").invoke(), ok = alive(g);
+        return ["Turn type: " + cHi(ok ? compStr(g, "m_TurnType") : "?"), "", "Turn speed: " + cHi(ok ? g.field("m_TurnFactor").value : "?")];
+    } },
+    { n: "Queue", st: 6, f: "Queue", tip: "OPTION 1-3: default, minigames\nor competitive", t: function (i) {
+        return ["Queue: " + cHi(compStr(i, "currentQueue")), "", i.field("allowedInCompetitive").value ? "" : cGrey("Competitive is still locked")];
+    } },
+    { n: "Troop", st: 16, f: "Troop", tip: "Type a troop, ENTER joins it\nOPTION 1 troop queue, OPTION 2 leaves", t: function (i) {
+        var name = compStr(i, "troopName"), L;
+        if (name) {
+            var pop = Number(i.field("currentTroopPopulation").value), q = i.field("troopQueueActive").value;
+            return ["Current troop: " + cHi(name), "", q ? "Troop queue: " + cGreen("On") : "Troop queue: " + cGrey("Off"), "", q ? "Players in troop: " + cHi(pop < 0 ? "..." : Math.max(1, pop)) : ""];
         }
-        L.push("");
-        L.push("0 cycles the screen color");
-        return L.join("\n");
+        L = ["New troop: " + cHi(compStr(i, "troopToJoin")), ""];
+        var top = i.field("topTroops").value, n = top.isNull() ? 0 : Math.min(5, Number(top.method("get_Count").invoke()));
+        if (n) L.push("Top troops:");
+        for (var j = 0; j < n; j++) L.push(cGrey("#" + (j + 1)) + " " + cstr(top.method("get_Item").invoke(j)).replace(/[<>]/g, ""));
+        return L;
+    } },
+    { n: "Group", st: 7, f: "Group", tip: "1-3 picks the map\nENTER takes everyone there", t: function (i) {
+        var maps = i.method("get_allowedMapsToJoin").invoke(), at = Number(i.field("groupMapJoinIndex").value), L = [], n = maps.isNull() ? 0 : maps.length;
+        for (var j = 0; j < n; j++) L.push((j + 1) + " " + cstr(maps.get(j)).toUpperCase() + (j === Math.min(at, n - 1) ? cHi("  <") : ""));
+        var f = staticInstance(cs().class("GorillaTagScripts.FriendshipGroupDetection")), party = !!f && f.method("get_IsInParty").invoke();
+        return L.concat("", cGrey(party ? "Your party comes with you, everyone has to stand here." : netInfo().n > 1 ? "You go to a public room and bring everyone here with you." : "You go to a public room by yourself."));
+    } },
+    { n: "Friends", st: 5, own: true, tip: "W / S picks a friend, 0-9 changes the page\nENTER joins them", open: function () {
+        var fs = cs().class("FriendSystem").field("Instance").value;
+        if (alive(fs)) fs.method("RefreshFriendsList").invoke();
+    }, key: function (i, k) {
+        var l = compFriendList();
+        compPick(l ? Number(l.method("get_Count").invoke()) : 0, k, function (s) {
+            var f = compFriend(l, s);
+            if (!f.join) return;
+            i.field("roomToJoin").value = Il2Cpp.string(f.raw);
+            pnc().method("AttemptToJoinSpecificRoom").invoke(Il2Cpp.string(f.raw), 7);   // FriendStationPublic
+            notify("Joining " + f.name);
+        });
+    }, t: function () {
+        var l = compFriendList(), n = l ? Number(l.method("get_Count").invoke()) : 0;
+        if (!n) return ["No friends found", "", cGrey("Add some at a friend machine and they show up here")];
+        return [compList(n, function (j) { var f = compFriend(l, j); return f.name + ": " + (!f.room ? cGrey("Offline") : f.join ? cGreen(f.room) : f.room); })];
+    } },
+    { n: "Mic", st: 4, f: "Mic", tip: "OPTION 1-3: open mic, push to talk or mute\nENTER switches human and monke voices", key: function (i, k) {
+        if (k === CK.enter) compSend(i, "Voice", compStr(i, "voiceChatOn") === "TRUE" ? CK.o2 : CK.o1); else compSend(i, "Mic", k);
+    }, t: function (i) {
+        var v = compStr(i, "voiceChatOn"), m = compStr(i, "pttType");
+        return ["Voices: " + cHi(v === "TRUE" ? "HUMAN" : v === "FALSE" ? "MONKE" : v), "", "Microphone: " + cHi(m), "", m.indexOf("PUSH") === 0 ? cGrey("Works with any face button") : ""];
+    } },
+    { n: "Automod", st: 9, f: "AutoMute", tip: "OPTION 1-3: aggressive, moderate or off", t: function (i) {
+        return ["Automod: " + cHi(compStr(i, "autoMuteType")), "", cGrey("Mutes players when they join if lots of others have them muted.")];
+    } },
+    { n: "Modded", st: 5, own: true, tip: "OPTION 1 modded lobbies on or off\nOPTION 2 game mode, ENTER joins one", key: function (i, k) {
+        var names = Object.keys(MOD_MODES);
+        if (k === CK.o1) p.modded = !p.modded;
+        else if (k === CK.o2) p.modMode = names[(names.indexOf(p.modMode) + 1) % names.length];
+        else if (k === CK.enter) joinModded();
+    }, t: function () {
+        var room = modRoom();
+        return ["Modded lobbies: " + (p.modded ? cGreen("On") : cRed("Off")), "Game mode: " + cHi(p.modMode), "", room === null ? cGrey("Not in a lobby") : room ? cGreen("This lobby is modded") : cGrey("This lobby is a normal one")];
+    } },
+    { n: "Mods", st: 5, own: true, tip: "W / S picks a mod, A / D changes the page\nENTER turns it on or off", key: function (i, k) {
+        compPick(compMods().length, k, function (s) { var d = compMods()[s]; p[d.key] = !p[d.key]; });
+    }, t: function () {
+        return [compList(compMods().length, function (j) { var d = compMods()[j]; return (p[d.key] ? cGreen("E ") : cRed("D ")) + d.label; })];
+    } },
+    { n: "Items", st: 11, f: "Visuals", tip: "ENTER shows or hides particles\n0-9 sets the instrument volume", key: function (i, k) {
+        compSend(i, "Visuals", k === CK.enter ? (i.field("disableParticles").value ? CK.o1 : CK.o2) : k);
+    }, t: function (i) {
+        return ["Cosmetic particles: " + (i.field("disableParticles").value ? cRed("Hidden") : cGreen("Visible")), "", "Instrument volume: " + cHi(Math.ceil(Number(i.field("instrumentVolume").value) * 50 - 0.01))];
+    } },
+    { n: "Redeem", st: 18, f: "Redemption", tip: "Type your code\nENTER redeems it", t: function (i) {
+        return ["Code: " + cHi(compStr(i, "redemptionCode")), "", COMP_REDEEM[compNum(i, "redemptionResult")] || ""];
+    } },
+    { n: "Credits", st: 10, f: "Credits", tip: "W / S changes the page", key: function (i, k) {
+        var v = i.field("creditsView").value, n = Number(v.method("get_TotalPages").invoke());
+        if (n > 0 && (k === CK.W || k === CK.S || k === CK.enter)) v.field("currentPage").value = (Number(v.field("currentPage").value) + (k === CK.W ? n - 1 : 1)) % n;
+    }, t: function (i) { return [cstr(i.field("creditsView").value.method("GetScreenText").invoke())]; } },
+    { n: "Support", st: 15, f: "Support", tip: "ENTER shows your account info", open: function (i) { i.field("displaySupport").value = false; }, t: function (i) {
+        return i.field("displaySupport").value ? [cstr(i.field("screenText").value.field("currentText").value)] : [cRed("Don't show your account info to anyone except Another Axiom support."), "", cGrey("ENTER shows it anyway")];
+    } },
+];
+
+function compSend(i, f, k) { i.method("Process" + f + "State").invoke(k); i.method("UpdateScreen").invoke(); }
+function compAwake(i) { i.field("lastKeyPressTime").value = Number(core().class("UnityEngine.Time").method("get_time").invoke()); }   // or the game's screensaver takes over
+function compGo(i, st) { compAwake(i); i.method("SwitchState").invoke(st, true); i.method("UpdateScreen").invoke(); comp.st = st; }
+function compShown(i) {   // parental controls can take pages away
+    var f = i.field("_filteredStates").value, any = !f.isNull() && Number(f.method("get_Count").invoke()) > 0;
+    return COMP_PAGES.map(function (c, j) { return j; }).filter(function (j) { return COMP_PAGES[j].n === "Mods" || !any || !f.method("Contains").invoke(COMP_PAGES[j].st); });
+}
+function compOpen(i, page) {
+    comp.page = page; comp.sel = 0;
+    var c = COMP_PAGES[page];
+    if (c.open) c.open(i);
+    compGo(i, c.st);
+}
+function compKey(i, k) {
+    compAwake(i);
+    i.field("nameCheckRateLimited").value = false;
+    var sh = comp.shown = compShown(i), at = sh.indexOf(comp.page), c = COMP_PAGES[comp.page];
+    if (!sh.length) return;
+    if (at < 0) compOpen(i, sh[0]);
+    else if (k === CK.up || k === CK.down) compOpen(i, sh[(at + (k === CK.down ? 1 : sh.length - 1)) % sh.length]);
+    else if (c.key) c.key(i, k);
+    else compSend(i, c.f, k);
+}
+// while our screen is up the game doesn't get the keys itself, or it would type everything twice
+function compHookOn(i) {
+    if (comp.hook) return;
+    var addr = i.class.method("PressButton").virtualAddress, sig = ["pointer", "int", "pointer"], game = new NativeFunction(addr, "void", sig, { exceptions: "propagate" });
+    comp.cb = new NativeCallback(function (self, k, mi) {
+        if (comp.own) { if (comp.keys.length < 20) comp.keys.push(k); } else game(self, k, mi);
+    }, "void", sig);
+    Interceptor.replace(addr, comp.cb);
+    comp.hook = addr;
+}
+
+// ---- drawing: one unit is 2.5 mm on the glass, 0, 0 is its middle ----
+function compText(s, w, h, size, min) {
+    var go = newGO("vrfrida computer text"), tmp = addComp(go, tmpClass()), t = tr(go);   // the text brings its own transform, one taken before it is dead
+    t.method("SetParent", 2).invoke(s.t, false);
+    tmp.method("set_font").invoke(s.font);
+    tmp.method("set_alignment").invoke(257);   // top left
+    tmp.method("set_enableWordWrapping").invoke(true);
+    tmp.method("set_characterSpacing").invoke(-20); tmp.method("set_lineSpacing").invoke(30);
+    tmp.method("set_fontSize").invoke(size);
+    if (min) { tmp.method("set_fontSizeMin").invoke(min); tmp.method("set_fontSizeMax").invoke(size); tmp.method("set_enableAutoSizing").invoke(true); }
+    var o = { go: go, tmp: keep(tmp), t: keep(tmp.method("get_rectTransform").invoke()), txt: null };
+    keep(go);
+    o.t.method("set_pivot").invoke([0, 1]);
+    compRect(o, 0, 0, w, h);
+    return o;
+}
+function compRect(o, x, y, w, h) { o.t.method("set_sizeDelta").invoke([w, h]); o.t.method("set_localPosition").invoke([x, y, -0.4]); }
+function compPut(o, txt) { if (o.txt === txt) return; o.txt = txt; comp.writes++; o.tmp.method("set_text").invoke(Il2Cpp.string(txt)); }
+function compBox(s, name, order, x, y, w, h, r, c, ring) {
+    var o = tagPart(s, name, order);
+    if (o.mat) { opt(function () { setMatInt(o.mat, core().class("UnityEngine.Material"), "_ZTest", 4); }, 0); o.mat.method("set_renderQueue").invoke(2980 + order); }   // behind walls like the real screen, under its text
+    tagShape(o, x, w, h, r, ring || 0); tagTint(o, c);
+    o.t.method("set_localPosition").invoke([x, y, 0]);
+    return o;
+}
+// a box that goes from one colour at the top to another at the bottom, through its corner colours
+function compFade(s, x, y, w, h, g) {
+    var top = g[0].map(function (n, j) { return Math.max(n, g[1][j], 0.001); }), v = tagGeo(w, h, 3, 0).v;
+    compBox(s, "plate", 0, x, y, w, h, 3, top.concat(1));
+    var arr = Il2Cpp.array(core().class("UnityEngine.Color"), v.length), at = arr.elements.handle;
+    v.forEach(function (q, i) { var f = 0.5 - q[1] / h, e = at.add(i * 16); for (var j = 0; j < 3; j++) e.add(j * 4).writeFloat((g[0][j] + (g[1][j] - g[0][j]) * f) / top[j]); e.add(12).writeFloat(1); });
+    s.plate.mesh.method("set_colors").invoke(arr);
+}
+function compWall(s) {   // the glass is 252 x 141, a bit more goes under the slope of the frame so no green is left at the edges
+    if (s.wall === p.compWall) return;
+    s.wall = p.compWall;
+    compFade(s, 0, 0, 257, 144, COMP_WALLS[p.compWall] || COMP_WALLS.Night);
+}
+// making all of it at once would be a visible hitch on a Quest, so it's one piece per frame
+function compSkin(c) {
+    var rt = tr(c.ref), at = X(c.glass.method("get_bounds").invoke().field("m_Center").value), fwd = X(rt.method("get_forward").invoke());
+    var k = Number(tr(c.glass).method("get_lossyScale").invoke().field("x").value) * 0.0025, go = newGO("vrfrida computer");
+    var s = c.skin = { go: go, t: keep(go) && keep(tr(go)), font: c.ref.method("get_font").invoke(), barY: null };
+    s.t.method("SetPositionAndRotation", 2).invoke(sub3(at, mul3(fwd, 0.004)), rt.method("get_rotation").invoke());   // text faces backwards, so this is 4 mm out of the glass
+    s.t.method("set_localScale").invoke([k, k, k]);
+    s.t.method("SetParent", 2).invoke(rt.method("get_parent").invoke(), true);
+    setActive(s, false);
+    s.steps = [function () { setActive(s, true); compWall(s); },
+        function () { compBox(s, "edge", 1, -57, 0, 0.5, 122, 0.2, [1, 1, 1, 0.16]); },
+        function () { s.list = compText(s, 60, 130, 84); },
+        function () { s.tip = compText(s, 170, 24, 54); s.tip.tmp.method("set_color").invoke([1, 1, 1, 0.62]); compRect(s.tip, -50, 62, 170, 24); },
+        function () { s.body = compText(s, 164, 100, 88, 30); },
+        function () {   // how far apart the lines of the list are, for the bar behind the open page
+            var tall = function (t) { compPut(s.list, t); return Number(s.list.tmp.method("get_preferredHeight").invoke()); }, one = tall("A");
+            s.pitch = tall("A\nA") - one; s.first = one / 2; compPut(s.list, "");
+            compBox(s, "bar", 2, -88, 0, 58, s.pitch * 0.98, 3, [1, 1, 1, 1]);
+            compRect(s.list, -114, 62, 60, 130);
+        }];
+}
+function compBuild(c) {
+    try { if (!c.skin) compSkin(c); else c.skin.steps.shift()(); }
+    catch (e) { tagKill(c.skin || {}); c.skin = null; c.bad = true; log("computer: couldn't build the screen, the game's own stays: " + e); }
+}
+// ---- case colour: the same shape drawn once more over the real one. It multiplies what's there, so the shading stays ----
+function compCaseCol() {
+    if (p.compCase === "Match Text") return compRGB();
+    if (p.compCase === "Black") return [0.06, 0.06, 0.07];
+    return p.compCase === "Custom" ? p.compCaseCol.slice(0, 3) : palCol(p.compCase, 1).slice(0, 3);
+}
+function compRGB() { var h = compColor(); return [1, 3, 5].map(function (j) { return parseInt(h.substr(j, 2), 16) / 255; }); }
+function compCaseMat() {
+    var Mat = core().class("UnityEngine.Material"), m = overlayMat([1, 1, 1, 1], true);
+    if (!m || !pickM(m, Mat, "HasProperty", 1, function (ps) { return ps[0].type.name === "System.String"; }).invoke(Il2Cpp.string("_ZBias"))) throw new Error("no shader for the case");
+    [["_SrcBlend", 2], ["_DstBlend", 3], ["_ZWrite", 0], ["_ZTest", 4], ["_Cull", 2], ["_ZBias", -1]].forEach(function (q) { setMatInt(m, Mat, q[0], q[1]); });   // 2 x colour x what's there
+    m.method("set_renderQueue").invoke(2460);   // right after the solid things
+    return espKeepMat(m);
+}
+function compCases(now) {
+    if (p.compCase === "Original") { compCasesOff(); return; }
+    if (comp.noTint) return;
+    comp.noTint = true;   // only stays when something below fails, then it isn't tried again
+    var Filter = core().class("UnityEngine.MeshFilter"), left = comp.terms.filter(function (c) { return !c.cased; });
+    if (left.length) {
+        if (!comp.tint) comp.tint = compCaseMat();
+        if (!comp.shapes) comp.shapes = {};
+        // the shape comes from a computer that still has its own case, in some rooms it's melted into the walls
+        comp.terms.forEach(function (c) { c.parts.forEach(function (q) { var mf = !comp.shapes[q.name] && getComp(q.t.method("get_gameObject").invoke(), Filter), m = mf ? mf.method("get_sharedMesh").invoke() : null; if (alive(m)) comp.shapes[q.name] = keep(m); }); });
+        left.forEach(function (c) {
+            c.cased = true;
+            c.parts.forEach(function (q) {
+                var own = getComp(q.t.method("get_gameObject").invoke(), G.Renderer);
+                if (!comp.shapes[q.name] || (own && !own.method("get_enabled").invoke())) return;   // no case to colour here
+                var go = newGO("vrfrida case");
+                addComp(go, Filter).method("set_sharedMesh").invoke(comp.shapes[q.name]);
+                addComp(go, core().class("UnityEngine.MeshRenderer")).method("set_sharedMaterial").invoke(comp.tint);
+                tr(go).method("SetParent", 2).invoke(q.t, false);
+                c.box.push(keep(go));
+            });
+        });
     }
-    if (st === ST_SUPPORT) {
-        var bp = [0, 0, 0];
-        try { bp = bodyPos(); } catch (er) {}
-        var rigs = -1;
-        try { rigs = otherRigs().length; } catch (er) {}
-        L.push(hd + "STATS" + e);
-        L.push("");
-        L.push("fps: " + Math.round(comp.fps));
-        L.push("room: " + ni.room);
-        L.push("players: " + ni.n + "   others seen: " + rigs);
-        L.push("pos: " + bp[0].toFixed(1) + " " + bp[1].toFixed(1) + " " + bp[2].toFixed(1));
-        var on = 0; for (var k = 0; k < COMP_TOGGLES.length; k++) if (p[COMP_TOGGLES[k][0]]) on++;
-        L.push("mods on: " + on);
-        return L.join("\n");
+    comp.noTint = false;
+    compTint(now);
+}
+function compTint(now) {
+    comp.tintAt = now;
+    var col = compCaseCol(), key = col.map(function (n) { return n.toFixed(2); }).join();
+    if (key !== comp.tintKey) { comp.tintKey = key; comp.tint.method("set_color").invoke(col.concat(1)); }
+}
+function compCasesOff() { comp.terms.forEach(function (c) { if (c.cased) { c.box.forEach(destroyNow); c.box = []; c.cased = false; } }); }
+function compDraw(s, v) {
+    compWall(s); tagTint(s.bar, compRGB().concat(0.3));
+    if (s.start !== v.start) { s.start = v.start; if (v.start) compRect(s.body, -112, 59, 224, 122); else compRect(s.body, -50, 36, 164, 100); }
+    [s.list, s.tip, s.edge, s.bar].forEach(function (o) { setActive(o, !v.start); });
+    compPut(s.body, v.body);
+    if (v.start) { s.barY = null; return; }
+    compPut(s.list, v.list); compPut(s.tip, v.tip);
+    s.to = 62 - s.first - (v.row + 2) * s.pitch;
+}
+function compSlide(dt) {   // the bar glides to the page you opened, that only moves one object
+    comp.terms.forEach(function (c) {
+        var s = c.skin;
+        if (!s || !c.on || s.to === undefined || s.barY === s.to) return;
+        s.barY = s.barY === null || Math.abs(s.to - s.barY) < 0.1 ? s.to : s.barY + (s.to - s.barY) * Math.min(1, dt * 16);
+        s.bar.t.method("set_localPosition").invoke([-88, s.barY, 0]);
+    });
+}
+function compView(i) {
+    if (comp.page < 0) {
+        var d = new Date(), h = d.getHours(), m = d.getMinutes();
+        return { start: true, body: "<align=center>" + [cHi(p.compTitle), "", "<size=170%>" + (h % 12 || 12) + ":" + (m < 10 ? "0" : "") + m + (h < 12 ? " AM" : " PM") + "</size>",
+            ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][d.getDay()] + ", " + ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"][d.getMonth()] + " " + d.getDate(), "",
+            "Players Online: " + cHi(compOnline()) + " - Recent Bans: " + cHi(cBig(Number(i.field("usersBanned").value))), "", p.compMsg, "", cGrey("Press any key")].join("\n") };
     }
+    var body = cRed("This page doesn't work in this game version");
+    safe("computer page " + COMP_PAGES[comp.page].n, function () { body = COMP_PAGES[comp.page].t(i).join("\n"); });
+    var c = COMP_PAGES[comp.page], at = Math.max(0, comp.shown.indexOf(comp.page)), a = Math.floor(at / 8) * 8;
+    return { start: false, row: at - a, tip: c.tip, body: body,
+        list: cGrey("Page " + (a / 8 + 1) + "/" + Math.ceil(comp.shown.length / 8)) + "\n\n" + comp.shown.slice(a, a + 8).map(function (j) { return j === comp.page ? "> " + COMP_PAGES[j].n : cGrey(COMP_PAGES[j].n); }).join("\n") };
+}
+
+function compFind(now) {   // looking through the whole map takes a moment, so only once after a part of it loaded or went away
+    if (now < comp.scanAt) return;
+    comp.scanAt = now + 1000;
+    if (!comp.count) comp.count = core().class("UnityEngine.SceneManagement.SceneManager").method("get_sceneCount");
+    var n = Number(comp.count.invoke());
+    if (n !== comp.scenes) { comp.scan = comp.scenes < 0 ? now : now + 2000; comp.scenes = n; }
+    if (!comp.scan || now < comp.scan) return;
+    comp.scan = 0;
+    var cls = cs().class("GorillaComputerTerminal");
+    var arr = opt(function () { return pickM(G.UObject, G.UObject, "FindObjectsOfType", 2, function (ps) { return ps[0].type.name === "System.Type"; }).invoke(cls.type.object, true); }, null) || findObjs(cls);
+    for (var i = 0; arr && i < arr.length; i++) {
+        var t = arr.get(i), key = t.handle.toString();
+        if (comp.terms.some(function (c) { return c.key === key; })) continue;
+        var ref = t.field("myScreenText").value, fn = t.field("myFunctionText").value, glass = t.field("monitorMesh").value;
+        if (!alive(ref) || !alive(fn) || !alive(glass)) continue;
+        var parts = [], box = tr(glass).method("get_parent").invoke();
+        if (alive(box) && str(box.method("get_name").invoke()) === "monitor") {   // the stump's custom map computer has another shape
+            parts.push({ name: "monitor", t: keep(box) });
+            var kb = box.method("get_parent").invoke().method("Find").invoke(Il2Cpp.string("keyboard"));
+            if (alive(kb)) parts.push({ name: "keyboard", t: keep(kb) });
+        }
+        comp.terms.push({ key: key, term: keep(t), ref: keep(ref), glass: keep(glass), at: pos3(ref), on: false, skin: null, parts: parts, box: [], cased: false, close: false,
+            game: [ref, fn].map(function (o) { return keep(getComp(o.method("get_gameObject").invoke(), G.Renderer)); }) });
+    }
+}
+function compShow(c, on) {   // the game's text stays as it is, it just isn't drawn
+    if (c.on === on) return;
+    c.on = on;
+    c.game.forEach(function (r) { if (alive(r)) r.method("set_forceRenderingOff").invoke(on); });
+    setActive(c.skin, on);
+}
+function compRestore() {
+    comp.own = false; comp.on = false; comp.keys = [];
+    if (comp.hook) { Interceptor.revert(comp.hook); comp.hook = null; }
+    comp.terms = comp.terms.filter(function (c) { return alive(c.term); });
+    comp.terms.forEach(function (c) { if (c.skin) { compShow(c, false); tagKill(c.skin); } });
+    compCasesOff();
+    if (comp.tint) { destroyNow(comp.tint); comp.tint = null; comp.tintKey = ""; }
+    comp.terms = []; comp.scenes = -1; comp.scanAt = 0; comp.st = -1; comp.page = -1; comp.i = comp.shapes = null; comp.noTint = false;
+}
+function compGone(o) { return o.handle.add(comp.ptr).readPointer().isNull(); }   // same as alive(), without asking the game
+// the game's page number, or -1 while it shows a screen of its own. Only memory reads: this runs 4 times a second
+function compPeek() {
+    if (!comp.i || compGone(comp.i)) {
+        comp.ptr = G.UObject.field("m_CachedPtr").offset;
+        var i = comp.i = compInst(), at = function (n) { return i.class.field(n).offset; };
+        if (!i) return null;
+        comp.off = { st: at("currentComputerState"), init: at("initialized"), lim: at("limitOnlineScreens"), text: at("screenText"), fail: cs().class("GorillaNetworking.GorillaText").field("failedState").offset };
+    }
+    var h = comp.i.handle, o = comp.off;
+    if (!h.add(o.init).readU8()) return null;
+    var text = h.add(o.text).readPointer();
+    return { st: h.add(o.st).readS32(), ok: !h.add(o.lim).readU8() && !text.isNull() && !text.add(o.fail).readU8() };
+}
+function computerStep(dt, now) {
+    if (!p.compOn) { if (comp.on) compRestore(); return; }
+    compSlide(dt);
+    if (comp.tint && p.compCase === "Rainbow" && now - comp.tintAt > 50) compTint(now);
+    var job = comp.terms.filter(function (c) { return c.skin && c.skin.steps.length; })[0];
+    if (job) { compBuild(job); comp.at = comp.drawn = 0; return; }
+    if (!comp.keys.length && now - comp.at < 250) return;
+    comp.at = now;
+    var see = compPeek();
+    if (!see) return;
+    comp.on = true;
+    var i = comp.i, keys = comp.keys, was = comp.page;
+    comp.keys = [];
+    if (!comp.shown.length) comp.shown = compShown(i);
+    // the game's own start screen redraws an animation all the time, so it waits on the room page under ours
+    if (see.st === 0) { comp.page = -1; compGo(i, 5); }
+    else if (see.st !== comp.st) { comp.st = see.st; COMP_PAGES.forEach(function (c, j) { if (c.st === see.st && !c.own) comp.page = j; }); }
+    // ban and update messages, name warnings, snake and so on: the game's own screen
+    var ok = see.ok && COMP_PAGES.some(function (c) { return c.st === comp.st; });
+    if (ok && keys.length) { keys.forEach(function (k) { compKey(i, k); }); comp.pressed = now; comp.drawn = 0; }
+    if (comp.page !== was) comp.drawn = 0;
+    var then = compPeek();
+    if (!then || then.st !== comp.st) { comp.at = 0; return; }   // that key opened one of those, look again next frame
+    compFind(now);
+    var head = myHead(), near = [];
+    comp.terms = comp.terms.filter(function (c) {
+        if (compGone(c.term)) { comp.scenes = -1; return false; }
+        var d = len3(sub3(c.at, head)), close = ok && d < 8;
+        if (ok && !job && !c.skin && !c.bad && d < 16 && c.term.method("get_isActiveAndEnabled").invoke()) { job = c; compBuild(c); }
+        if (c.skin && !c.skin.steps.length) {
+            var blank = c.skin.body.txt === null;
+            compShow(c, ok);
+            if (close || (ok && blank)) near.push(c.skin);
+            if (blank) comp.drawn = 0;
+        }
+        if (close && !c.close) comp.drawn = 0;
+        c.close = close;
+        return true;
+    });
+    compHookOn(i);
+    comp.own = ok && comp.terms.some(function (c) { return c.on; });
+    safe("computer case", function () { compCases(now); });
+    // after a key things still come in from the server for a moment, else now and then is enough
+    if (near.length && now - comp.drawn >= (now - comp.pressed < 3000 ? 400 : 4000)) { comp.drawn = now; var v = compView(i); near.forEach(function (s) { compDraw(s, v); }); }
+}
+
+// ---------------------------------------------------------------------------
+// Leaderboards. The game keeps doing all the work: who's in which row, the buttons and their colours. Its text just isn't drawn, ours
+// stands in the same place, and the buttons get another mesh and materials. One unit is the game's own on that board, rows are 14 apart.
+// ---------------------------------------------------------------------------
+var LB_LOOK = ["lbWall", "lbWallCol", "lbAccent", "lbEdge", "lbFont", "lbSize", "lbNameCol", "lbNameCustom", "lbRows", "lbBtn", "lbBtnOff", "lbBtnOn", "lbBtnText", "lbStatus", "lbPlat", "lbFps", "lbDist", "lbCode", "lbHost"];
+// left, right, bottom, top of the screen, measured on each board of the map
+var LB_SCREENS = [["/Forest/", -121.7, 82.2, -136.5, 67.5], ["/GMM/", -127.1, 82.1, -132.2, 77.1], ["/VirtualStump", -131.3, 103.5, -153.2, 74.5], ["SelectLobby", -123.7, 86, -125.5, 74], ["/MonkeBlocks", -126.6, 79.5, -116.9, 79.1], ["", -121.7, 82.1, -132, 67.5]];
+// what the game writes on its buttons: where that button is, our word, our letter
+var LB_WORDS = { "MUTE": [6.6, "MUTE", "M"], "REPORT": [47.5, "REPORT", "R"], "HATE SPEECH": [32.5, "HATE", "H"], "TOXICITY": [47.5, "TOXIC", "T"], "CHEATING": [62.1, "CHEAT", "C"], "CANCEL": [76.9, "CANCEL", "X"] };
+var LB_BTNS = ["muteButton", "reportButton", "hateSpeechButton", "toxicityButton", "cheatingButton", "cancelButton", "muteForRoomButton", "kickButton", "banButton", "confirmRoomControlButton", "cancelRoomControlButton"];
+var LB_MATS = ["offMaterial", "onMaterial", "autoOnMaterial"];
+var lb = { list: [], at: 0, scanAt: 0, look: null, font: null, em: 0, fonts: {}, mats: null, cap: null, shape: null, off: null };
+
+function lbHide(o) { if (o && !o.isNull()) { keep(o); opt(function () { o.method("set_hideFlags").invoke(32); }, 0); } return o; }   // Unity frees what only we hold
+function lbFontLoad(name) {
+    var C = Il2Cpp.domain.assembly("Unity.TextMeshPro").image.class("TMPro.TMP_FontAsset"), path = LB_FONTS[name], abc = "";
+    for (var i = 32; i < 127; i++) abc += String.fromCharCode(i);
+    var ways = [function () { return C.method("CreateFontAsset", 7).invoke(Il2Cpp.string(path), 0, 64, 6, 4165, 1024, 1024); },   // 4165 = SDFAA
+        function () {
+            var F = Il2Cpp.domain.assembly("UnityEngine.TextRenderingModule").image.class("UnityEngine.Font"), f = F.alloc();
+            f.method(".ctor", 1).invoke(Il2Cpp.string(path));
+            return C.method("CreateFontAsset", 8).invoke(lbHide(f), 64, 6, 4165, 1024, 1024, 1, true);
+        }];
+    for (var w = 0; w < ways.length; w++) {
+        try {
+            var a = ways[w]();
+            if (!alive(a)) continue;
+            lbHide(a); lbHide(a.method("get_material").invoke()); lbHide(a.method("get_atlasTexture").invoke());
+            pickM(a, C, "TryAddCharacters", 2, function (ps) { return ps[0].type.name === "System.String"; }).invoke(Il2Cpp.string(abc), false);
+            if (Number(a.method("get_characterTable").invoke().method("get_Count").invoke()) > 60) return a;
+        } catch (e) { log("board font " + name + ", way " + (w + 1) + ": " + e); }
+    }
+    notify("The " + name + " font doesn't work here, using the game's", 4, "warn", "Leaderboards");
     return null;
 }
-
-function compKeys(inst) {
-    var q = comp.keys; comp.keys = [];
-    for (var i = 0; i < q.length; i++) {
-        var st = q[i].s, k = q[i].k;
-        if (st === ST_CREDITS) {
-            if (k >= 1 && k <= COMP_TOGGLES.length) { var key = COMP_TOGGLES[k - 1][0]; p[key] = !p[key]; comp.cacheKey = ""; }
-            else if (k === 0) { p.compColor = COMP_COLOR_NAMES[(COMP_COLOR_NAMES.indexOf(p.compColor) + 1) % COMP_COLOR_NAMES.length]; comp.cacheKey = ""; }
-        }
+function lbFont(b) {
+    if (lb.font) return;
+    if (p.lbFont !== "Game" && lb.fonts[p.lbFont] === undefined) lb.fonts[p.lbFont] = lbFontLoad(p.lbFont);
+    var own = lb.fonts[p.lbFont] || null;
+    lb.font = own || keep(b.text.method("get_font").invoke());
+    lb.gap = own ? 0 : Number(b.text.method("get_characterSpacing").invoke());
+    var i = lb.font.field("m_FaceInfo").value, n = function (k) { return Number(i.field(k).value); };
+    lb.em = n("m_PointSize") * 10 / ((n("m_CapLine") || n("m_AscentLine") * 0.7) * (n("m_Scale") || 1));   // the font size where a capital letter is one unit tall, so every font comes out equally big
+}
+// one block of text: x and the middle of its first line, how tall a capital letter is, and how wide it may get
+function lbText(b, name, center, x, y, z, cap, max, txt) {
+    var f = b.front, o = f.txt[name];
+    if (!o) {
+        if (!txt) return;
+        var go = newGO("vrfrida board text"), tmp = addComp(go, tmpClass());   // the text brings its own transform, one taken before it is dead
+        o = f.txt[name] = { go: go, tmp: keep(tmp), t: keep(tmp.method("get_rectTransform").invoke()), key: "" };
+        keep(go);
+        o.t.method("SetParent", 2).invoke(f.t, false);
+        o.t.method("set_pivot").invoke([center ? 0.5 : 0, 0.5]); o.t.method("set_sizeDelta").invoke([200, 10]);
+        tmp.method("set_enableWordWrapping").invoke(false);
+        tmp.method("set_alignment").invoke(center ? 2050 : 2049);   // the first line stands on the middle of the box, whatever the font
     }
+    var key = [lb.n, x, y, cap, max, txt].join("|");
+    if (o.key === key) return;
+    o.key = key;
+    if (o.font !== lb.n) { o.font = lb.n; o.tmp.method("set_font").invoke(lb.font); o.tmp.method("set_characterSpacing").invoke(lb.gap); }
+    o.tmp.method("set_fontSize").invoke(lb.em * cap);
+    o.tmp.method("set_text").invoke(Il2Cpp.string(txt));
+    var w = txt ? Number(o.tmp.method("get_preferredWidth").invoke()) : 0;
+    if (w > max) { cap *= max / w; o.tmp.method("set_fontSize").invoke(lb.em * cap); }
+    o.t.method("set_localPosition").invoke([x, y - cap / 2, z]);
+}
+function lbMesh(mesh, v, idx, col) {   // points, triangles, a colour per point
+    var put = function (klass, n, list) { var a = Il2Cpp.array(klass, list.length / n); a.elements.handle.writeByteArray(new Float32Array(list).buffer); return a; }, flat = function (l) { return Array.prototype.concat.apply([], l); };
+    mesh.method("Clear", 0).invoke();
+    if (!v.length) return;
+    mesh.method("set_vertices").invoke(put(G.Vector3, 3, flat(v)));
+    mesh.method("set_colors").invoke(put(core().class("UnityEngine.Color"), 4, flat(col)));
+    var t = Il2Cpp.array(Il2Cpp.corlib.class("System.Int32"), idx.length);
+    t.elements.handle.writeByteArray(new Int32Array(idx).buffer);
+    mesh.method("set_triangles").invoke(t);
+    mesh.method("RecalculateBounds", 0).invoke();
+}
+// a key cap as big as the game's cube: a flat front, a slope lit from above and darker sides. The front looks at -z
+function lbCap(shape) {
+    var s = LB_SHAPES[shape], pts = [], v = [], idx = [], col = [];
+    if (Array.isArray(s)) pts = roundPts(s[0], s[1], s[2]);
+    else for (var i = 0; i < 48; i++) { var a = Math.PI / 2 - i * Math.PI / 24, r = s(a); pts.push([Math.cos(a) * r, Math.sin(a) * r]); }
+    var n = pts.length, ring = function (k, z, shade) { pts.forEach(function (q) { var c = shade(q[1] * 2); v.push([q[0] * k, q[1] * k, z]); col.push([c, c, c, 1]); }); };
+    var front = function (y) { return 0.93 + 0.05 * y; }, slope = function (y) { return 0.76 + 0.24 * y; }, side = function (y) { return 0.5 + 0.12 * y; };
+    ring(0.86, -0.5, front); ring(0.86, -0.5, slope); ring(1, -0.42, slope); ring(1, -0.42, side); ring(1, 0.05, side);
+    v.push([0, 0, -0.5]); col.push([0.93, 0.93, 0.93, 1]);
+    for (var j = 0; j < n; j++) {
+        var k = (j + 1) % n;
+        idx.push(5 * n, j, k);
+        [1, 3].forEach(function (q) { idx.push(q * n + j, (q + 1) * n + j, (q + 1) * n + k, q * n + j, (q + 1) * n + k, q * n + k); });
+    }
+    return { v: v, i: idx, c: col };
+}
+function lbButtonLook() {
+    if (p.lbBtn === "Original") return;
+    if (!lb.mats) {
+        lb.mats = LB_MATS.map(function () { var m = lbHide(overlayMat([1, 1, 1, 1], true)); m.method("set_renderQueue").invoke(2450); return m; });
+        lb.cap = lbHide(core().class("UnityEngine.Mesh").new());
+    }
+    var a = p.lbBtnOff.slice(0, 3), c = p.lbBtnOn.slice(0, 3);
+    [a, c, a.map(function (n, j) { return (n + c[j]) / 2; })].forEach(function (q, j) { lb.mats[j].method("set_color").invoke(q.concat(1)); });   // auto mute is halfway
+    if (lb.shape !== p.lbBtn) { lb.shape = p.lbBtn; var g = lbCap(p.lbBtn); lbMesh(lb.cap, g.v, g.i, g.c); }
+}
+function lbButtonPaint(q, mats) { getComp(q.method("get_gameObject").invoke(), G.Renderer).method("set_sharedMaterial").invoke(mats[q.field("isOn").value ? 1 : q.field("isAutoOn").value ? 2 : 0]); }
+function lbButtons(L) {   // gives one row's buttons our shape. The game picks the material itself, so on and off keep working
+    if (L.was || p.lbBtn === "Original") return;
+    L.was = [];
+    var B = cs().class("GorillaPlayerLineButton"), F = core().class("UnityEngine.MeshFilter");
+    LB_BTNS.forEach(function (n) {
+        var q = L.o.field(n).value;
+        if (!alive(q)) return;
+        if (q.class.name === "GameObject") q = getComp(q, B);
+        var mf = q && getComp(q.method("get_gameObject").invoke(), F);
+        if (!mf) return;
+        L.was.push({ q: keep(q), mf: keep(mf), mesh: lbHide(mf.method("get_sharedMesh").invoke()), mats: LB_MATS.map(function (m) { return lbHide(q.field(m).value); }) });
+        mf.method("set_sharedMesh").invoke(lb.cap);
+        LB_MATS.forEach(function (m, j) { q.field(m).value = lb.mats[j]; });
+        lbButtonPaint(q, lb.mats);
+    });
+}
+function lbButtonsBack(b) {
+    b.lines.forEach(function (L) {
+        (L.was || []).forEach(function (w) {
+            if (!alive(w.q)) return;
+            w.mf.method("set_sharedMesh").invoke(w.mesh);
+            LB_MATS.forEach(function (m, j) { w.q.field(m).value = w.mats[j]; });
+            lbButtonPaint(w.q, w.mats);
+        });
+        L.was = null;
+    });
 }
 
-function compMaterials(inst, on) {
-    var rend = inst.field("computerScreenRenderer").value;
-    if (!rend || rend.isNull()) return;
-    var arr = rend.method("get_sharedMaterials").invoke();
-    var n = arr.length;
-    if (on) {
-        if (!comp.matSaved) {
-            comp.matSaved = [];
-            for (var i = 0; i < n; i++) {
-                var m = arr.get(i), c = m.method("get_color").invoke();
-                comp.matSaved.push({ r: c.field("r").value, g: c.field("g").value, b: c.field("b").value, a: c.field("a").value });
-            }
-        }
-        for (var j = 0; j < n; j++) {
-            var mm = arr.get(j);
-            mm.method("set_color").invoke([0, 0, 0, 1]);
-            try { mm.method("SetColor", 2).invoke(Il2Cpp.string("_BaseColor"), [0, 0, 0, 1]); } catch (e) {}
-        }
-        comp.black = true;
-    } else if (comp.black && comp.matSaved) {
-        for (var k = 0; k < n && k < comp.matSaved.length; k++) {
-            var s = comp.matSaved[k];
-            arr.get(k).method("set_color").invoke([s.r, s.g, s.b, s.a]);
-        }
-        comp.black = false; comp.matSaved = null;
+function lbFind() {   // the game keeps a list of the boards that are switched on
+    var list = cs().class("GorillaScoreboardTotalUpdater").field("allScoreboards").value, n = list && !list.isNull() ? Number(list.method("get_Count").invoke()) : 0, seen = {};
+    for (var i = 0; i < n; i++) {
+        var o = list.method("get_Item").invoke(i), key = o.handle.toString();
+        seen[key] = 1;
+        if (lb.list.some(function (b) { return b.key === key; })) continue;
+        var path = "", t = tr(o);
+        for (var u = t; u && !u.isNull(); u = u.method("get_parent").invoke()) path = "/" + str(u.method("get_name").invoke()) + path;
+        var text = o.field("boardText").value, btn = o.field("buttonText").value, rows = o.field("linesParent").value;
+        if (path.indexOf("/MetaReporting/") >= 0 || !alive(text) || !alive(btn) || !alive(rows)) { lb.list.push({ key: key, o: keep(o), bad: true }); continue; }
+        lb.off = lb.off || text.class.field("m_text").offset;
+        lb.list.push({ key: key, o: keep(o), t: keep(t), left: keep(tr(o.field("leftPanel").value)), rowsT: keep(tr(rows)), text: keep(text), btn: keep(btn), at: pos3(text), d: 1e9, live: false, lines: null, job: null, next: 0,
+            game: [text, btn].map(function (q) { return keep(getComp(q.method("get_gameObject").invoke(), G.Renderer)); }), swatches: opt(function () { return keep(getComp(rows, Il2Cpp.domain.assembly("UnityEngine.UIModule").image.class("UnityEngine.Canvas"))); }, null),
+            screen: LB_SCREENS.filter(function (q) { return path.indexOf(q[0]) >= 0; })[0] });
     }
+    lb.list = lb.list.filter(function (b) { b.on = !!seen[b.key]; if (!lbGone(b)) return true; undo(function () { lbOff(b); }); return false; });
+}
+function lbGone(b) { return [b.o, b.text].some(function (o) { return o && o.handle.add(lb.ptr || (lb.ptr = G.UObject.field("m_CachedPtr").offset)).readPointer().isNull(); }); }   // same as alive(), without asking the game
+function lbRoot(parent) {
+    var go = newGO("vrfrida board"), o = { go: go, t: keep(go) && keep(tr(go)), txt: {} };
+    o.t.method("SetParent", 2).invoke(parent, false);
+    o.t.method("set_localPosition").invoke([0, 0, -0.5]);   // just in front of the game's screen
+    return o;
+}
+function lbShow(b, on) {   // forceRenderingOff stays off when the game switches its text on again
+    b.game.forEach(function (r, i) { if (alive(r)) r.method("set_forceRenderingOff").invoke(on && (!i || b.known)); });
+    if (alive(b.swatches)) b.swatches.method("set_enabled").invoke(!on);
+}
+function lbPlate(b) {
+    var q = b.screen, w = q[2] - q[1] + 2, h = q[4] - q[3] + 2, x = (q[1] + q[2]) / 2, y = (q[3] + q[4]) / 2, f = b.back, c = p.lbWallCol.slice(0, 3);
+    if (p.lbWall !== "Original") compFade(f, x, y, w, h, p.lbWall === "Custom" ? [c, c.map(function (n) { return n * 0.4; })] : COMP_WALLS[p.lbWall] || COMP_WALLS.Night);
+    if (f.plate) setActive(f.plate, p.lbWall !== "Original");
+    if (p.lbEdge) compBox(f, "edge", 1, x, y, w - 7, h - 7, 7, p.lbAccent.slice(0, 3).concat(0.85), 0.9);
+    if (f.edge) setActive(f.edge, p.lbEdge);
+}
+function lbBuild(b) {
+    b.back = lbRoot(b.t); b.front = lbRoot(b.left);
+    b.lines = [];
+    var l = b.o.field("lines").value, n = Number(l.method("get_Count").invoke());
+    for (var i = 0; i < n; i++) b.lines.push({ o: keep(l.method("get_Item").invoke(i)), was: null });
+    b.paint = true;
+}
+function lbPtr(o) { return o.handle.add(lb.off).readPointer(); }
+function lbPlain(t) { return t.replace(/<[^>]*>/g, "").replace(/[<>]/g, "").trim(); }
+// reads what the game wrote: the last lines are the players, in the order of the rows that are switched on
+function lbStart(b) {
+    var P = lbPtr(b.text), Q = lbPtr(b.btn), all = modText(P, 8192).split("\n"), btn = modText(Q, 8192).split("\n"), on = [];
+    b.P = P.toString(); b.Q = Q.toString(); b.redo = false;
+    b.lines.forEach(function (L, i) { if (L.o.method("IsLineActive").invoke() && L.o.method("IsPlayerInRoom").invoke()) on.push(i); });
+    var names = all.slice(all.length === on.length + 2 ? 2 : -on.length), s = X(b.rowsT.method("get_localScale").invoke()), at = X(b.rowsT.method("get_localPosition").invoke());
+    b.job = { i: 0, head: lbPlain(all[0] || ""), sy: s[1], y: at[1], mgr: tagManager(), ctx: espCtx(), rows: on.map(function (i, k) {
+        return { i: i, name: lbPlain(names[k] || ""), words: (btn[k] || "").split(/ {2,}/).map(lbPlain).filter(Boolean) };
+    }) };
+}
+function lbReadable(c) { var l = c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11, f = l < 0.42 ? (0.42 - l) / (1 - l) : 0; return c.map(function (n) { return n + (1 - n) * f; }); }   // dark red and brown names, lighter
+function lbRow(b, r) {
+    var L = b.lines[r.i], net = L.o.field("linePlayer").value, rig = L.o.field("playerVRRig").value, bits = [];
+    lbButtons(L);
+    r.col = r.card = [1, 1, 1]; r.bits = bits;
+    if (!alive(rig) || !net || net.isNull()) return;
+    var inf = b.job.mgr ? isInfected(b.job.mgr, net) : false, role = modeRole(rig, b.job.ctx), me = rig.handle.equals(G.localRig.handle);
+    r.col = lbReadable(tagCol(p.lbNameCol, p.lbNameCustom, rig, inf, role));
+    r.card = tagCol(p.lbStatus && (role || inf) ? "Status" : "Their Colour", null, rig, inf, role);   // the colour square showed lava too
+    if (p.lbStatus && (role || inf)) bits.push("<color=" + hex(role ? role.col : [1, 0.4, 0.4]) + ">" + (role ? role.txt : "TAGGED") + "</color>");
+    if (p.lbPlat) { var f = netPlat(net); if (f !== "?") bits.push(f.toUpperCase()); }
+    if (p.lbHost && opt(function () { return !!net.method("get_IsMasterClient").invoke(); }, false)) bits.push("HOST");
+    if (p.lbFps && !me) bits.push(rigFps(rig) + " FPS");
+    if (p.lbDist && !me) bits.push(Math.round(len3(sub3(rigPos(rig), myHead()))) + "M");
+    if (p.lbCode) bits.push(opt(function () { var c = rig.field("playerColor").value; return ["r", "g", "b"].map(function (k) { return Math.round(Number(c.field(k).value) * 9); }).join(" "); }, "?"));
+}
+function lbDraw(b) {
+    var J = b.job, f = b.front, pitch = 14 * J.sy, y = function (i) { return J.y + J.sy * (35 - 14 * i); }, size = p.lbSize / 100, cap = Math.min(7.2 * size, pitch * 0.62), last = -1;
+    var none = { name: "", col: [1, 1, 1], bits: [] }, by = {}; J.rows.forEach(function (r) { by[r.i] = r; last = Math.max(last, r.i); });
+    var each = function (fn) { var out = []; for (var i = 0; i <= last; i++) out.push(fn(by[i] || none)); return out; }, high = function (n) { return "<line-height=" + Math.round(n * 100) / 10 + ">"; };   // ten of its units are one of ours
+    var info = p.lbStatus || p.lbPlat || p.lbFps || p.lbDist || p.lbCode || p.lbHost, acc = "<color=" + hex(p.lbAccent) + ">", words = p.lbBtnText === "Words";
+    var title = function (x, t) { return "<pos=" + Math.round((x + 110 - t.length * 2.1) * 10) + ">" + t; };
+    lbText(b, "head", false, -110, 58, 0, 6.2 * size, 181, high(11.5) + acc + J.head.replace(/ {2,}/g, "  ") + "</color>\n<color=#a6aac0><size=75%>PLAYER" + (info ? title(-32, "INFO") : "") + (words ? "" : title(6.6, "MUTE") + title(47.5, "REPORT")) + "</size></color>");
+    lbText(b, "names", false, -109, y(0), 0, cap, info ? 63 : 87, high(pitch) + each(function (r) { return "<color=" + hex(r.col) + ">" + r.name + "</color>"; }).join("\n"));
+    // the info goes where the colour square was: one line per player, or two small ones
+    var two = J.rows.some(function (r) { return r.bits.length > 1; }), step = two ? pitch * 0.44 : pitch;
+    var small = function (l) { var t = l.join(" "), n = lbPlain(t).length; return n > 7 ? "<size=" + Math.round(700 / n) + "%>" + t + "</size>" : t; };   // only a long line gets smaller
+    lbText(b, "info", true, -31, y(0) + (two ? step / 2 : 0), 0, Math.min((two ? 4 : 4.6) * size, step * 0.66), 24, info ? "<color=#d5d8ea>" + each(function (r) {
+        if (!two) return high(pitch) + small(r.bits);
+        var n = Math.ceil(r.bits.length / 2), a = small(r.bits.slice(0, n));
+        if (r.bits.length === 1) a = "<voffset=" + Math.round(step * -50) / 10 + ">" + a + "</voffset>";   // alone in its row: in the middle
+        return high(step) + a + "\n" + high(pitch - step) + small(r.bits.slice(n));
+    }).join("\n") : "");
+    lbRows(b, J, pitch, y);
+    // the words on the buttons, one block for each column of them
+    var known = J.rows.every(function (r) { return r.words.every(function (w) { return LB_WORDS[w]; }); }), c = p.lbBtnOff, ink = c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11 > 0.5 ? "<color=#17131f>" : "<color=#ffffff>", cols = {};
+    J.rows.forEach(function (r) { r.words.forEach(function (w) { if (known && p.lbBtnText !== "None") (cols[LB_WORDS[w][0]] = cols[LB_WORDS[w][0]] || {})[r.i] = LB_WORDS[w][words ? 1 : 2]; }); });
+    Object.keys(LB_WORDS).forEach(function (w) {
+        var x = LB_WORDS[w][0], q = cols[x];
+        lbText(b, "b" + x, true, x, y(0), -5.9, Math.min(words ? 2.6 : 5.4, pitch * 0.4), 10.4, q ? high(pitch) + ink + each(function (r) { return q[r.i] || ""; }).join("\n") : "");
+    });
+    b.known = known;
+    if (alive(b.game[1])) b.game[1].method("set_forceRenderingOff").invoke(known);   // room controls have words of their own, those stay the game's
+}
+function lbRows(b, J, pitch, y) {
+    var s = p.lbRows, v = [], idx = [], col = [], f = b.front, h = pitch * 0.88;
+    var add = function (x, yy, w, hh, r, c) { var g = tagGeo(w, hh, r, 0), n = v.length; g.v.forEach(function (q) { v.push([q[0] + x, q[1] + yy, 0]); col.push(c); }); g.i.forEach(function (i) { idx.push(n + i); }); };
+    J.rows.forEach(function (r) {
+        if (s.indexOf("Cards") === 0) add(-19.5, y(r.i), 191, h, h * 0.28, r.card.concat(0.17));
+        if (s === "Stripes" && r.i % 2 === 0) add(-19.5, y(r.i), 191, pitch, 1, [1, 1, 1, 0.08]);
+        if (s.indexOf("Bars") >= 0) add(-112, y(r.i), 1.9, h * 0.62, 0.95, r.card.concat(1));
+    });
+    var key = JSON.stringify([v.length, J.sy, J.y, J.rows.map(function (r) { return [r.i, r.card.map(function (n) { return n.toFixed(2); })]; }), s]);
+    if (b.rowsKey === key) return;
+    b.rowsKey = key;
+    var o = tagPart(f, "rows", 0);
+    if (!b.rowsUp) { b.rowsUp = true; o.t.method("set_localPosition").invoke([0, 0, 0]); opt(function () { setMatInt(o.mat, core().class("UnityEngine.Material"), "_ZTest", 4); }, 0); o.mat.method("set_renderQueue").invoke(2985); }
+    lbMesh(o.mesh, v, idx, col);
+}
+function lbOff(b) {   // the game's board as it was
+    if (!b.back) return;
+    var there = alive(b.o);
+    if (there) { undo(function () { lbButtonsBack(b); }); undo(function () { lbShow(b, false); }); }
+    [b.back, b.front].forEach(function (f) { if (!f) return; for (var k in f.txt) destroyNow(f.txt[k].go); tagKill(f); });
+    b.back = b.front = null; b.shown = false; b.rowsKey = ""; b.rowsUp = false; b.job = null;
+}
+function lbClear() {
+    lb.list.forEach(lbOff);
+    lb.list = []; lb.look = null; lb.at = lb.scanAt = 0;
+}
+// one small piece of work, true when there was one
+function lbWork(b, now) {
+    if (!b.on || b.bad || b.d > 60 || lbGone(b)) return false;
+    try {
+        if (!b.back) { lbBuild(b); return true; }
+        if (b.paint) { b.paint = false; lbPlate(b); if (p.lbBtn === "Original") lbButtonsBack(b); return true; }
+        if (b.job) {
+            if (b.job.i < b.job.rows.length) { lbRow(b, b.job.rows[b.job.i++]); return true; }
+            lbFont(b); lbDraw(b); b.job = null; b.next = now + 500;
+            if (!b.shown) { b.shown = true; lbShow(b, true); }
+            return true;
+        }
+        if (!b.live) return false;
+        // new text from the game right away, colours and fps twice a second when you're close enough to read them
+        if (!b.redo && lbPtr(b.text).toString() === b.P && lbPtr(b.btn).toString() === b.Q && (b.d > 12 || now < b.next)) return false;
+        lbStart(b);
+    } catch (e) { b.bad = true; log("leaderboard: the game's own stays: " + e); undo(function () { lbOff(b); }); }
+    return true;
+}
+function boardsStep(now) {
+    if (!p.lbOn) { if (lb.list.length) lbClear(); return; }
+    if (now >= lb.at) {
+        lb.at = now + 250;
+        var look = LB_LOOK.map(function (k) { return String(p[k]); }).join("|");
+        if (look !== lb.look) { lb.look = look; lb.font = null; lb.n = (lb.n || 0) + 1; lbButtonLook(); lb.list.forEach(function (b) { b.paint = b.redo = true; }); }
+        if (now >= lb.scanAt) { lb.scanAt = now + 1000; lbFind(); }
+        var head = myHead();
+        lb.list.forEach(function (b) {
+            if (b.bad || !b.on || lbGone(b)) return;
+            b.d = len3(sub3(b.at, head));
+            var live = !!b.text.method("get_enabled").invoke();   // off while you're in no room
+            if (b.front) setActive(b.front, live);
+            if (live && !b.live) b.redo = true;
+            b.live = live;
+        });
+    }
+    for (var i = 0; i < lb.list.length; i++) if (lbWork(lb.list[i], now)) return;
 }
 
-function compRestore() {
-    compHookOff();
-    try { var inst = compInst(); if (inst && comp.black) compMaterials(inst, false); } catch (e) {}
-    comp.cache = ""; comp.cacheKey = "";
+// ---------------------------------------------------------------------------
+// Modded lobbies, the same ones Utilla makes on PC. A lobby is called "map;queue;mode;..." and the game only finds lobbies with
+// exactly the name it looks for, so "MODDED_" in front of the mode keeps modded players among themselves. The game itself has to
+// keep reading the plain mode, or it wouldn't know what to play. Both sides only change what goes into the game's function.
+// ---------------------------------------------------------------------------
+var mod = { hooks: [], str: {}, modes: {}, at: 0, room: null, failed: false };
+function modStr(t) { return (mod.str[t] || (mod.str[t] = keep(Il2Cpp.string(t)))).handle; }
+function modText(s, max) { var n = s.isNull() ? 0 : s.add(0x10).readS32(); return n > 0 && n < (max || 512) ? s.add(0x14).readUtf16String(n) : ""; }
+function modName(mode) {   // what a mode is called in a modded lobby, null = leave it alone (ranked, or already done)
+    if (!mode || mode === "InfectionCompetitive" || mode.indexOf("MODDED_") === 0) return null;
+    var want = MOD_MODES[p.modMode];
+    return "MODDED_" + (want && mod.modes[want] ? want : mode);
 }
-
-function computerStep(dt, now) {
-    if (dt > 0) comp.fps = comp.fps * 0.9 + (1 / dt) * 0.1;
-    if (!p.compOn) { if (comp.hook || comp.tickHook || comp.black) compRestore(); return; }
-    var inst = compInst();
-    if (!inst) return;
-    compHookOn(inst);
-    compKeys(inst);
-
-    if (p.compBlack && now - comp.matAt > 500) { comp.matAt = now; compMaterials(inst, true); }
-    else if (!p.compBlack && comp.black) compMaterials(inst, false);
-
-    var st = compState(inst);
-    comp.lastState = st; comp.inst = inst;
-    if (String(st) !== String(comp.logState)) { comp.logState = st; log("computer: page " + st + " (" + (COMP_STATE_NAMES[st] || "?") + ")"); }
-    try { compTickHookOn(); } catch (e) { if (!comp.err) { comp.err = "tick hook: " + e; log("computer: " + comp.err); } }
-    var key = st + "|" + p.compColor + "|" + p.compTitle + "|" + p.compMsg;
-    if (key !== comp.cacheKey || now - comp.cacheAt > 250) {
-        comp.cache = compPage(st); comp.cacheKey = key; comp.cacheAt = now;
+function modPlain(name) { var i = name.indexOf(";MODDED_"); return i < 0 ? null : name.slice(0, i + 1) + name.slice(i + 8); }
+function modHookOn() {
+    if (mod.hooks.length || mod.failed) return;
+    try {
+        var S = cs().class("GorillaGameModes.GameModeString"), at = S.field("gameType").offset;
+        var once = function (fn) { return function (args) { try { fn(args); } catch (e) { if (!seenErr.modded) { seenErr.modded = String(e); log("modded lobbies: " + e); } } }; };
+        mod.hooks.push(Interceptor.attach(S.method("GameTypeFromPropertyString").virtualAddress, { onEnter: once(function (args) {
+            var t = modPlain(modText(args[0]));
+            if (t) args[0] = modStr(t);
+        }) }));
+        mod.hooks.push(Interceptor.attach(S.method("ToString").virtualAddress, { onEnter: once(function (args) {
+            var t = p.modded && modName(modText(args[0].add(at).readPointer()));
+            if (t) args[0].add(at).writePointer(modStr(t));
+        }) }));
+    } catch (e) {
+        modHookOff(); mod.failed = true;
+        log("modded lobbies unavailable: " + e);
+        notify("Modded lobbies don't work in this game version", 5, "warn", "Modded lobbies");
     }
-    compApply();
+}
+function modModes() {   // which of them this game version really has. The game fills its list while the map loads
+    if (mod.modes.Infection) return;
+    var keys = cs().class("GorillaGameModes.GameMode").field("gameModeKeyByName").value;
+    if (keys && !keys.isNull()) for (var k in MOD_MODES) if (MOD_MODES[k]) mod.modes[MOD_MODES[k]] = !!keys.method("ContainsKey").invoke(Il2Cpp.string(MOD_MODES[k]));
+}
+function modHookOff() { mod.hooks.forEach(function (h) { h.detach(); }); mod.hooks = []; }
+// true = you're in a modded lobby, false = a normal one, null = in none
+function modRoom() {
+    var ns = netSys();
+    return ns.method("get_InRoom").invoke() ? cstr(ns.method("get_GameModeString").invoke()).indexOf(";MODDED_") >= 0 : null;
+}
+function moddedStep(now) {
+    if (!p.modded) { mod.room = null; return; }   // the hooks stay: a modded lobby you're still in has to keep its mode
+    modHookOn();
+    if (now - mod.at < 1000) return;
+    mod.at = now;
+    modModes();
+    var room = modRoom(), was = mod.room;
+    mod.room = room;
+    if (room === was || room === null) return;
+    if (room) notify("You're in a modded lobby", 4, "success", "Modded lobbies");
+    else notify("This lobby isn't modded. Join Modded Lobby finds one", 5, "info", "Modded lobbies");
+}
+function joinModded() {
+    p.modded = true;
+    modHookOn();
+    if (mod.failed) return;
+    modModes();
+    if (p.noJoinTrig) { notify("Turn off " + defOf("noJoinTrig").label + " first", 4, "warn", "Modded lobbies"); return; }
+    var t = pnc().field("currentJoinTrigger").value;
+    if (!alive(t)) { notify("Walk to a map, that joins a modded lobby there", 5, "info", "Modded lobbies"); return; }
+    // the game calls it itself a moment later: hooks don't run inside calls made from here
+    t.method("Invoke", 2).invoke(Il2Cpp.string("OnBoxTriggered"), 0.1);
+    notify("Looking for a modded lobby", 3, "info", "Modded lobbies");
 }
 
 // ---------------------------------------------------------------------------
@@ -1889,7 +2723,7 @@ function sendRPC(method, args) {
 }
 var lastSplash = 0;
 function splashStep(now) {
-    if (now - lastSplash < 300) return;
+    if (!(p.splash || p.splashWalk) || now - lastSplash < 300) return;
     var at = null, rot = null;
     var g = input.grip(1) ? G.rightHand : (input.grip(0) ? G.leftHand : null);
     if (p.splash && g) {
@@ -1918,7 +2752,7 @@ function splashStep(now) {
 }
 
 // ---- teleport + aim helpers ----
-function bodyPos() { return pos3(G.player.field("bodyCollider").value); }
+function bodyPos() { return getP(G.meT || mineT("meT", G.player.field("bodyCollider").value)); }
 function teleportTo(p3) {
     at.selfAt = Date.now();
     var target = add3(sub3(p3, bodyPos()), pos3(G.tagger));
@@ -1984,7 +2818,7 @@ function extraStep(dt) {
     if (p.slideControl) { pl.field("slideControl").value = 1; slideOn = true; }
     else if (slideOn) { pl.field("slideControl").value = G.base.slide; slideOn = false; }
 
-    var d = btnHeld(p.dashBtn);
+    var d = p.dash && btnHeld(p.dashBtn);
     if (p.dash && d && !prevDashBtn) {
         var f = X(tr(pl.field("headCollider").value).method("get_forward").invoke());
         G.rb.method("AddForce", 2).invoke(mul3(f, p.dashPower), 2);
@@ -1998,7 +2832,7 @@ function extraStep(dt) {
             if (!cpObj) {
                 cpObj = G.GameObject.method("CreatePrimitive").invoke(3);
                 try { if (G.Collider) G.UObject.method("Destroy", 1).invoke(getComp(cpObj, G.Collider)); } catch (e) {}
-                try { getComp(cpObj, G.Renderer).method("get_material").invoke().method("set_color").invoke([0.5, 0.2, 0.9, 1]); } catch (e) {}
+                paint(cpObj, [0.5, 0.2, 0.9, 1]);
             }
             tr(cpObj).method("set_position").invoke(cpPos);
             tr(cpObj).method("set_localScale").invoke([0.2, 0.2, 0.2]);
@@ -2066,49 +2900,129 @@ function mkTag(sample) {
     keep(tmp);
     return { go: go, tmp: tmp, txt: "", t: keep(go) && keep(tr(go)) };
 }
-function tagsClear() {
-    for (var k in tagPool) { try { G.UObject.method("Destroy", 1).invoke(tagPool[k].go); } catch (e) {} }
-    tagPool = {};
+function tagKill(t) {
+    [t.plate, t.edge, t.bar, t.rows].forEach(function (m) { if (m) { destroyNow(m.mesh); destroyNow(m.mat); } });
+    destroyNow(t.go);
+}
+function tagsClear() { for (var k in tagPool) tagKill(tagPool[k]); tagPool = {}; }
+// a rounded rectangle around 0, 0: clockwise points, 6 per corner
+function roundPts(w, h, r) {
+    var out = [], c = [[1, 1, 90], [1, -1, 0], [-1, -1, -90], [-1, 1, -180]];
+    r = Math.max(0, Math.min(r, w / 2, h / 2));
+    c.forEach(function (q) {
+        for (var i = 0; i < 6; i++) { var a = (q[2] - i * 18) * Math.PI / 180; out.push([q[0] * (w / 2 - r) + Math.cos(a) * r, q[1] * (h / 2 - r) + Math.sin(a) * r]); }
+    });
+    return out;
+}
+// filled: the points around a middle one. ring: the points and the same ones t further in
+function tagGeo(w, h, r, t) {
+    var a = roundPts(w, h, r), n = a.length, v = t ? a.concat(roundPts(w - 2 * t, h - 2 * t, r - t)) : a.concat([[0, 0]]), idx = [];
+    for (var i = 0; i < n; i++) { var j = (i + 1) % n; if (t) idx.push(i, j, n + i, j, n + j, n + i); else idx.push(n, i, j); }
+    return { v: v, i: idx };
+}
+// one part of a tag (plate, outline or bar): its own mesh and material, behind the text
+function tagPart(t, name, order) {
+    if (t[name]) return t[name];
+    var o = mkEspObj(null, 5), c = core();
+    o.mat = overlayMat([1, 1, 1, 1]);
+    if (o.mat) { keep(o.mat); getComp(o.go, G.Renderer).method("set_sharedMaterial").invoke(o.mat); o.mat.method("set_renderQueue").invoke(3990 + order); }
+    o.mesh = c.class("UnityEngine.Mesh").new(); keep(o.mesh);
+    getComp(o.go, c.class("UnityEngine.MeshFilter")).method("set_sharedMesh").invoke(o.mesh);
+    o.t.method("SetParent", 2).invoke(t.t, false);
+    o.z = 0.012 - order * 0.004;
+    return (t[name] = o);
+}
+function tagShape(o, x, w, h, r, ring) {
+    var key = [x, w, h, r, ring].map(function (n) { return n.toFixed(3); }).join();
+    if (o.key === key) return;
+    o.key = key;
+    var g = tagGeo(w, h, r, ring), arr = Il2Cpp.array(G.Vector3, g.v.length), at = arr.elements.handle;
+    g.v.forEach(function (q, i) { var e = at.add(i * 12); e.writeFloat(q[0]); e.add(4).writeFloat(q[1]); e.add(8).writeFloat(0); });
+    o.mesh.method("set_vertices").invoke(arr);
+    if (!o.tris) {   // the same points every time, only somewhere else
+        o.tris = true;
+        var ti = Il2Cpp.array(Il2Cpp.corlib.class("System.Int32"), g.i.length), th = ti.elements.handle;
+        g.i.forEach(function (n, i) { th.add(i * 4).writeS32(n); });
+        o.mesh.method("set_triangles").invoke(ti);
+    }
+    o.mesh.method("RecalculateBounds", 0).invoke();
+    o.t.method("set_localPosition").invoke([x, 0, o.z]);
+}
+function tagTint(o, c) { var k = c.map(function (n) { return n.toFixed(2); }).join(); if (o.col === k || !o.mat) return; o.col = k; o.mat.method("set_color").invoke(c); }
+// Status / Their Colour / Custom / one of the ESP colours
+function tagCol(mode, custom, r, inf, role) {
+    if (mode === "Status") return role ? role.col : inf ? [1, 0.3, 0.3] : [1, 1, 1];
+    if (mode === "Custom") return custom.slice(0, 3);
+    if (mode !== "Their Colour") return palCol(mode, 1).slice(0, 3);
+    var c = opt(function () { var q = r.field("playerColor").value; return ["r", "g", "b"].map(function (k) { return Number(q.field(k).value); }); }, [1, 1, 1]);
+    var top = Math.max(c[0], c[1], c[2]);   // black gorillas would be black text on a dark plate
+    return top < 0.65 ? c.map(function (n) { return n + 0.65 - top; }) : c;
 }
 function nameTagStep() {
     if (!p.nameTags) { if (Object.keys(tagPool).length) tagsClear(); return; }
     var rigs = otherRigs(), now = Date.now();
     var mgr = rigs.length ? tagManager() : null, ctx = rigs.length ? espCtx() : null;
     var head = myHead();
-    var seen = {};
+    var seen = {}, texts = 0;
     for (var i = 0; i < rigs.length; i++) {
         var r = rigs[i], key = r.handle.toString();
         seen[key] = 1;
-        var t = tagPool[key];
-        if (!t) { t = mkTag(r.field("playerText1").value); tagPool[key] = t; }
-        var rp = espPos(r);
-        if (!(now - t.textAt < 200)) { t.textAt = now; tagText(t, r, rp, head, mgr, ctx); }   // new text makes the game rebuild its letters, 5 times a second is plenty
-        var at = add3(rp, [0, 0.6, 0]);
-        place(t, at, lookQ(sub3(at, head)));
+        var t = tagPool[key], rp = espPos(r), d = len3(sub3(rp, head));
+        if (d > p.tagMax || (p.tagWho && !espShow(r, ctx).show)) { if (t) setActive(t, false); continue; }
+        if (!t) { t = mkTag(r.field("playerText1").value); tagPool[key] = t; t.tmp.method("set_richText").invoke(true); }
+        setActive(t, true);
+        if (!t.textAt || (now - t.textAt >= 300 && texts < 1)) { texts++; t.textAt = now; tagText(t, r, rp, head, mgr, ctx); }   // new text makes the game rebuild its letters: 3 times a second is plenty, one player per frame
+        var s = Math.round((1 + p.tagGrow * Math.max(0, d / 4 - 1)) * 20) / 20;   // in small steps, so walking around doesn't resize it every frame
+        var at = add3(rp, [0, p.tagHeight + (s - 1) * (t.h || 0) / 2, 0]);
+        place(t, at, lookQ(sub3(at, head)), [s, s, s]);
     }
-    for (var k in tagPool) { if (!seen[k]) { try { G.UObject.method("Destroy", 1).invoke(tagPool[k].go); } catch (e) {} delete tagPool[k]; } }
+    for (var k in tagPool) { if (!seen[k]) { tagKill(tagPool[k]); delete tagPool[k]; } }
 }
+function hex(c) { return "#" + c.slice(0, 3).map(function (n) { return ("0" + Math.round(clamp(n, 0, 1) * 255).toString(16)).slice(-2); }).join(""); }
 function tagText(t, r, rp, head, mgr, ctx) {
     var net = rigNet(r);
     var name = opt(function () { return str(r.field("playerNameVisible").value); }, "");
     if (!name || name === "null") name = opt(function () { return str(net.method("get_NickName").invoke()); }, "player");
-    var inf = mgr ? isInfected(mgr, net) : false;
-    var txt = name;
-    if (p.nameMode === "Name + Distance") txt += "\n" + len3(sub3(rp, head)).toFixed(0) + "m";
-    else if (p.nameMode === "Name + Infected" && mgr) txt += inf ? "\n[INFECTED]" : "\n[clear]";
-    else if (p.nameMode === "Name + FPS") txt += "\n" + rigFps(r) + " fps";
-    else if (p.nameMode === "Name + Platform") txt += "\n" + netPlat(net);
-    else if (p.nameMode === "Compact") {
-        var bits = [netPlat(net), rigFps(r) + " fps", len3(sub3(rp, head)).toFixed(0) + "m"];
-        if (opt(function () { return !!net.method("get_IsMasterClient").invoke(); }, false)) bits.push("master");
-        txt += "\n" + bits.join(" | ");
+    name = name.replace(/[<>]/g, "");   // names can't bring their own text tags
+    var inf = mgr ? isInfected(mgr, net) : false, role = modeRole(r, ctx), bits = [];
+    if (p.tagStatus && (role || inf)) bits.push("<color=" + hex(role ? role.col : [1, 0.35, 0.35]) + ">" + (role ? role.txt : "TAGGED") + "</color>");
+    if (p.tagDist) bits.push(len3(sub3(rp, head)).toFixed(0) + "m");
+    if (p.tagFps) bits.push(rigFps(r) + " fps");
+    if (p.tagPlat) bits.push(netPlat(net));
+    if (p.tagSpeed) bits.push(opt(function () { return len3(X(r.method("LatestVelocity").invoke())).toFixed(1); }, "?") + " m/s");
+    if (p.tagCode) bits.push(opt(function () { var c = r.field("playerColor").value; return ["r", "g", "b"].map(function (k) { return Math.round(Number(c.field(k).value) * 9); }).join(" "); }, "?"));
+    if (p.tagHost && opt(function () { return !!net.method("get_IsMasterClient").invoke(); }, false)) bits.push("host");
+    var nm = "<color=" + hex(tagCol(p.tagNameCol, p.tagNameCustom, r, inf, role)) + ">" + (p.tagBold ? "<b>" + name + "</b>" : name) + "</color>";
+    var info = bits.length ? "<size=" + Math.round(p.tagInfoSize) + "%>" + bits.join(" | ") + "</size>" : "";
+    var txt = !info ? nm : p.tagLayout === "Above The Name" ? info + "\n" + nm : nm + (p.tagLayout === "Next To It" ? "  " : "\n") + info;
+    if (t.font !== p.nameSize) { t.tmp.method("set_fontSize").invoke(p.nameSize); t.font = p.nameSize; t.txt = ""; }
+    if (txt !== t.txt) {
+        t.tmp.method("set_text").invoke(Il2Cpp.string(txt)); t.txt = txt;
+        t.w = Number(t.tmp.method("get_preferredWidth").invoke()); t.h = Number(t.tmp.method("get_preferredHeight").invoke());
     }
-    var role = modeRole(r, ctx);
-    if (role) txt += "\n[" + role.txt + "]";
-    if (txt !== t.txt) { t.tmp.method("set_text").invoke(Il2Cpp.string(txt)); t.txt = txt; }
-    if (t.font !== p.nameSize) { t.tmp.method("set_fontSize").invoke(p.nameSize); t.font = p.nameSize; }
-    var col = role ? role.col.concat(1) : inf ? [1, 0.2, 0.2, 1] : [1, 1, 1, 1], ck = col.join();
-    if (t.col !== ck) { t.tmp.method("set_color").invoke(col); t.col = ck; }
+    tagBack(t, r, inf, role);
+}
+// what's behind the text
+function tagBack(t, r, inf, role) {
+    var L = p.tagLook, u = p.nameSize * 0.1, fill = L.indexOf("Plate") === 0 || L === "Glass", ring = L === "Glass" || L === "Outline", bar = L === "Plate + Bar";   // u = one line of text, about
+    [["plate", fill], ["edge", ring], ["bar", bar]].forEach(function (q) { if (t[q[0]]) setActive(t[q[0]], q[1]); });
+    if (t.walls !== p.tagWalls) {   // text and parts drawn over everything, or hidden behind walls like a normal object
+        t.walls = p.tagWalls;
+        var Mat = core().class("UnityEngine.Material"), z = p.tagWalls ? 8 : 4, fm = opt(function () { return t.tmp.method("get_fontMaterial").invoke(); }, null);
+        ["unity_GUIZTestMode", "_ZTestMode", "_ZTest"].forEach(function (n) { if (fm) opt(function () { setMatInt(fm, Mat, n, z); }, 0); });
+        t.z = z; ["plate", "edge", "bar"].forEach(function (n) { if (t[n]) t[n].zAt = 0; });
+    }
+    if (!fill && !ring) return;
+    var extra = bar ? u * 0.55 : 0, w = t.w + u * 1.1 + extra, h = t.h + u * 0.5, rad = p.tagRound * Math.min(h / 2, u * 1.3), c = tagCol(p.tagBarCol, p.tagBarCustom, r, inf, role);
+    var draw = function (name, order, x, ww, hh, rr, ringW, col) {
+        var o = tagPart(t, name, order);
+        setActive(o, true);
+        if (o.zAt !== t.z && o.mat) { o.zAt = t.z; opt(function () { setMatInt(o.mat, core().class("UnityEngine.Material"), "_ZTest", t.z); }, 0); }
+        tagShape(o, x, ww, hh, rr, ringW); tagTint(o, col);
+    };
+    if (fill) draw("plate", 0, -extra / 2, w, h, rad, 0, L === "Glass" ? [1, 1, 1, p.tagPlateA * 0.3] : p.tagPlateCol.slice(0, 3).concat(p.tagPlateA));
+    if (ring) draw("edge", 1, 0, w, h, rad, u * 0.09, c.concat(0.9));
+    if (bar) draw("bar", 1, -w / 2 - extra / 2 + u * 0.55, u * 0.16, h - u * 0.7, u * 0.08, 0, c.concat(1));
 }
 
 // ---- throwables (networked: this is the same throw call the game makes, so everyone sees them) ----
@@ -2310,8 +3224,8 @@ function patternDir(kind, n, count, spread, f, r, u) {
 var thrN = 0;
 function throwStep(now) {
     if (thr && !alive(thr.th)) thr = null;
-    var fire = bindDown(p.throwBtn);
-    if (p.throwType === "Off" || !(fire || gripHolds(p.throwBtn))) { thrN = 0; thrAway(); if (thrWant.told) thrWant.l = ""; thrList(now); return; }
+    var off = p.throwType === "Off", fire = !off && bindDown(p.throwBtn);
+    if (off || !(fire || gripHolds(p.throwBtn))) { thrN = 0; thrAway(); if (thrWant.told) thrWant.l = ""; thrList(now); return; }
     if (thr && p.throwType !== "Random" && thr.def.l !== p.throwType) thrAway();
     if (!thr) { thrPick(now); return; }
     thrShow(thr, !fire);
@@ -2376,7 +3290,8 @@ var port = { grap: {}, grapLine: {}, pullWas: {}, colOff: {}, bones: {}, lerpOri
 function vel() { return X(G.rb.method("get_velocity").invoke()); }
 function setVel(v) { G.rb.method("set_velocity").invoke(v); }
 function addForce(v, mode) { G.rb.method("AddForce", 2).invoke(v, mode); }
-function headT() { return tr(G.tagger.field("headCollider").value); }
+function mineT(k, o) { var t = G[k]; if (!t) { t = G[k] = tr(o); keep(t); } return t; }   // yours never change while the game runs
+function headT() { return G.headT || mineT("headT", G.tagger.field("headCollider").value); }
 function bodyT() { return tr(G.tagger.field("bodyCollider").value); }
 function fwdOf(t) { return X(t.method("get_forward").invoke()); }
 function rightOf(t) { return X(t.method("get_right").invoke()); }
@@ -2490,7 +3405,7 @@ var ESP_KIND = { box: 0, line: 0.85, soft: 0.6 };
 function espMat(kind, es) {
     if (!es.role) return espMats[kind + (es.inf ? "Infected" : "Normal")];
     var c = es.role.col, k = kind + c.join();
-    if (espMats[k] === undefined) espMats[k] = overlayMat([c[0], c[1], c[2], ESP_KIND[kind] || p.espAlpha]);
+    if (espMats[k] === undefined) espMats[k] = espKeepMat(overlayMat([c[0], c[1], c[2], ESP_KIND[kind] || p.espAlpha]));
     return espMats[k];
 }
 function espColOf(es, a) { return es.role ? es.role.col.concat(a) : palCol(es.inf ? p.espInfColor : p.espColor, a); }
@@ -2581,7 +3496,7 @@ function frozPlat(left) {
     t.method("set_position").invoke(add3(pos3(ct), mul3(rightOf(ct), left ? 0.05 : -0.05)));
     t.method("set_rotation").invoke(ct.method("get_rotation").invoke());
     t.method("set_localScale").invoke([0.015, 0.28, 0.28]);
-    try { getComp(go, G.Renderer).method("get_material").invoke().method("set_color").invoke([0.6, 0.85, 1, 1]); } catch (e) {}
+    paint(go, [0.6, 0.85, 1, 1]);
     addComp(go, cs().class("GorillaSurfaceOverride")).field("overrideIndex").value = 61;   // 61 = ice
     destroyLater(go, 1.0);
 }
@@ -2719,7 +3634,7 @@ function portMovementStep(dt, now) {
 // ------------------------------------------------------------------------------------------
 // rig poses (the rig is switched off and posed by hand, like Seralyth's Movement.*Rig mods)
 // ------------------------------------------------------------------------------------------
-var RIG_POSES = { "Helicopter": 1, "Beyblade": 1, "Still Beyblade": 1, "Fan": 1, "Dance": 1, "Griddy": 1, "Chicken": 1, "Paralyze": 1, "Minecraft": 1, "Ghost Animations": 1, "Bees": 1 };
+var RIG_POSES = { "Helicopter": 1, "Beyblade": 1, "Still Beyblade": 1, "Fan": 1, "Dance": 1, "Griddy": 1, "Chicken": 1, "Paralyze": 1, "Minecraft": 1, "Ghost Animations": 1, "Bees": 1, "Lay Down": 1, "Crawl": 1, "Backwards": 1 };
 function setP(t, v) { t.method("set_position").invoke(v); }
 function setR(t, q) { t.method("set_rotation").invoke(q); }
 function getP(t) { return X(t.method("get_position").invoke()); }
@@ -2797,6 +3712,10 @@ function rigPose(m, now, dt) {
             }
             break;
         }
+        case "Lay Down": case "Crawl": case "Backwards":   // only the body turns, head and hands stay where yours are
+            setP(rt, add3(bpos, [0, m === "Backwards" ? 0.15 : -0.1, 0])); setR(rt, qmul(brot, m === "Lay Down" ? euler(-85, 0, 0) : m === "Crawl" ? euler(80, 0, 0) : euler(0, 180, 0)));
+            setP(lh, pos3(G.leftHand)); setP(rh, pos3(G.rightHand)); setR(lh, getR(tr(G.leftHand))); setR(rh, getR(tr(G.rightHand))); setR(hd, getR(headT()));
+            break;
         case "Ghost Animations": ghostAnim(dt); break;
         case "Bees": {   // J0ker Bees: your rig hops between random players like the bees ghost
             if (now - (port.beesAt || 0) < 777) break;
@@ -2979,9 +3898,10 @@ function bonesSet(r, on, col) {
     if (!rend || rend.isNull()) return;
     if (on) {
         if (!port.bones[key]) {
-            if (!guiShader) guiShader = core().class("UnityEngine.Shader").method("Find").invoke(Il2Cpp.string("GUI/Text Shader"));
+            if (!guiShader) keep(guiShader = core().class("UnityEngine.Shader").method("Find").invoke(Il2Cpp.string("GUI/Text Shader")));
             var mat = rend.method("get_material").invoke();
             port.bones[key] = { sk: sk, rend: rend, mat: mat, shader: mat.method("get_shader").invoke(), en: !!sk.method("get_enabled").invoke(), ren: !!rend.method("get_enabled").invoke() };
+            keep(mat); keep(port.bones[key].shader);
             mat.method("set_shader").invoke(guiShader);
             sk.method("set_enabled").invoke(true); rend.method("set_enabled").invoke(true);
         }
@@ -3238,6 +4158,7 @@ function autoWalkStep(now) {
     setHandPos(false, add3(add3(add3(bp, mul3(bf, -s * joy[1] * arm)), mul3(br, -s * joy[0] * arm + 0.2)), [0, -0.3 - c * 0.2, 0]));
 }
 function axisFlyStep(dt) {
+    if (!(p.leftRight || p.fwdBack)) return;
     var t = input.trigger(1) > 0.5, g = input.grip(1);
     if (!(t || g)) return;
     var bt = bodyT();
@@ -3256,10 +4177,10 @@ function axisFlyStep(dt) {
 }
 function armStyleStep() {
     if (p.armStyle === "Normal") return;
-    var hp = pos3(G.tagger.field("headCollider").value), s = p.longArmSize;
+    var fast = p.armStyle === "Velocity", hp = fast ? null : myHead(), s = p.longArmSize;
     [true, false].forEach(function (left) {
         var ct = ctrlT(left);
-        if (p.armStyle === "Velocity") { setP(ct, add3(getP(ct), mul3(handVel(left), p.velArmPow))); return; }
+        if (fast) { setP(ct, add3(getP(ct), mul3(handVel(left), p.velArmPow))); return; }
         var d = sub3(hp, pos3(left ? G.leftHand : G.rightHand));
         if (p.armStyle === "Vertical") d = [d[0], d[1] * s, d[2]];
         else d = [d[0] * s, d[1], d[2] * s];
@@ -3680,7 +4601,7 @@ function grCreate(hash, at, rot, si) {
 }
 function randRot() { return euler(Math.random() * 360, Math.random() * 360, Math.random() * 360); }
 function spawnStep(now) {
-    if (!input.grip(1) || now - jk.spawnAt < 250) return;
+    if ((p.grSpawn === "Off" && p.siSpawn === "Off") || !input.grip(1) || now - jk.spawnAt < 250) return;
     if (p.grSpawn !== "Off") {
         jk.spawnAt = now;
         var h = GR_ITEMS[p.grSpawn];
@@ -3844,7 +4765,7 @@ function netName(np) {
 }
 function rigName(r) { return opt(function () { var n = str(r.field("playerNameVisible").value); return (n && n !== "null") ? n : ""; }, "") || netName(rigNet(r)); }
 function byActor(a, b) { return actorOf(rigNet(a)) - actorOf(rigNet(b)); }
-function myHead() { return (fr.head || (fr.head = pos3(G.tagger.field("headCollider").value))).slice(); }
+function myHead() { return (fr.head || (fr.head = getP(headT()))).slice(); }
 
 // ---- throw: watch the game's projectile launcher so we know whether a throw spawned locally ----
 // LaunchSnowballLocal's parameter list differs between game builds, so build the call from the live signature
@@ -3872,54 +4793,504 @@ function handEstimator() {
     }, null);
 }
 
-// ---- defensive: event rate limiter + freeze watchdog + snap-back ----
-var rl = { on: false, m: null, cnt: {}, win: 0, dropped: 0, droppedBy: {}, ring: [], ringN: 0, me: -1, lastTold: 0, told: 0 };
+// ---- shirts: the PC mod GorillaShirts. its files only load on Windows, so convert.py (Dumps/gorillashirts) turned them into
+// plain meshes + textures. they're on SH_URL and get saved in imgui_plugins/shirts the first time somebody wears them. what you wear travels as the mod's own message: PC players see it, we see theirs ----
+var SH_EV = 176, SH_FALL = ["", "Longsleeve Shirt", "Turtleneck", "Tee Shirt", "Hoodie", "Overcoat", "Croptop", "Silly's Croptop", "Steady's Hoodie"];
+var SH_URL = "https://raw.githubusercontent.com/idiotthemodder/universalmenu-store/main/shirts/";
+var sh = { list: [], by: {}, wait: {}, bad: {}, queue: [], dl: null, asked: false, pics: null, pic: {}, load: {}, rigs: {}, got: {}, told: {}, at: 0, sentAt: 0, id: 0, cat: { v: 0 }, sel: { v: [] } };
+function shList() {
+    if (sh.dir) return sh.list;
+    sh.dir = str(core().class("UnityEngine.Application").method("get_persistentDataPath").invoke()) + "/imgui_plugins/shirts/";
+    var H = cs().class("StaticHashExt").method("GetStaticHash").overload("System.String").invoke(Il2Cpp.string("GorillaShirts"));
+    sh.id = Number(cs().class("StaticHash").method("Compute").overload("System.Int32").invoke(H));
+    Il2Cpp.corlib.class("System.IO.Directory").method("CreateDirectory", 1).invoke(Il2Cpp.string(sh.dir));
+    opt(function () { shUse(JSON.parse(File.readAllText(sh.dir + "index.json"))); }, 0);
+    return sh.list;
+}
+function shUse(t) {
+    var l = t.shirts.filter(function (s) { return /^[0-9a-f]{12}$/.test(s.f) && s.n > 0 && s.n < 8e6 && Array.isArray(s.on) && typeof s.id === "string"; }), at = 0;
+    if (!l.length) throw new Error("no shirts in the list");
+    sh.list = l; sh.by = {}; sh.rows = null; sh.pic = {}; sh.picsN = t.pics;
+    if (sh.pics && sh.pics.byteLength !== t.pics) sh.pics = null;
+    l.forEach(function (s) { sh.by[s.id] = s; s.at = at; at += s.p; });
+    for (var a in sh.got) sh.got[a].ids = null;
+}
+// ---- downloads: one at a time through the game's own web requests ----
+function shText(b) { var u = new Uint8Array(b), t = ""; for (var i = 0; i < u.length; i += 8192) t += String.fromCharCode.apply(null, u.subarray(i, i + 8192)); return t; }
+function shGet(name, size, then) {
+    if (sh.wait[name] || Date.now() < (sh.bad[name] || 0)) return;
+    sh.wait[name] = true; sh.queue.push({ name: name, size: size, then: then });
+}
+function shIndex() { sh.asked = true; shGet("index.json", 0, function (b) { shUse(JSON.parse(shText(b))); }); }
+function shNet(now) {
+    var d = sh.dl, code = 0, ok = false;
+    if (!d) {
+        if (!(d = sh.queue.shift())) return;
+        try {
+            d.req = anyClass("UnityEngine.Networking.UnityWebRequest").method("Get").overload("System.String").invoke(Il2Cpp.string(SH_URL + d.name));
+            d.pin = d.req.ref(true); d.at = now; sh.dl = d;
+            d.req.method("set_timeout").invoke(60);
+            d.req.method("SendWebRequest").invoke();
+            return;
+        } catch (e) { log("shirts: " + e); }
+    } else {
+        if (!d.req.method("get_isDone").invoke() && now - d.at < 65000) return;
+        try {
+            code = Number(d.req.method("get_responseCode").invoke());
+            var a = code === 200 ? d.req.method("get_downloadHandler").invoke().method("get_data").invoke() : null;
+            if (a && !a.isNull() && a.length && (!d.size || a.length === d.size)) {
+                var b = a.elements.handle.readByteArray(a.length);
+                if (d.then) d.then(b);   // before saving: a list that can't be read isn't kept
+                File.writeAllBytes(sh.dir + d.name, b);
+                ok = true;
+            }
+        } catch (e) { log("shirts: " + d.name + ": " + e); }
+    }
+    sh.dl = null; delete sh.wait[d.name];
+    if (d.pin) { undo(function () { d.req.method("Dispose").invoke(); }); d.pin.free(); }
+    if (ok) return;
+    sh.bad[d.name] = now + 30000;
+    log("shirts: couldn't download " + d.name + " (" + code + ")");
+    if (!sh.told404) { sh.told404 = true; notify("Couldn't download shirts, trying again in a bit", 4, "warn", "Shirts"); }
+}
+function shMine() { return String(p.shWorn || "").split("\n").filter(function (id) { return sh.by[id]; }); }
+// like on PC: two shirts only go together when they don't cover the same body part
+function shToggle(s) {
+    var was = shMine(), had = was.indexOf(s.id) >= 0;
+    var now = was.filter(function (id) { return id !== s.id && (had || !sh.by[id].on.some(function (b) { return s.on.indexOf(b) >= 0; })); });
+    p.shWorn = (had ? now : now.concat(s.id)).join("\n");
+}
+// own: 0 = its own colour, 1 / 3 = the player's colour (1 never goes fully black)
+function shTint(c, own) { var v = Math.max(c[0], c[1], c[2]); return own !== 1 ? c : v ? mul3(c, (v * 0.9 + 0.1) / v) : [0.1, 0.1, 0.1]; }
+function shMat(m, tex) {   // the shader and keyword sets are ones the game's own materials use, others aren't in the build
+    var Mat = core().class("UnityEngine.Material"), cut = m.k === "c", clear = m.k === "t", x = keep(Mat.alloc());
+    var shader = cs().class("UberShader").method(cut ? "get_ReferenceShaderNonSRP" : "get_ReferenceShader").invoke();
+    if (!alive(shader)) throw new Error("the game's shader isn't there");
+    pickM(x, Mat, ".ctor", 1, function (ps) { return ps[0].type.name === "UnityEngine.Shader"; }).invoke(shader);
+    x.method("set_hideFlags").invoke(32);
+    var kw = ["_UV_SOURCE__UV0"].concat(tex ? "_USE_TEXTURE" : [], cut ? "_ALPHATEST_ON" : []), a = Il2Cpp.array(Il2Cpp.corlib.class("System.String"), kw.length);
+    kw.forEach(function (k, i) { a.set(i, Il2Cpp.string(k)); });
+    x.method("set_shaderKeywords").invoke(a);
+    if (tex) pickM(x, Mat, "SetTexture", 2, function (ps) { return ps[0].type.name === "System.String"; }).invoke(Il2Cpp.string("_BaseMap"), tex);
+    [["_Cull", m.u], ["_SrcBlend", clear ? 5 : 1], ["_DstBlend", clear ? 10 : 0], ["_ZWrite", clear ? 0 : 1], ["_AlphaToMask", cut ? 1 : 0]].forEach(function (q) { setMatInt(x, Mat, q[0], q[1]); });
+    if (cut) pickM(x, Mat, "SetFloat", 2, function (ps) { return ps[0].type.name === "System.String"; }).invoke(Il2Cpp.string("_Cutoff"), m.x);
+    x.method("set_renderQueue").invoke(clear ? 3000 : cut ? 2450 : 2000);
+    shCol(x, m.c);
+    return x;
+}
+function shCol(x, c) { pickM(x, core().class("UnityEngine.Material"), "SetColor", 2, function (ps) { return ps[0].type.name === "System.String"; }).invoke(Il2Cpp.string("_BaseColor"), c); }
+function shLoad(id) {
+    var s = sh.by[id], file = s.f + ".bin";
+    if (sh.wait[file]) return;
+    var raw = opt(function () { return File.readAllBytes(sh.dir + file); }, null);
+    if (!raw || raw.byteLength !== s.n) { shGet(file, s.n); return; }
+    var L = sh.load[id] = { tex: [], mats: [], parts: [], at: Date.now() };   // stays empty when the file is broken, so it isn't tried over and over
+    var n = new DataView(raw).getUint32(0, true), head = JSON.parse(String.fromCharCode.apply(null, new Uint8Array(raw, 4, n)));
+    var arr = function (klass, len, at, size) { var a = Il2Cpp.array(klass, len); a.elements.handle.writeByteArray(raw.slice(4 + n + at, 4 + n + at + size)); return a; };
+    var Tex = core().class("UnityEngine.Texture2D"), V2 = core().class("UnityEngine.Vector2"), Int = Il2Cpp.corlib.class("System.Int32"), Byte = Il2Cpp.corlib.class("System.Byte");
+    head.tex.forEach(function (t) {
+        var x = keep(Tex.alloc());
+        pickM(x, Tex, ".ctor", 5, function (ps) { return /TextureFormat$/.test(ps[2].type.name) && ps[3].type.name === "System.Boolean"; }).invoke(t.w, t.h, t.f, true, false);
+        x.method("set_hideFlags").invoke(32);
+        L.tex.push(x);
+        pickM(x, Tex, "LoadRawTextureData", 1, function (ps) { return ps[0].type.name === "System.Byte[]"; }).invoke(arr(Byte, t.n, t.o, t.n));
+        x.method("Apply", 2).invoke(false, true);
+        if (t.p) x.method("set_filterMode").invoke(0);
+        if (t.l) x.method("set_wrapMode").invoke(1);
+    });
+    L.def = head.mats;
+    L.mats = head.mats.map(function (m) { return m.own ? null : shMat(m, L.tex[m.t]); });   // coloured ones are made per player
+    head.parts.forEach(function (q) {
+        var me = lbHide(core().class("UnityEngine.Mesh").new());
+        L.parts.push({ b: q.b, m: q.m, mesh: me });
+        me.method("set_vertices").invoke(arr(G.Vector3, q.n, q.v, q.n * 12));
+        me.method("set_normals").invoke(arr(G.Vector3, q.n, q.r, q.n * 12));
+        me.method("set_uv").invoke(arr(V2, q.n, q.u, q.n * 8));
+        me.method("set_triangles").invoke(arr(Int, q.t, q.i, q.t * 4));
+        me.method("RecalculateBounds", 0).invoke();
+        me.method("UploadMeshData").invoke(true);
+    });
+}
+function shFree(id) {
+    var L = sh.load[id]; delete sh.load[id];
+    L.parts.map(function (q) { return q.mesh; }).concat(L.mats, L.tex).forEach(function (o) { if (o) destroyNow(o); });
+}
+function shPut(st, t, at) {   // moves the name or badge in front of the cloth, and remembers where it was
+    var h = t.handle.toString();
+    if (!st.moved[h]) st.moved[h] = { t: keep(t), at: X(t.method("get_localPosition").invoke()), rot: (function (q) { return ["x", "y", "z", "w"].map(function (k) { return Number(q.field(k).value); }); })(t.method("get_localRotation").invoke()) };
+    if (len3(sub3(X(t.method("get_localPosition").invoke()), at)) > 0.001) t.method("SetLocalPositionAndRotation").invoke(at.slice(0, 3), at.slice(3));
+}
+function shOff(h) {
+    var st = sh.rigs[h]; if (!st) return;
+    delete sh.rigs[h];
+    st.gos.concat(st.own.map(function (o) { return o.x; })).forEach(function (o) { if (o) destroyNow(o); });
+    for (var k in st.moved) { var m = st.moved[k]; if (alive(m.t)) m.t.method("SetLocalPositionAndRotation").invoke(m.at, m.rot); }
+    if (st.body && alive(st.r)) st.r.field("bodyRenderer").value.method("SetCosmeticBodyType").invoke(st.me ? BODY[p.body] : 0);
+}
+function shOn(r, ids, key, me) {
+    var h = r.handle.toString(), st = { r: keep(r), key: key, me: me, gos: [], own: [], moved: {}, body: 0, tag: null, badge: null }, bones = {};
+    shOff(h); sh.rigs[h] = st;
+    var bs = r.field("mainSkin").value.method("get_bones").invoke(), Core = core();
+    for (var i = 0; i < bs.length; i++) { var b = bs.get(i); if (!b || b.isNull()) continue;
+        // the skin has bones of its own ("body_new") lying on the ones everything else hangs on ("body")
+        var nm = str(b.method("get_name").invoke()), base = nm.replace(/_(new|nhd|skl)$/, "");
+        bones[base] = base === nm ? b : b.method("get_parent").invoke();
+    }
+    ids.forEach(function (id, n) {
+        var s = sh.by[id], L = sh.load[id], mine = {};
+        L.at = Date.now();
+        L.parts.forEach(function (q) {
+            if (!bones[q.b]) return;
+            var go = keep(newGO("shirt")), def = L.def[q.m];
+            st.gos.push(go);
+            if (me && q.b === "head") go.method("set_layer").invoke(22);   // MirrorOnly: a hat or face would sit in front of your eyes
+            tr(go).method("SetParent", 2).invoke(bones[q.b], false);
+            addComp(go, Core.class("UnityEngine.MeshFilter")).method("set_sharedMesh").invoke(q.mesh);
+            var R = addComp(go, Core.class("UnityEngine.MeshRenderer")), o = mine[q.m];
+            if (!def.own) { R.method("set_sharedMaterial").invoke(L.mats[q.m]); return; }
+            if (!o) st.own.push(o = mine[q.m] = { x: shMat(def, L.tex[def.t]), own: def.own, a: def.c[3], n: n, was: "" });
+            R.method("set_sharedMaterial").invoke(o.x);
+        });
+        if (s.body && st.body !== -1) st.body = s.body < 0 ? -1 : Math.max(st.body, s.body);
+        // the oldest shirts don't say where the name goes: as far out as on the hoodie
+        var tag = s.tag || (s.on.indexOf("body") >= 0 ? [0, 0, 0.036, 0, 0, 0, 1] : null);
+        if (tag && (!st.tag || tag[2] > st.tag[2])) st.tag = tag;
+        if (s.badge && (!st.badge || s.badge[2] > st.badge[2])) st.badge = s.badge;
+    });
+    if (!st.gos.length) throw new Error("no bones to hang " + ids.join() + " on: " + Object.keys(bones).slice(0, 6));
+    log("shirts: " + (me ? "you wear " : rigName(r) + " wears ") + ids.join(", ") + ", " + st.gos.length + " pieces");
+    if (st.body && !(me && p.body !== "Default")) r.field("bodyRenderer").value.method("SetCosmeticBodyType").invoke(st.body);
+    st.names = getComp(r.method("get_gameObject").invoke(), cs().class("VRRigAnchorOverrides"));
+    if (st.names) keep(st.names);
+    st.chest = bones.body ? bones.body.handle.toString() : "";
+}
+function shLook(st, cols, off) {   // colours follow the player
+    var c = null;
+    st.own.forEach(function (o) {
+        if (!c) { var q = st.r.field("playerColor").value; c = ["r", "g", "b"].map(function (k) { return Number(q.field(k).value); }); }
+        var t = shTint(cols[o.n] || c, o.own).concat(o.a), k = t.map(function (v) { return v.toFixed(3); }).join();
+        if (o.was !== k) { o.was = k; shCol(o.x, t); }
+    });
+    if (!st.names) return;
+    var name = st.names.field("nameTransform").value, badge = st.names.method("get_CurrentBadgeTransform").invoke();
+    if (st.tag && alive(name) && name.method("get_parent").invoke().handle.toString() === st.chest) shPut(st, name, [st.tag[0], st.tag[1], st.tag[2] + off * 0.02].concat(st.tag.slice(3)));
+    if (st.badge && alive(badge)) shPut(st, badge, st.badge);
+}
+// a colour as the mod sends it: 0-9 per part, -1 = the player's own colour
+function shPack(c) { return [0, 1, 2].reduce(function (n, i) { return n | Math.ceil(clamp(c[i], 0, 1) * 9) << i * 8; }, 0); }
+function shUnpack(n) { return n < 0 ? null : [0, 8, 16].map(function (s) { return Math.min(9, n >> s & 255) / 9; }); }
+// runs inside the OnEvent hook: other game parts use this event too, so it only looks
+function shRecv(data, sender) {
+    if (gKind(data) !== OBJS || gNum(gAt(data, 0)) !== sh.id || gKind(gAt(data, 1)) !== HASH || !take("shirts:" + sender, [1, 5], Date.now())) return;
+    var h = new Il2Cpp.Object(gAt(data, 1)), get = function (k) { var v = h.method("get_Item").overload("System.Object").invoke(Il2Cpp.string(k)); return v && !v.isNull() ? v.handle : NULL; };
+    var ints = function (a) { var out = []; if (gKind(a) === "System.Int32[]") for (var i = 0; i < Math.min(gLen(a), 16); i++) out.push(a.add(0x20 + i * 4).readS32()); return out; };
+    var g = sh.got[sender], names = get("Shirts"), off = gNum(get("TagOffset"));
+    if (!g) { g = sh.got[sender] = { names: [], col: [], fb: [], ids: null, cols: [], off: 0 }; log("shirts: " + actorName(sender) + " has GorillaShirts"); }
+    if (Math.abs(off) <= 20) g.off = off;
+    if (gKind(names) !== "System.String[]") return;
+    g.col = ints(get("Colours")); g.fb = ints(get("Fallbacks")); g.names = []; g.ids = null;
+    for (var i = 0; i < Math.min(gLen(names), 16); i++) g.names.push(gStr(gAt(names, i)));
+}
+function shKnown(g) {   // their shirts as ours
+    g.ids = []; g.cols = [];
+    g.names.forEach(function (id, i) {
+        if (!sh.by[id]) id = "Default/" + (SH_FALL[g.fb[i]] || "");   // one we don't have
+        if (sh.by[id] && g.ids.indexOf(id) < 0) { g.ids.push(id); g.cols.push(shUnpack(i < g.col.length ? g.col[i] : -1)); }
+    });
+}
+function shSend(to, ids, col) {   // shortcut: keep() holds these small objects for good, free them if this ever sends often
+    var lib = Il2Cpp.corlib, m = photonNet().method("RaiseEvent", 4);
+    var list = function (kind, l, box) { var a = Il2Cpp.array(lib.class(kind), l.length); keep(a); l.forEach(function (v, i) { a.set(i, box ? box(v) : v); }); return a; };
+    var H = keep(anyClass(HASH).new()), put = function (k, v) { H.method("set_Item").overload("System.Object", "System.Object").invoke(Il2Cpp.string(k), v); };
+    put("Fallbacks", list("System.Int32", ids.map(function (id) { return sh.by[id].fb || 0; })));
+    put("Colours", list("System.Int32", ids.map(function () { return col; })));
+    put("Shirts", list("System.String", ids, function (v) { return Il2Cpp.string(v); }));
+    var ro = keep(m.parameters[2].type.class.new());
+    ro.field("TargetActors").value = list("System.Int32", to);
+    m.invoke(SH_EV, list("System.Object", [keep(boxPrim("System.Int32", sh.id)), H]), ro, m.parameters[3].type.class.field("SendReliable").value);
+}
+function shStep(now) {
+    if (now - sh.at < 250) return;
+    sh.at = now;
+    shList();
+    shNet(now);
+    if (!inRoomNow()) { sh.got = {}; sh.told = {}; }
+    if (!sh.list.length) {   // the list is only fetched when somebody has a shirt on, or you open the page
+        if (p.shOn && (p.shWorn || Object.keys(sh.got).some(function (a) { return sh.got[a].names.length; }))) shIndex();
+        return;
+    }
+    if (!p.shOn) shClear();
+    var mine = p.shOn ? shMine() : [], col = p.shCustom ? p.shCol.slice(0, 3) : null, seen = {}, loads = 0;
+    var wear = function (r, ids, cols, off, me) {
+        ids = ids.filter(function (id) { return sh.load[id] || !(now < sh.bad[sh.by[id].f + ".bin"]); });   // the others don't wait for one that can't be downloaded
+        var h = r.handle.toString(), st = sh.rigs[h], key = ids.join("\n");
+        if (!ids.length) return;
+        seen[h] = 1;
+        if (!st || st.key !== key || (st.gos.length && !alive(st.gos[0]))) {
+            // one file per round (a missing one is downloaded first), so a full room doesn't freeze a frame. until then they keep what they had on
+            if (!ids.every(function (id) { if (!sh.load[id] && !loads++) shLoad(id); return sh.load[id]; })) return;
+            shOn(r, ids, key, me); st = sh.rigs[h];
+        }
+        shLook(st, cols, off);
+    };
+    safe("shirts, mine", function () { wear(G.localRig, mine, mine.map(function () { return col; }), 0, true); });
+    var here = otherRigs().map(function (r) { return { r: r, a: actorOf(rigNet(r)) }; });
+    if (p.shOn && p.shOthers) here.forEach(function (o) { var g = sh.got[o.a]; if (g) safe("shirts, others", function () { if (!g.ids) shKnown(g); wear(o.r, g.ids, g.cols, g.off, false); }); });
+    for (var h in sh.rigs) if (!seen[h]) shOff(h);
+    // files nobody wears anymore
+    var idle = Object.keys(sh.load).filter(function (id) { for (var k in sh.rigs) if (sh.rigs[k].key.split("\n").indexOf(id) >= 0) return false; return now - sh.load[id].at > 20000; });
+    if (Object.keys(sh.load).length > 12) idle.forEach(shFree);
+    var ids = p.shShare ? mine : [], c = col ? shPack(col) : -1, key = ids.length ? ids.join("\n") + "|" + c : "";
+    var to = now - sh.sentAt < 1000 ? [] : here.map(function (o) { return o.a; }).filter(function (a) { return a > 0 && (sh.told[a] || "") !== key; });
+    if (!to.length) return;
+    sh.sentAt = now;
+    to.forEach(function (a) { sh.told[a] = key; });
+    shSend(to, ids, c);
+}
+function shClear() { for (var h in sh.rigs) shOff(h); for (var id in sh.load) shFree(id); }
+function shPic(s) {
+    if (!sh.pics || !ui.imageFromBytes) return null;
+    if (sh.pic[s.f] === undefined) sh.pic[s.f] = opt(function () { return ui.imageFromBytes(sh.pics.slice(s.at, s.at + s.p)); }, null);
+    return sh.pic[s.f];
+}
+function shDraw(ui) {
+    var L = shList(), packs = [], worn = shMine();
+    if (!sh.asked) shIndex();   // once per game start, for new shirts
+    if (!L.length) { if (!sh.wait["index.json"]) shIndex(); ui.textDisabled(sh.wait["index.json"] ? "getting the shirt list..." : "couldn't get the shirt list, trying again soon"); return; }
+    if (!sh.pics && !sh.wait["pics.bin"]) {
+        var b = opt(function () { return File.readAllBytes(sh.dir + "pics.bin"); }, null);
+        if (b && b.byteLength === sh.picsN) sh.pics = b; else shGet("pics.bin", sh.picsN);
+    }
+    if (!sh.rows) sh.rows = L.map(function (s) {   // getters: only the rows on screen load a picture
+        return { s: s, label: s.id.split("/").slice(1).join("/"), get sub() { return sh.wait[s.f + ".bin"] ? "downloading..." : "by " + (s.by || "?"); }, get icon() { return shPic(s); } };
+    });
+    L.forEach(function (s) { var k = s.id.split("/")[0]; if (packs.indexOf(k) < 0) packs.push(k); });
+    WR.want = Date.now();
+    if (WR.at && WR.rt) ui.image(WR.rt.t, 240, 240); else ui.textDisabled(WR.err || "preview loading...");
+    ui.sliderFloat("Turn##sh", WR.turn, -180, 180);
+    ui.chips("##shcat", sh.cat, ["Wearing " + worn.length].concat(packs), { multi: false });
+    var pack = packs[sh.cat.v - 1], rows = sh.rows.filter(function (q) { return pack ? q.s.id.indexOf(pack + "/") === 0 : worn.indexOf(q.s.id) >= 0; });
+    if (!rows.length) { ui.textDisabled("nothing on, pick a pack"); return; }
+    var on = rows.map(function (q, i) { return worn.indexOf(q.s.id) >= 0 ? i : -1; }).filter(function (i) { return i >= 0; });
+    sh.sel.v = on.slice();
+    if (ui.listBox("##shlist" + (pack || ""), sh.sel, rows, { rows: 6, multi: true })) rows.forEach(function (q, i) { if ((on.indexOf(i) >= 0) !== (sh.sel.v.indexOf(i) >= 0)) shToggle(q.s); });
+}
+
+// ---- defensive: event guard + rate limiter + freeze watchdog + snap-back ----
+// The hook sits on LoadBalancingClient.OnEvent: PhotonNetwork.OnEvent is only one of its listeners, so a drop there never
+// reached RoomSystem, signals or map scripts. Voice chat is a second client and comes through here too.
+// A bad event is renamed to DEAD_EV, which nothing listens to, instead of skipping the call: the game's function then never
+// runs on top of JS, where a C# error would abort the game.
+var DEAD_EV = 173, OBJS = "System.Object[]", HASH = "ExitGames.Client.Photon.Hashtable";
+var rl = { on: false, cnt: {}, win: 0, dropped: 0, droppedBy: {}, ring: [], ringN: 0, me: -1, time: 0, lastTold: 0, told: 0, wipeAt: 0 };
+// [per second, burst] for one player. far above what the game itself sends
+var EV_RATE = { 52: [1, 3], 53: [1, 3], 176: [30, 60], 177: [30, 60], 180: [30, 60], 186: [30, 60], 199: [0.5, 3], 202: [3, 15] };
+var ROOM_RATE = { 0: [20, 40], 1: [20, 40], 2: [0.5, 3], 3: [5, 10], 5: [5, 10], 6: [5, 10], 9: [5, 10], 12: [5, 10], 13: [1, 3], 14: [5, 10], 15: [20, 40] };
+var RPC_RATE = {
+    RPC_RequestCosmetics: [1, 4], RPC_UpdateCosmetics: [2, 8], RPC_UpdateCosmeticsWithTryon: [2, 8], RPC_UpdateCosmeticsWithTryonPacked: [2, 8],
+    RPC_UpdateCosmeticsWithCollectablesPacked: [2, 8], RPC_InitializeNoobMaterial: [2, 6], RPC_PlaySplashEffect: [10, 20], RPC_PlayHandTap: [20, 40],
+    CreateItemsRPC: [1, 4], JoinWithItemsRPC: [1, 12], PieceCreatedByShelfRPC: [15, 80],
+    SendTableDataRPC: [120, 240],   // loading a block table or reactor is a real burst
+};
+var bucket = {}, voiceSeq = {}, kinds = {};
+function take(key, rate, now, cost) {
+    var b = bucket[key] || (bucket[key] = { n: rate[1], t: now });
+    b.n = Math.min(rate[1], b.n + (now - b.t) * rate[0] / 1000); b.t = now;
+    if (b.n < (cost || 1)) return false;
+    b.n -= cost || 1;
+    return true;
+}
+// raw reads: this runs for every event and the bridge is too slow for that
+function gKind(o) {
+    if (o.isNull()) return "";
+    var k = o.readPointer(), id = k.toString();
+    return kinds[id] || (kinds[id] = new Il2Cpp.Object(o).class.type.name);
+}
+function gLen(a) { return a.add(0x18).readU32(); }
+function gAt(a, i) { return i < gLen(a) ? a.add(0x20 + i * 8).readPointer() : NULL; }
+function gNum(o) {
+    var k = gKind(o), v = k && o.add(0x10);
+    return k === "System.Int32" ? v.readS32() : k === "System.Byte" ? v.readU8() : k === "System.Single" ? v.readFloat() : k === "System.Double" ? v.readDouble() : NaN;
+}
+function gStr(o) { return gKind(o) === "System.String" ? new Il2Cpp.String(o).content : ""; }
+function gKey(hash, key) { return rl.hashGet(hash, key, NULL); }
+function gVecMax(o) {
+    if (gKind(o) !== "UnityEngine.Vector3") return NaN;
+    var v = o.add(0x10);
+    return Math.max(Math.abs(v.readFloat()), Math.abs(v.add(4).readFloat()), Math.abs(v.add(8).readFloat()));
+}
+function gBytes(o) {   // { n, at(i) } of a byte[] or Photon's pooled slice of one
+    var k = gKind(o), slice = k === "ExitGames.Client.Photon.ByteArraySlice", buf = slice ? o.add(0x10).readPointer() : o, off = slice ? o.add(0x18).readS32() : 0;
+    if ((!slice && k !== "System.Byte[]") || buf.isNull()) return null;
+    var n = slice ? o.add(0x1c).readS32() : gLen(o);
+    return off < 0 || n < 0 || off + n > gLen(buf) ? null : { n: n, at: function (i) { return buf.add(0x20 + off + i).readU8(); } };
+}
+// each check answers why the event has to go, or "" when it's fine
+function guardRoom(data, sender, now) {
+    if (gKind(data) !== OBJS || gLen(data) < 2) return "broken event";
+    var sub = gNum(gAt(data, 1)), arg = gAt(data, 2);
+    if (!(sub >= 0) || gKind(arg) !== OBJS) return "broken event";
+    if (p.antiKick && (sub === 4 || sub === 10 || sub === 11)) return "kick";
+    if (p.antiFling && (sub === 8 || (sub === 9 && gNum(gAt(arg, 2)) === rl.me))) return "fling";
+    if (!p.guard) return "";
+    if (sub === 3 && !(gNum(gAt(arg, 1)) <= 1)) return "loud sound";
+    return ROOM_RATE[sub] && !take(sender + ":3:" + sub, ROOM_RATE[sub], now) ? "effect spam" : "";
+}
+function guardRpc(data, sender, now) {
+    if (gKind(data) !== HASH) return "broken RPC";
+    var id = gNum(gKey(data, 5)), name = id >= 0 ? rl.rpcs[id] : gStr(gKey(data, 3)), args = gKey(data, 4), has = gKind(args) === OBJS;
+    if (!name) return "broken RPC";
+    var arg = function (i) { return has ? gAt(args, i) : NULL; };
+    if (p.antiFling && (name === "GrabbedByPlayer" || name === "DroppedByPlayer" || (name === "SetVelocity" && !(gVecMax(arg(2)) <= 30)))) return "fling";
+    if (!p.guard) return "";
+    if (name === "RemoteSingleDoorState" && !(gNum(arg(0)) >= 0)) return "crash";
+    if (name === "RemoteCrittersActorGrabbedby" && gNum(arg(0)) === gNum(arg(1))) return "crash";
+    if (name === "ArcadeGame_JoinGameData_RPC" && rl.time && !(Math.abs(gNum(arg(0)) - rl.time) <= 300)) return "crash";
+    return take(sender + ":" + name, RPC_RATE[name] || [40, 80], now) ? "" : "RPC spam";
+}
+function guardEvent(code, data, sender, now) {
+    if (code === 3) return guardRoom(data, sender, now);
+    if (code === 200) return guardRpc(data, sender, now);
+    if (code === 203) return p.antiKick ? "kick" : "";
+    if (code === 180 && p.antiKick && gKind(data) === OBJS && gStr(gAt(data, 0)) === "leaveGame" && gNum(gAt(data, 1)) === rl.me) return "kick";
+    if (!p.guard) return "";
+    if (code === 176 || code === 177 || code === 186) { if (gKind(data) !== OBJS || gKind(gAt(data, 0)) !== "System.Int32") return "broken event"; }
+    else if (code === 180) { if (gKind(data) !== OBJS || gKind(gAt(data, 0)) !== "System.String") return "broken event"; }
+    else if (code === 202 || code === 204 || code === 207) {
+        if (gKind(data) !== HASH) return "broken event";
+        var id = gNum(gKey(data, 0));
+        // PUN view ids are owner * 1000 + n
+        if (code === 204 ? Math.floor(id / 1000) === rl.me : code === 207 && id !== sender) return "ghosting";
+    }
+    return EV_RATE[code] && !take(sender + ":" + code, EV_RATE[code], now) ? "event spam" : "";
+}
+// a voice stream announcement: the game casts these without checking, and a wrong type kills its voice handling
+function voiceOk(d) {
+    if (gKind(d).indexOf("System.Collections.Generic.Dictionary") !== 0) return false;
+    var o = new Il2Cpp.Object(d), get = function (k) { return o.method("ContainsKey").invoke(k) ? o.method("get_Item").invoke(k).handle : NULL; };
+    var is = function (k, kind) { return gKind(get(k)) === kind; };
+    return is(1, "System.Byte") && is(11, "System.Byte") && !get(12).isNull() && gNum(get(10)) > 0 &&
+        [2, 3, 4, 5].every(function (k) { return is(k, "System.Int32"); }) && [6, 7, 8, 9].every(function (k) { return is(k, "System.Int32") || is(k, ""); });
+}
+function guardVoice(code, data, sender, now) {
+    if (code === 203) {
+        var b = gBytes(data);
+        if (!b || b.n < 3 || b.n > 500 || b.at(0) < 3 || b.at(0) > b.n) return "voice crash";
+        // the receiver fills every gap in the numbering with an empty frame, so a gap costs as much as the frames it makes
+        var key = sender + ":" + b.at(1), seq = b.at(2), gap = voiceSeq[key] === undefined ? 1 : (seq - voiceSeq[key]) & 255;
+        voiceSeq[key] = seq;
+        return take("v" + sender, [120, 150], now, gap < 1 || gap > 128 ? 1 : Math.min(gap, 16)) ? "" : "voice flood";
+    }
+    if (code !== 202) return "";
+    if (gKind(data) !== OBJS || gLen(data) < 3) return "voice crash";
+    var body = gAt(data, 2), f = gBytes(body);
+    if (gNum(gAt(data, 0)) === 0) {   // stream control: 1 adds streams, 2 removes them. a player has one
+        if (!take("c" + sender, [2, 10], now)) return "voice flood";
+        var sub = gNum(gAt(data, 1)), n = sub === 1 && gKind(body) === OBJS ? gLen(body) : sub === 2 && f ? f.n : 0;
+        if (n < 1 || n > 4) return "voice crash";
+        for (var i = 0; sub === 1 && i < n; i++) if (!voiceOk(gAt(body, i))) return "voice crash";
+        return "";
+    }
+    return !f || f.n < 1 || f.n > 500 ? "voice crash" : take("v" + sender, [120, 150], now) ? "" : "voice flood";
+}
+function checkEvent(ev, code, voice) {
+    var rig = !voice && (code === 201 || code === 206);
+    if (rig && !p.crashWatch) return "";
+    var sender = rl.sender(ev, NULL), now = Date.now();
+    if (!voice && p.crashWatch) { rl.ring[rl.ringN % 16] = { c: code, s: sender, t: now }; rl.ringN++; }
+    if (rig || sender <= 0 || (!voice && sender === rl.me)) return "";
+    var own = voice ? null : code === PROJ_EV ? projRecv : code === COS_EV ? cosRecv : code === PLAT_EV ? platRecv : null;
+    if (own) {
+        safe(code === PROJ_EV ? "projectile recv" : code === COS_EV ? "cosmetics recv" : "platform recv", function () { own(new Il2Cpp.Object(ev), sender); });
+        return "own";
+    }
+    if (!voice && p.rpcLimit) {
+        if (now - rl.win > 1000) { rl.win = now; rl.cnt = {}; }
+        if ((rl.cnt[sender] = (rl.cnt[sender] || 0) + 1) > p.rpcMax) return blocked(sender, "flood");
+    }
+    if (!voice && code === SH_EV && sh.id && p.shOn && p.shOthers) safe("shirts recv", function () { shRecv(rl.data(ev, NULL), sender); });
+    if (!(p.guard || p.antiKick || p.antiFling)) return "";
+    var data = rl.data(ev, NULL), why = voice ? (p.guard ? guardVoice(code, data, sender, now) : "") : guardEvent(code, data, sender, now);
+    if (why && voice && gKind(data) === "ExitGames.Client.Photon.ByteArraySlice") rl.release(data, NULL);   // back to Photon's pool
+    return why && blocked(voice ? "voice" : sender, why);
+}
+function blocked(who, why) {
+    var d = rl.droppedBy[who] || (rl.droppedBy[who] = { n: 0 });
+    d.n++; d.why = why; rl.dropped++;
+    return why;
+}
+// a voice stream announced with impossible settings gets normal ones, so its decoder is built safely
+function voiceFix(info) {
+    [[4, [8000, 12000, 16000, 24000, 48000], 24000], [8, [1, 2], 1], [12, [2500, 5000, 10000, 20000, 40000, 60000], 20000]].forEach(function (f) {
+        var at = info.add(f[0]);
+        if (f[1].indexOf(at.readS32()) < 0) { at.writeS32(f[2]); blocked("voice", "voice crash"); }
+    });
+}
+// the game stores the rope part a player says they hold without checking it, and crashes on one the rope doesn't have
+function ropeFix(args, nodesAt) {
+    var nodes = args[0].add(nodesAt).readPointer(), bone = args[2].toInt32(), n = nodes.isNull() ? 0 : gLen(nodes);
+    if (n < 1 || (bone >= 0 && bone < n)) return;
+    args[2] = ptr(n - 1);
+    blocked(args[1].toInt32(), "rope crash");
+}
 function rpcHookOn() {
     if (rl.on || rl.failed) return;
-    var tries = [
-        { n: "PhotonNetwork.OnEvent", m: function () { return photonNet().method("OnEvent"); } },
-        { n: "LoadBalancingClient.OnEvent", m: function () { return anyClass("Photon.Realtime.LoadBalancingClient").method("OnEvent"); } },
-    ];
-    var errs = [];
-    for (var i = 0; i < tries.length && !rl.on; i++) {
-        try { rpcHookInstall(tries[i].m()); log("rate limiter: hooked " + tries[i].n); }
-        catch (e) { errs.push(tries[i].n + ": " + e); }
+    rl.hooks = [];
+    try {
+        var E = anyClass("ExitGames.Client.Photon.EventData"), codeAt = E.field("Code").offset;
+        var fn = function (m, ret, args) { return new NativeFunction(m.virtualAddress, ret, args, { exceptions: "propagate" }); };
+        rl.sender = fn(E.method("get_Sender"), "int", ["pointer", "pointer"]);
+        rl.data = fn(E.method("get_CustomData"), "pointer", ["pointer", "pointer"]);
+        rl.hashGet = fn(anyClass(HASH).method("get_Item").overload("System.Byte"), "pointer", ["pointer", "uint8", "pointer"]);
+        rl.release = fn(anyClass("ExitGames.Client.Photon.ByteArraySlice").method("Release"), "bool", ["pointer", "pointer"]);
+        var list = photonNet().method("get_PhotonServerSettings").invoke().field("RpcList").value;
+        rl.rpcs = [];
+        for (var i = 0, n = list.method("get_Count").invoke(); i < n; i++) rl.rpcs.push(str(list.method("get_Item").invoke(i)));
+        rl.main = photonNet().field("NetworkingClient").value.handle;
+        rl.hooks.push(Interceptor.attach(anyClass("Photon.Realtime.LoadBalancingClient").method("OnEvent").virtualAddress, {
+            onEnter: function (args) {
+                var at = args[1].add(codeAt), code = at.readU8();
+                if (code >= 220) return;
+                try { if (checkEvent(args[1], code, !args[0].equals(rl.main))) at.writeU8(DEAD_EV); }
+                catch (e) { if (!seenErr.guard) { seenErr.guard = String(e); log("guard: " + e); } }
+            },
+        }));
+        rl.on = true;
+        safe("rope guard", function () {
+            var Rope = cs().class("GorillaLocomotion.Gameplay.GorillaRopeSwing"), nodesAt = Rope.field("nodes").offset;
+            rl.hooks.push(Interceptor.attach(Rope.method("AttachRemotePlayer").virtualAddress, { onEnter: function (args) { if (p.guard) ropeFix(args, nodesAt); } }));
+        });
+        safe("voice guard", function () {
+            rl.hooks.push(Interceptor.attach(anyClass("Photon.Voice.VoiceClient").method("onVoiceInfo").virtualAddress, { onEnter: function (args) { if (p.guard) voiceFix(args[5]); } }));
+        });
+        log("guard: on, " + rl.rpcs.length + " RPCs known");
+    } catch (e) {
+        rpcHookOff(); rl.failed = true;
+        log("guard, rate limiter + watchdog unavailable: " + e);
+        notify("The crash guard doesn't work in this game version", 6, "warn", "Guard");
     }
-    if (!rl.on) { rl.failed = true; log("rate limiter + watchdog unavailable, cannot hook the event handler (" + errs.join(" | ") + ")"); }
 }
-function rpcHookInstall(m) {
-    m.implementation = function (ev) {
-        var drop = false;
-        try {
-            var code = Number(ev.field("Code").value), sender = Number(ev.field("sender").value), now = Date.now();
-            if (p.crashWatch) { rl.ring[rl.ringN % 16] = { c: code, s: sender, t: now }; rl.ringN++; }
-            if (code === PROJ_EV || code === COS_EV) { if (sender > 0 && sender !== rl.me) safe(code === PROJ_EV ? "projectile recv" : "cosmetics recv", function () { (code === PROJ_EV ? projRecv : cosRecv)(ev, sender); }); return; }
-            // 201 / 206 are rig serialization and >= 220 are Photon's own room events: never touch those
-            if (p.rpcLimit && sender > 0 && sender !== rl.me && code !== 201 && code !== 206 && code < 220) {
-                if (now - rl.win > 1000) { rl.win = now; rl.cnt = {}; }
-                var n = (rl.cnt[sender] || 0) + 1; rl.cnt[sender] = n;
-                if (n > p.rpcMax) { drop = true; rl.dropped++; rl.droppedBy[sender] = (rl.droppedBy[sender] || 0) + 1; }
-            }
-        } catch (e) {}
-        if (drop) return;
-        return this.method("OnEvent").invoke(ev);
-    };
-    rl.on = true; rl.m = m;
-}
-function rpcHookOff() { if (rl.on) { try { rl.m.revert(); } catch (e) {} rl.on = false; rl.m = null; } }
+function rpcHookOff() { (rl.hooks || []).forEach(function (h) { h.detach(); }); rl.hooks = []; rl.on = false; }
 function actorName(actor) {
     return opt(function () { return netName(netSys().method("GetNetPlayerByID").invoke(actor)); }, "") || ("#" + actor);
 }
 var wd = { lastNow: 0 };
 var at = { last: null, selfAt: 0, inRoom: false, joinAt: 0 };
 function defenseStep(dt, now) {
-    var want = !!(p.rpcLimit || p.crashWatch || p.projSync || p.cosSync);
+    var want = !!(p.guard || p.antiKick || p.antiFling || p.rpcLimit || p.crashWatch || p.projSync || p.cosSync || p.platSee || (p.shOn && p.shOthers));
     if (want !== rl.on) { if (want) rpcHookOn(); else rpcHookOff(); }
-    if (rl.on && now - d4.at > 1000) { d4.at = now; rl.me = opt(function () { return Number(netSys().method("get_LocalPlayerID").invoke()); }, -1); }
-    if (p.rpcLimit && rl.dropped > rl.told && now - rl.lastTold > 5000) {
+    if (rl.on && now - d4.at > 1000) {
+        d4.at = now;
+        rl.me = opt(function () { return Number(netSys().method("get_LocalPlayerID").invoke()); }, -1);
+        rl.time = opt(function () { return Number(photonNet().method("get_Time").invoke()); }, 0);
+        rl.main = opt(function () { return photonNet().field("NetworkingClient").value.handle; }, rl.main);
+        if (now - rl.wipeAt > 60000) { rl.wipeAt = now; bucket = {}; voiceSeq = {}; }   // players who left
+    }
+    if (rl.dropped > rl.told && now - rl.lastTold > 5000) {
         var who = [];
-        for (var k in rl.droppedBy) who.push(actorName(Number(k)) + " x" + rl.droppedBy[k]);
-        notify("Blocked " + (rl.dropped - rl.told) + " flooded events: " + who.join(", "), 4, "warn", "Rate limiter");
+        for (var k in rl.droppedBy) who.push((k === "voice" ? "voice chat" : actorName(Number(k))) + " x" + rl.droppedBy[k].n + " (" + rl.droppedBy[k].why + ")");
+        log("guard: blocked " + who.join(", "));
+        notify("Blocked " + (rl.dropped - rl.told) + " bad events: " + who.join(", "), 4, "warn", "Guard");
         rl.told = rl.dropped; rl.lastTold = now; rl.droppedBy = {};
     }
     // watchdog: a frame that took way too long means the game froze. say who was talking to us right before
@@ -3937,7 +5308,8 @@ function defenseStep(dt, now) {
     } else wd.lastNow = 0;
     // snap-back: a jump bigger than anything physics could do in one frame gets undone
     if (p.antiTp) {
-        var inRoom = opt(function () { return !!netSys().method("get_InRoom").invoke(); }, false);
+        if (now - (at.roomAt || 0) > 250) { at.roomAt = now; at.room = opt(function () { return !!netSys().method("get_InRoom").invoke(); }, false); }
+        var inRoom = at.room;
         if (inRoom !== at.inRoom) { at.inRoom = inRoom; at.joinAt = now; }
         var b = bodyPos();
         if (at.last && now - at.selfAt > 1500 && now - at.joinAt > 8000) {
@@ -4196,6 +5568,42 @@ function reportStep(now) {
     }
 }
 
+// ---- anticheat flags: the game keeps every flag it raised in this room in one list, this only reads it ----
+var ACF_WHY = [[/far tag/, "tagged from too far away"], [/too many rpc/i, "sent too much at once"], [/kick attempt/, "tried to kick someone"], [/name ban/, "banned name"], [/^Long Name/, "name is too long"],
+    [/others player names|othr plyr/, "changed someone else's data"], [/VoiceLink|voice link/, "bad voice stream"], [/detsroy/, "destroyed someone's objects"], [/InstantSpam|extinstantiate|creat/i, "spawned something they can't"], [/room|public|private|game mode/, "messed with the room"],
+    [/projectile|impact|catch|invlProj/, "bad projectile"], [/when not a guardian/, "used guardian powers without being one"], [/weren't the master/, "acted as host without being it"],
+    [/^inappropriate tag data being sent/, "sent bad data"], [/BANNED|admnbdge/, "has an item they shouldn't"], [/^msng/, "platform info missing"], [/^empty rig/, "no body"]];
+var acf = { at: 0, seen: {} };
+// what a game Dictionary (values) or HashSet holds. a free slot has a negative hash, the pointer is the last thing in a slot
+function slotPtrs(o, arr, count) {
+    var a = o.field(arr).value, n = o.field(count).value, out = [];
+    if (!a || a.isNull()) return out;
+    for (var i = 0, sz = a.elementSize; i < n; i++) {
+        var e = a.elements.handle.add(i * sz);
+        if (e.readS32() >= 0 && !e.add(sz - 8).readPointer().isNull()) out.push(new Il2Cpp.Object(e.add(sz - 8).readPointer()));
+    }
+    return out;
+}
+function acFlagStep(now) {
+    if (!p.acFlags || now - acf.at < 250) return;
+    acf.at = now;
+    var ag = cs().class("MonkeAgent").field("instance").value, cur = {}, me = null;
+    if (!ag || ag.isNull()) return;
+    slotPtrs(ag.field("queuedReports").value, "_entries", "_count").forEach(function (set) {
+        slotPtrs(set, "_slots", "_lastIndex").forEach(function (f) {
+            var id = cstr(f.field("SusId").value), raw = cstr(f.field("SusReason").value), key = id + "|" + cstr(f.field("SusName").value) + "|" + raw;
+            cur[key] = 1;
+            if (acf.seen[key]) return;
+            if (me === null) me = opt(function () { return cstr(localNet().method("get_UserId").invoke()); }, "");
+            var mine = !!id && id === me, who = mine ? "you" : cstr(f.field("SusName").value).replace(/[<>]/g, "") || "someone", why = ACF_WHY.filter(function (w) { return w[0].test(raw); })[0];
+            raw = raw.replace(/[<>]/g, "");
+            log("anticheat flagged " + who + ": " + raw);
+            notify(why ? why[1] + "\n" + raw : raw, 6, mine ? "error" : "warning", "Anticheat flagged " + who);
+        });
+    });
+    acf.seen = cur;   // the game empties its list with every new room
+}
+
 // ---- toys: portal gun, rocket jump, wingsuit, slingshot yourself (all just your own body's position / velocity) ----
 var toy = { portals: [null, null], trig: [false, false], portAt: 0, boom: null, boomAt: 0, rocket: false, pull: null, line: null, web: [null, null], webGrip: [false, false], jump: true, jumped: false, wp: {}, radar: null };
 var PORTAL_COL = [[0.2, 0.55, 1, 0.8], [1, 0.55, 0.1, 0.8]];
@@ -4357,7 +5765,68 @@ function toysClear() {
     if (toy.line) destroyNow(toy.line.go);
     toy.boom = null; toy.line = null; toy.pull = null;
 }
+// ---- refuse: game methods that do nothing while their toggle is on ----
+// all of them return void or bool, so one empty callback answers "nothing" / "no" for every one
+var REFUSE = {
+    noKnock: ["GorillaLocomotion.GTPlayer.ApplyKnockback", "GorillaLocomotion.GTPlayer.ApplyClampedKnockback"],   // the second one is for Super Infection blasters
+    // the first tells others you can't be grabbed, the second stops clients that grab anyway
+    noGrabMe: ["TakeMyHand_HandLink.CanBeGrabbed", "TakeMyHand_HandLink.CheckFormLinkWithRemoteGrab"],
+    noGroupPull: ["RoomSystem.SearchForNearby", "RoomSystem.SearchForElevator", "RoomSystem.SearchForShuttle"],
+    noJoinTrig: ["GorillaNetworking.GorillaNetworkJoinTrigger.OnBoxTriggered", "GorillaNetworking.GorillaNetworkRankedJoinTrigger.OnBoxTriggered"],
+    noQuitBox: ["GorillaQuitBox.OnBoxTriggered"],
+    antiFling: ["SecondLookSkeleton.FloatPlayer", "SecondLookSkeleton.ChuckPlayer"],
+};
+var refused = {}, refuseCb = null;
+function refuseStep() {
+    for (var k in REFUSE) {
+        var want = !!(p[k] || (k === "noKnock" && p.antiFling));
+        if (want === !!refused[k]) continue;
+        if (!want) { refuseOff(k); continue; }
+        var on = refused[k] = [];
+        if (!refuseCb) refuseCb = new NativeCallback(function () { return 0; }, "int", []);
+        REFUSE[k].forEach(function (path) {
+            safe(path, function () {
+                var dot = path.lastIndexOf("."), addr = cs().class(path.slice(0, dot)).method(path.slice(dot + 1)).virtualAddress;
+                Interceptor.replace(addr, refuseCb);
+                on.push(addr);
+            });
+        });
+        if (on.length < REFUSE[k].length) notify(defOf(k).label + (on.length ? " only partly works" : " doesn't work") + " in this game version", 4, "warn");
+    }
+}
+function refuseOff(k) { refused[k].forEach(function (addr) { Interceptor.revert(addr); }); delete refused[k]; }
+
+// ---- master watch: master being passed around, and a master that lags (it decides the tags) ----
+var mw = { at: 0, id: -1, swaps: [], lag: false, since: 0 };
+function masterStep(now) {
+    if (!(p.masterSpam || p.tagLag) || now - mw.at < 100) return;
+    mw.at = now;
+    var pn = photonNet(), id = pn.method("get_InRoom").invoke() ? actorOf(pn.method("get_MasterClient").invoke()) : -1;
+    if (id < 0) { mw.id = -1; mw.swaps = []; mw.lag = false; mw.since = 0; return; }
+    if (mw.id >= 0 && id !== mw.id) mw.swaps.push(now);
+    mw.id = id;
+    mw.swaps = mw.swaps.filter(function (t) { return now - t < 3000; });
+    if (p.masterSpam && mw.swaps.length >= 5) {
+        mw.swaps = [];
+        pn.method("Disconnect", 0).invoke();
+        notify("Left: the master client kept changing", 6, "warn", "Master spam");
+        return;
+    }
+    if (!p.tagLag) { mw.lag = false; mw.since = 0; return; }
+    var rig = otherRigs().filter(function (r) { return actorOf(rigNet(r)) === id; })[0];   // none when you're master
+    var late = !!rig && opt(function () {
+        var h = rig.field("velocityHistoryList").value;   // empty right after their body respawns, and reading past the end closes the game
+        return Number(h.method("get_Count").invoke()) > 0 ? Number(pn.method("get_Time").invoke()) - Number(h.method("get_Item").invoke(0).field("time").value) : 0;
+    }, 0) > 0.8;
+    if (late === mw.lag) { mw.since = 0; return; }
+    if (!mw.since) mw.since = now;
+    if (now - mw.since < (late ? 2000 : 3000)) return;
+    mw.lag = late; mw.since = 0;
+    notify(late ? "The master is lagging, tags count late" : "Tag lag is over", 4, late ? "warn" : "success", "Tag lag");
+}
 function port4Step(dt, now) {
+    safe("refuse", refuseStep);
+    safe("master watch", function () { masterStep(now); });
     safe("portal gun", function () { portalStep(now); });
     safe("rocket jump", function () { rocketStep(now); });
     safe("wingsuit", function () { wingStep(dt); });
@@ -4370,6 +5839,7 @@ function port4Step(dt, now) {
     safe("radar", radarStep);
     safe("defense", function () { defenseStep(dt, now); });
     safe("report alert", function () { reportStep(now); });
+    safe("anticheat flags", function () { acFlagStep(now); });
     safe("volumes", function () { volumeStep(now); });
     safe("room info", function () { roomInfoStep(now, dt); });
     safe("tag feed", function () { tagFeedStep(now); });
@@ -4377,10 +5847,328 @@ function port4Step(dt, now) {
     safe("follow", function () { followStep(dt, now); });
 }
 function port4Clear() {
+    for (var k in refused) refuseOff(k);
     rpcHookOff(); tagFeedOff(); volumeClear(); ambushClear();
     if (ri.tag) { destroyNow(ri.tag.go); ri.tag = null; }
     var d = defOf("targetSel"); if (d) d.label = "Target Player";
     at.last = null; wd.lastNow = 0;
+}
+
+// ------------------------------------------------------------------------------------------
+// v3.5: ideas from the ii's Stupid Menu, hamburbur, external.lol and NotMonk mod lists, written from scratch for this plugin.
+// Only things that change you or what you see.
+// ------------------------------------------------------------------------------------------
+var hm = { last: null, v: [[0, 0, 0], [0, 0, 0]] };
+// how fast each hand moves next to your body (0 = left), so flying around doesn't count as moving your hands
+function handMoves(dt) {
+    if (!(p.airGrab || p.birdFly)) { hm.last = null; return; }
+    var root = pos3(G.player), rel = [true, false].map(function (left) { return sub3(X(ctrlT(left).method("get_position").invoke()), root); });
+    // a jump of 0.3 m in one frame is a snap turn or a teleport, not a hand
+    hm.v = rel.map(function (r, i) { var d = hm.last ? sub3(r, hm.last[i]) : [0, 0, 0]; return dt > 0.001 && len3(d) < 0.3 ? mul3(d, 1 / dt) : [0, 0, 0]; });
+    hm.last = rel;
+}
+function airGrabStep() {
+    if (!p.airGrab) return;
+    var held = [0, 1].filter(function (i) { return input.grip(i); });
+    if (!held.length) return;
+    var want = held.reduce(function (a, i) { return add3(a, mul3(hm.v[i], -p.airGrabPow / held.length)); }, [0, 0, 0]), cur = vel();
+    setVel(add3(cur, mul3(sub3(want, cur), 0.5)));
+}
+function birdStep(dt) {
+    if (!p.birdFly) return;
+    var l = Math.max(0, -hm.v[0][1]), r = Math.max(0, -hm.v[1][1]), v = vel();
+    if (l > 0.8 && r > 0.8) v = add3(v, add3([0, (l + r) * p.birdPow * dt, 0], mul3(flatNorm(fwdOf(headT())), (l + r) * p.birdPow * 0.4 * dt)));
+    else if (v[1] < -2 && hm.last && len3(sub3(hm.last[0], hm.last[1])) > 0.9 * bodyScale()) v = [v[0], v[1] + (-2 - v[1]) * Math.min(1, 6 * dt), v[2]];   // arms out: glide
+    else return;
+    setVel(v);
+}
+var hold = { y: null, climb: [null, null] };
+function holdStep() {
+    if (p.airStuck && bindDown(p.airStuckBtn)) { setVel([0, 0, 0]); addForce([0, 9.81, 0], FM.accel); }
+    if (!p.lockHeight) { hold.y = null; return; }
+    var y = bodyPos()[1], v = vel();
+    if (hold.y === null || Math.abs(y - hold.y) > 5) hold.y = y;   // further off = you teleported
+    setVel([v[0], clamp((hold.y - y) * 5, -3, 3), v[2]]);
+    addForce([0, 9.81, 0], FM.accel);
+}
+function climbStep(dt) {
+    if (!p.climbAny) { hold.climb = [null, null]; return; }
+    var pull = [0, 0, 0], n = 0;
+    [true, false].forEach(function (left, i) {
+        if (!input.grip(i)) { hold.climb[i] = null; return; }
+        var at = X(ctrlT(left).method("get_position").invoke());
+        if (!hold.climb[i]) { if (!handTouching(left)) return; hold.climb[i] = at; }
+        pull = add3(pull, sub3(hold.climb[i], at)); n++;
+    });
+    if (!n || dt < 0.001) return;
+    var v = mul3(pull, 0.5 / n / dt), l = len3(v);
+    setVel(l > 12 ? mul3(v, 12 / l) : v);
+}
+function swimStep(dt) {
+    if (!p.fastSwim || !G.player.method("get_InWater").invoke()) return;
+    var v = vel(), l = len3(v);
+    if (l > 0.5 && l < p.swimMax) setVel(mul3(v, Math.min(p.swimMax / l, 1 + 2 * dt)));
+}
+// the game's own surface table: how slippery each material is. a hook on the slide check could take the game down when it throws
+var slip = { on: "Normal", items: null, was: null };
+function slipSet(mode) {
+    if (slip.was) {
+        for (var i = 0; i < slip.was.length; i++) { var o = slip.items.elements.handle.add(i * 0x28); o.add(0x18).writeU8(slip.was[i][0]); o.add(0x1c).writeFloat(slip.was[i][1]); }
+        G.player.field("defaultSlideFactor").value = slip.base;
+        slip.was = null;
+    }
+    slip.on = mode;
+    if (mode === "Normal") return;
+    var list = G.player.method("get_materialData").invoke(), n = Number(list.method("get_Count").invoke()), items = list.field("_items").value;
+    if (items.elementSize !== 0x28) throw new Error("surface table changed");
+    slip.items = items; keep(new Il2Cpp.Object(items.handle)); slip.base = Number(G.player.field("defaultSlideFactor").value); slip.was = [];
+    for (var k = 0; k < n; k++) {
+        var e = items.elements.handle.add(k * 0x28);
+        slip.was.push([e.add(0x18).readU8(), e.add(0x1c).readFloat()]);
+        e.add(0x18).writeU8(1); e.add(0x1c).writeFloat(mode === "All Ice" ? 1 : 0);
+    }
+    G.player.field("defaultSlideFactor").value = mode === "All Ice" ? 1 : 0;
+}
+function slipStep() { if (p.slip !== slip.on) { try { slipSet(p.slip); } catch (e) { slip.on = p.slip; throw e; } } }
+
+// ---- macro: record a run, play it back ----
+var mac = { rec: [], recOn: false, from: 0, i: 0 };
+function macroStep(now) {
+    if (!p.macro) { mac.recOn = false; mac.from = 0; return; }
+    var rec = bindDown(p.macroRecBtn), play = !rec && bindDown(p.macroPlayBtn);
+    if (rec) {
+        if (!mac.recOn) { mac.recOn = true; mac.rec = []; mac.at = now; }
+        if (now - mac.at < 60000) mac.rec.push({ t: now - mac.at, body: bodyPos(), l: pos3(G.leftHand), r: pos3(G.rightHand), v: vel() });
+        return;
+    }
+    if (mac.recOn) { mac.recOn = false; notify("Macro saved, " + (mac.rec[mac.rec.length - 1].t / 1000).toFixed(1) + " s"); }
+    if (!play || !mac.rec.length) { mac.from = 0; return; }
+    if (!mac.from) { mac.from = now; mac.i = 0; }
+    if (mac.i >= mac.rec.length) return;   // done, let go to run it again
+    while (mac.i < mac.rec.length - 1 && mac.rec[mac.i + 1].t <= now - mac.from) mac.i++;
+    var s = mac.rec[mac.i];
+    teleportTo(s.body);
+    tr(G.leftHand).method("set_position").invoke(s.l); tr(G.rightHand).method("set_position").invoke(s.r);
+    setVel(s.v);
+    if (mac.i === mac.rec.length - 1) mac.i++;
+}
+
+// ---- teleport to a map: the places the game's own alarm clock can wake you up in ----
+var trip = null;
+function rawInt(o, field) { return o.handle.add(o.class.field(field).offset).readS32(); }
+function mapGo() {
+    if (!init()) throw new Error("not ready");
+    var zone = MAPS[p.mapSel], spot = null, zones = null;
+    var am = cs().class("GorillaTagScripts.Subscription.AlarmClocks.AlarmClockManager").method("get_Instance").invoke();
+    var clocks = am && !am.isNull() ? am.field("_clockData").value : null;
+    for (var i = 0; clocks && i < clocks.length && !spot; i++) {
+        var c = clocks.get(i), z = c.field("Zones").value, sp = c.field("SpawnPoint").value;
+        if (!z || z.isNull() || !z.length || z.elements.handle.readS32() !== zone || !sp || sp.isNull()) continue;
+        if (c.field("VIMOnly").value) { notify(p.mapSel + " is for VIM members"); return; }
+        spot = X(sp.method("get_position").invoke()); zones = z;
+    }
+    var pc = staticInstance(cs().class("GorillaNetworking.PhotonNetworkController")), list = pc.field("allJoinTriggers").value, door = null;
+    for (var k = 0, n = Number(list.method("get_Count").invoke()); k < n && !door; k++) { var t = list.method("get_Item").invoke(k); if (alive(t) && rawInt(t, "zone") === zone) door = t; }
+    if (!spot && !door) { notify("The game has no spawn point for " + p.mapSel); return; }
+    if (!zones) { zones = Il2Cpp.array(cs().class("GTZone"), 1); zones.elements.handle.writeS32(zone); }
+    var zm = cs().class("ZoneManagement");
+    zm.method("SetActiveZones").invoke(zones);
+    if (door && !p.noJoinTrig) door.method("OnBoxTriggered").invoke();   // same room switch as walking in
+    trip = { to: spot || pos3(door), zone: zone, name: p.mapSel, at: Date.now() };
+}
+function tripStep(now) {
+    if (!trip) return;
+    setVel([0, 0, 0]);   // the old map unloads under your feet
+    if (now - trip.at < 500) return;
+    var zm = cs().class("ZoneManagement").field("instance").value, late = now - trip.at > 10000;
+    if (zm.method("AnyActiveLoadOps").invoke() && !late) return;
+    var t = trip; trip = null;
+    teleportTo(t.to);
+    if (late) notify(t.name + " is still loading");
+}
+
+// every loaded object of a class, looked up again every 2 s. the list holds them in memory until then, so one the game threw away can still be asked if it's alive
+var scene = {}, freeFn = null;
+function sceneDrop(name) {
+    var s = scene[name]; delete scene[name];
+    if (s && s.pin) { freeFn = freeFn || new NativeFunction(Il2Cpp.exports.gcHandleFree, "void", ["pointer"]); freeFn(s.pin); }
+}
+function sceneList(name, now) {
+    var s = scene[name];
+    if (s && now - s.at < 2000) return s.list;
+    sceneDrop(name);
+    s = scene[name] = { at: now, list: findObjs(cs().class(name)), pin: null };
+    if (s.list) { keepFn = keepFn || new NativeFunction(Il2Cpp.exports.gcHandleNew, "pointer", ["pointer", "bool"]); s.pin = keepFn(s.list.handle, 0); }
+    return s.list;
+}
+
+// ---- Super Infection: your own gadgets never run out ----
+var si = { at: 0, on: false, yo: {} };
+function siUses(o, name) { var c = o.field(name).value; if (Number(c.field("usesRemaining").value) <= 0) c.method("Reset").invoke(); }
+var SI_FILL = {
+    SIGadgetWristJet: function (o) { o.field("currentFuel").value = o.field("fuelSize").value; },
+    SIGadgetTentacleArm: function (o) { o.field("currentFuel").value = o.field("fuelSize").value; },
+    SIGadgetPlatformDeployer: function (o) { o.field("remainingRechargeTime").value = 0; },
+    SIGadgetAirJuke: function (o) { siUses(o, "_groundedUseCounter"); },
+    SIGadgetAirGrab: function (o) { siUses(o, "_groundedUseCounter"); },
+    SIGadgetLaserZipline: function (o) { o.field("coolingDownUntilTimestamp").value = 0; siUses(o, "groundedCooldown"); },
+    SIGadgetDashYoyo: function (o) {
+        var f = o.field("_cooldownDuration"), was = Number(f.value);
+        if (was > 0.2) { si.yo[o.handle.toString()] = was; f.value = 0.2; }
+    },
+};
+function siOff() {
+    var list = scene.SIGadget && scene.SIGadget.list;
+    for (var i = 0; list && i < list.length; i++) { var o = list.get(i), was = si.yo[o.handle.toString()]; if (was && alive(o)) o.field("_cooldownDuration").value = was; }
+    si.yo = {}; si.on = false; sceneDrop("SIGadget");
+}
+function siStep(now) {
+    if (!p.siInf) { if (si.on) siOff(); return; }
+    if (now - si.at < 100) return;
+    si.at = now; si.on = true;
+    var mgr = cs().class("SuperInfectionManager").field("activeSuperInfectionManager").value;
+    if (!mgr || mgr.isNull()) { sceneDrop("SIGadget"); return; }
+    var list = sceneList("SIGadget", now);
+    for (var i = 0; list && i < list.length; i++) {
+        var o = list.get(i), fill = SI_FILL[o.class.name];
+        if (fill && alive(o) && (o.field("activatedLocally").value || o.method("IsEquippedLocal").invoke())) fill(o);
+    }
+}
+
+// ---- messing with the map: everyone sees these. the rates stay low so they annoy people without lagging the room ----
+var mess = { door: {}, lift: 0, open: false, rope: 0, spin: 0, ask: {} };
+function randTurn() { return euler(Math.random() * 360, Math.random() * 360, Math.random() * 360); }
+function inRoomNow() { return !!photonNet().method("get_InRoom").invoke(); }
+// a door only listens to Opening while closed and to Closing while open, so follow what it's doing
+function doorStep(now) {
+    if (!p.doorSpam) return;
+    var list = sceneList("GTDoor", now);
+    for (var i = 0; list && i < list.length; i++) {
+        var d = list.get(i), k = d.handle.toString();
+        if (now - (mess.door[k] || 0) < 600 || !alive(d)) continue;
+        var st = rawInt(d, "currentState"), next = st === 0 ? 5 : st === 3 || st === 6 ? 2 : 0;   // closed: open it, open / held open: close it
+        if (!next) continue;
+        mess.door[k] = now;
+        if (!inRoomNow()) { d.method("ChangeDoorStateShared").invoke(next); return; }
+        var pv = d.field("photonView").value;
+        pickM(pv, pv.class, "RPC", 3, function (ps) { return ps[1].type.name === "Photon.Pun.RpcTarget"; })
+            .invoke(Il2Cpp.string("ChangeDoorState"), 5, Il2Cpp.array(Il2Cpp.corlib.class("System.Object"), [boxIt({ i: next })]));   // 5 = everyone, through the server
+        return;   // one a frame
+    }
+}
+function liftStep(now) {
+    if (!p.liftSpam || now - mess.lift < 900) return;
+    mess.lift = now;
+    var K = cs().class("GRElevatorManager"), m = K.field("_instance").value;
+    if (!alive(m)) return;
+    mess.open = !mess.open;
+    K.method("ElevatorButtonPressed").invoke(mess.open ? 4 : 5, rawInt(m, "currentLocation"));   // the open and close buttons, never a destination
+}
+// other games only believe rope pulls from within 5 m, and a rope with somebody on it would throw them
+function ropeStep(now) {
+    if (!p.ropeSpaz || now - mess.rope < 200) return;
+    mess.rope = now;
+    var list = sceneList("GorillaLocomotion.Gameplay.GorillaRopeSwing", now), me = bodyPos(), near5 = [];
+    if (!list) return;
+    var busy = otherRigs().map(function (r) { var c = r.field("currentRopeSwing").value; return c && !c.isNull() ? c.handle.toString() : ""; });
+    for (var i = 0; i < list.length; i++) {
+        var r = list.get(i);
+        if (!alive(r) || busy.indexOf(r.handle.toString()) >= 0) continue;
+        var nodes = r.field("nodes").value;
+        for (var b = nodes.length - 1; b > 0; b -= 3) if (len3(sub3(pos3(r.method("GetBone").invoke(b)), me)) < 4.5) { near5.push([r, b]); break; }
+    }
+    if (!near5.length) return;
+    var pick = near5[Math.floor(Math.random() * near5.length)], ang = Math.random() * Math.PI * 2;
+    cs().class("GorillaLocomotion.Gameplay.RopeSwingManager").method("get_instance").invoke()
+        .method("SendSetVelocity_RPC").invoke(pick[0].field("ropeId").value, pick[1], [Math.cos(ang) * 18, 4, Math.sin(ang) * 18], true);
+}
+function shake(o) { var t = tr(o); t.method("SetPositionAndRotation", 2).invoke(add3(X(t.method("get_position").invoke()), [0, 1, 2].map(function () { return (Math.random() - 0.5) * 0.3; })), randTurn()); }
+function askFor(o, now, ask) { var k = o.handle.toString(); if (now - (mess.ask[k] || 0) > 1500) { mess.ask[k] = now; ask(); } }
+function spazStep(now) {
+    if (!(p.gliderSpaz || p.bugSpaz) || now - mess.spin < 60) return;
+    mess.spin = now;
+    var on = inRoomNow();
+    if (p.gliderSpaz) {
+        var list = sceneList("GliderHoldable", now);
+        for (var i = 0; list && i < list.length; i++) {
+            var g = list.get(i);
+            if (!alive(g) || Number(g.field("syncedState").value.field("riderId").value) !== -1) continue;   // someone is flying it
+            if (!on || g.method("get_IsMine").invoke()) shake(g);
+            else askFor(g, now, function () { g.method("OnHover").invoke(NULL, NULL); });   // the game asks for a glider when a hand gets close
+        }
+    }
+    if (p.bugSpaz) {
+        bugCache(now);
+        (jk.bugs || []).concat(jk.bat ? [jk.bat] : []).forEach(function (b) {
+            if (!alive(b) || [0, 128].indexOf(rawInt(b, "currentState")) < 0) return;   // someone is holding it
+            var w = b.field("worldShareableInstance").value;
+            if (!on || (alive(w) && w.field("guard").value.method("get_isMine").invoke())) shake(b);
+            else if (alive(w)) askFor(b, now, function () { b.method("WorldShareableRequestOwnership").invoke(); });
+        });
+    }
+}
+
+// ---- looks ----
+var look = { rain: false, fog: false, fogAt: 0 };
+function lookStep(now, off) {
+    var noRain = !off && !!p.noRain, noFog = !off && !!p.noFog;
+    if (noRain !== look.rain) {
+        var m = cs().class("BetterDayNightManager").field("instance").value;
+        if (noRain) m.method("SetFixedWeather").invoke(0, true); else m.method("ClearFixedWeather").invoke(true);
+        look.rain = noRain;
+    }
+    if (noFog ? now - look.fogAt < 1000 : !look.fog) return;
+    look.fogAt = now; look.fog = noFog;
+    var Z = cs().class("GorillaTag.Rendering.ZoneShaderSettings"), Sh = core().class("UnityEngine.Shader");
+    if (noFog) pickM(Sh, Sh, "SetGlobalColor", 2, function (ps) { return ps[0].type.name === "System.Int32"; }).invoke(Z.field("groundFogColor_shaderProp").value, [0, 0, 0, 0]);
+    else { var z = Z.method("get_activeInstance").invoke(); if (alive(z)) z.method("ApplyValues").invoke(); }
+}
+// staff items are left out on purpose, same as the other anti staff mods
+var RARE = { "LBADE.": "Finger Painter badge", "LBAGS.": "Illustrator badge", "LBANI.": "Creator badge", "LBARJ.": "GT Winner item", "LMAWP.": "Gold Lemming" };
+var rare = { at: 0, told: {} };
+function rareStep(now) {
+    if (!p.rareAlert || now - rare.at < 2000) return;
+    rare.at = now;
+    otherRigs().forEach(function (r) {
+        var set = r.field("_playerOwnedCosmetics").value, net = rigNet(r);
+        if (!set || set.isNull() || !net || net.isNull()) return;
+        var who = netPlayerInfo(net), key = who.uid || who.name;
+        for (var id in RARE) {
+            if (rare.told[key + id] || !set.method("Contains").invoke(Il2Cpp.string(id))) continue;
+            rare.told[key + id] = 1;
+            notify(who.name + " has the " + RARE[id], 6, "success", "Rare cosmetic");
+        }
+    });
+}
+// Weeping Angel: somebody within 20 m has you in the middle of their view
+function watched() {
+    var me = bodyPos();
+    return otherRigs().some(function (r) {
+        var h = r.field("head").value.field("rigTarget").value, d = sub3(me, X(h.method("get_position").invoke()));
+        return len3(d) < 20 && dot3(norm3(d), fwdOf(h)) > 0.75;
+    });
+}
+function port5Step(dt, now) {
+    safe("hand speed", function () { handMoves(dt); });
+    safe("air grab", airGrabStep);
+    safe("bird fly", function () { birdStep(dt); });
+    safe("climb anything", function () { climbStep(dt); });
+    safe("fast swim", function () { swimStep(dt); });
+    safe("hold still", holdStep);
+    safe("surfaces", slipStep);
+    safe("macro", function () { macroStep(now); });
+    safe("map teleport", function () { try { tripStep(now); } catch (e) { trip = null; throw e; } });
+    safe("infinite gadgets", function () { siStep(now); });
+    safe("door spam", function () { doorStep(now); });
+    safe("elevator spam", function () { liftStep(now); });
+    safe("rope spaz", function () { ropeStep(now); });
+    safe("glider and bug spaz", function () { spazStep(now); });
+    safe("weather and fog", function () { lookStep(now); });
+    safe("rare cosmetics", function () { rareStep(now); });
+}
+function port5Clear() {
+    trip = null;
+    [function () { slipSet("Normal"); }, siOff, function () { lookStep(Date.now(), true); }, function () { Object.keys(scene).forEach(sceneDrop); }].forEach(function (f) { try { f(); } catch (e) { log("v3.5 cleanup: " + e); } });
 }
 
 // ------------------------------------------------------------------------------------------
@@ -4391,6 +6179,8 @@ onFrame(function () {
     var now = Date.now(); var dt = Math.min(0.1, (now - last) / 1000); last = now; lastDt = dt;
     frameStart(now);
     if (!init()) return;
+    cost.frames++;
+    if (now - cost.from > 60000) { if (cost.from) log("ms per frame: " + costText(8) + (p.compOn ? " (computer " + ((cost.by.computer || 0) / cost.frames).toFixed(2) + ")" : "")); if (cost.from) opt(function () { perf(); }, 0); cost.by = {}; cost.frames = 0; cost.from = now; }
 
     safe("movement", function () { movementStep(dt); });
     wrStep(now);
@@ -4409,6 +6199,7 @@ onFrame(function () {
     safe("tagself", tagSelfStep);
     safe("projectile", function () { projStep(now); });
     safe("projectile sync", function () { projSyncStep(now); });
+    safe("platform sync", function () { platNetStep(now); });
     safe("cosmetics sync", function () { cosSyncStep(now); });
     safe("throwable", function () { throwStep(now); });
     safe("guns", gunsStep);
@@ -4416,7 +6207,10 @@ onFrame(function () {
     safe("splash", function () { splashStep(now); });
     safe("nametags", nameTagStep);
     safe("computer", function () { computerStep(dt, now); });
+    safe("leaderboards", function () { boardsStep(now); });
+    safe("shirts", function () { shStep(now); });
     safe("joins", function () { joinStep(now); });
+    safe("modded lobbies", function () { moddedStep(now); });
     safe("world", worldStep);
     safe("misc", miscStep);
     safe("port-move", function () { portMovementStep(dt, now); });
@@ -4430,6 +6224,7 @@ onFrame(function () {
     safe("port2", function () { port2Step(dt, now); });
     safe("joker", function () { jokerStep(dt, now); });
     safe("port4", function () { port4Step(dt, now); });
+    safe("port5", function () { port5Step(dt, now); });
     safe("cosmetics", function () {
         stepUnlock();
         if (p.keepUnlocked && !unlockQ && now - lastReapply > 15000) {
@@ -4451,10 +6246,11 @@ onDisable(function () {
     if (!G.ok) return;
     var pl = G.player;
     // one step each: a field a game update removed must not skip the restores after it
-    function undo(fn) { try { fn(); } catch (e) { log("cleanup: " + e); } }
-    undo(function () { dropPlat("L"); dropPlat("R"); });
+    undo(function () { platsClear(); });
+    undo(function () { platNetClear(); });
     undo(function () { if (clipped) setColliders(true); });
     undo(toysClear);
+    undo(modHookOff);
     undo(espClear);
     undo(arrowsClear);
     undo(gunClear);
@@ -4462,11 +6258,14 @@ onDisable(function () {
     undo(aimClear);
     undo(tagsClear);
     undo(compRestore);
+    undo(lbClear);
+    undo(shClear);
     undo(allowHookOff);
     try { portClear(); } catch (e) { log("port cleanup: " + e); }
     try { port2Clear(); } catch (e) { log("port2 cleanup: " + e); }
     try { jokerClear(); } catch (e) { log("joker cleanup: " + e); }
     try { port4Clear(); } catch (e) { log("port4 cleanup: " + e); }
+    undo(port5Clear);
     undo(function () { if (handClip) { pl.field("leftHandHolding").value = false; pl.field("rightHandHolding").value = false; handClip = false; } });
     undo(function () { if (cpObj) { G.UObject.method("Destroy", 1).invoke(cpObj); cpObj = null; } });
     undo(function () { if (slideOn) pl.field("slideControl").value = G.base.slide; });
@@ -4652,8 +6451,8 @@ function playerTree(ui) {
 tab(function (ui) {
     playerTree(ui);
     if (G.ok && ui.collapsingHeader("Cosmetics Switcher", false)) wrDraw(ui);
-    ui.separator();
-    ui.text("Status");
+    if (G.ok && p.shOn && ui.collapsingHeader("Shirts", false)) shDraw(ui);
+    if (!ui.collapsingHeader("Status", false)) return;
     ui.text("init: " + (G.ok ? "ok" : ("not ready" + (G.initErr ? " - " + G.initErr : ""))));
     if (G.ok) {
         var mgr = null, rigsN = -1;
@@ -4664,7 +6463,8 @@ tab(function (ui) {
     var keys = Object.keys(seenErr);
     if (keys.length) { ui.text("errors (first time each):"); keys.slice(0, 8).forEach(function (k) { ui.text(" " + k + ": " + String(seenErr[k]).slice(0, 70)); }); }
     else ui.text("errors: none so far");
-    if (p.compOn) ui.text("computer: page " + comp.lastState + "  text writes " + comp.applied + "  hooks " + (comp.hook ? "keys " : "") + (comp.tickHook ? "tick" : "") + (comp.err ? "  err " + comp.err.slice(0, 50) : ""));
+    ui.text("slowest, ms per frame: " + costText(5));
+    if (p.compOn) ui.text("computer: " + (comp.own ? "our screen" : "the game's screen") + "  " + comp.terms.filter(function (c) { return c.on; }).length + " of " + comp.terms.length + " computers  text writes " + comp.writes);
 });
 
-log("gorilla tag plugin v3.4 loaded");
+log("gorilla tag plugin v3.5 loaded");
