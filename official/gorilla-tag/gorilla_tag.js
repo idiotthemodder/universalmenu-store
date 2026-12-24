@@ -1273,10 +1273,13 @@ function mkEspObj(mat, kind, solid) {
     return { go: go, mat: mat, t: keep(go) && keep(tr(go)) };
 }
 // tells the GC that JS still uses o. shortcut: never let go again, a few bytes per drawn object; free it if objects ever get made all the time
-var keepFn = null;
+var keepFn = null, freeFn = null;
 function keep(o) {
-    try { keepFn = keepFn || new NativeFunction(Il2Cpp.exports.gcHandleNew, "pointer", ["pointer", "bool"]); keepFn(o.handle, 0); return o; } catch (e) { return null; }
+    try { gcHold(o); return o; } catch (e) { return null; }
 }
+// the same until gcFree(). not the bridge's own ref() / free(): they cut the handle to 32 bits, in this Unity it's a whole pointer and freeing half of one crashes
+function gcHold(o) { keepFn = keepFn || new NativeFunction(Il2Cpp.exports.gcHandleNew, "pointer", ["pointer", "bool"]); return keepFn(o.handle, 0); }
+function gcFree(h) { freeFn = freeFn || new NativeFunction(Il2Cpp.exports.gcHandleFree, "void", ["pointer"]); freeFn(h); }
 function setActive(o, on) { if (o.on === on) return; o.go.method("SetActive", 1).invoke(on); o.on = on; }
 // LookRotation in JS: as [x, y, z, w]
 function lookQ(d) {
@@ -1660,7 +1663,7 @@ function modRaise(code, text, reliable) {
     var m = photonNet().method("RaiseEvent", 4);
     if (!ps.ro) {
         var SO = m.parameters[3].type.class;
-        ps.ro = m.parameters[2].type.class.new(); ps.ro.ref(true);
+        ps.ro = m.parameters[2].type.class.new(); keep(ps.ro);
         ps.so = SO.field("SendUnreliable").value; ps.rel = SO.field("SendReliable").value;
     }
     var ok = m.invoke(code, Il2Cpp.string(text), ps.ro, reliable ? ps.rel : ps.so);
@@ -2679,18 +2682,18 @@ function hereSend(see) {
     var q = { me: here.me, at: Date.now() };
     q.req = anyClass("UnityEngine.Networking.UnityWebRequest").method("Post").overload("System.String", "System.String", "System.String")
         .invoke(Il2Cpp.string(HERE_URL), Il2Cpp.string(JSON.stringify({ me: here.me, see: see, n: here.n })), Il2Cpp.string("application/json"));
-    q.pin = q.req.ref(true); here.req = q;
+    q.pin = gcHold(q.req); here.req = q;
     q.req.method("set_timeout").invoke(12);
     q.req.method("SendWebRequest").invoke();
 }
-function hereDrop() { var q = here.req; here.req = null; if (q) { undo(function () { q.req.method("Dispose").invoke(); }); q.pin.free(); } }
+function hereDrop() { var q = here.req; here.req = null; if (q) { undo(function () { q.req.method("Dispose").invoke(); }); gcFree(q.pin); } }
 function hereGot(now) {
     var q = here.req, code = 0, r = null;
     if (!q.req.method("get_isDone").invoke() && now - q.at < 20000) return;
     try {
         code = Number(q.req.method("get_responseCode").invoke());
         if (code === 200) r = JSON.parse(cstr(q.req.method("get_downloadHandler").invoke().method("get_text").invoke()));
-    } catch (e) { log("menu users: " + e); }
+    } catch (e) { log("menu users, answer: " + e); }
     hereDrop();
     if (q.me !== here.me) return;   // left that lobby, or turned it off
     if (!r || !r.ok || !Array.isArray(r.with)) {
@@ -4924,7 +4927,7 @@ function shNet(now) {
         if (!(d = sh.queue.shift())) return;
         try {
             d.req = anyClass("UnityEngine.Networking.UnityWebRequest").method("Get").overload("System.String").invoke(Il2Cpp.string(SH_URL + d.name));
-            d.pin = d.req.ref(true); d.at = now; sh.dl = d;
+            d.pin = gcHold(d.req); d.at = now; sh.dl = d;
             d.req.method("set_timeout").invoke(60);
             d.req.method("SendWebRequest").invoke();
             return;
@@ -4943,7 +4946,7 @@ function shNet(now) {
         } catch (e) { log("shirts: " + d.name + ": " + e); }
     }
     sh.dl = null; delete sh.wait[d.name];
-    if (d.pin) { undo(function () { d.req.method("Dispose").invoke(); }); d.pin.free(); }
+    if (d.pin) { undo(function () { d.req.method("Dispose").invoke(); }); gcFree(d.pin); }
     if (ok) return;
     sh.bad[d.name] = now + 30000;
     log("shirts: couldn't download " + d.name + " (" + code + ")");
@@ -6084,17 +6087,17 @@ function tripStep(now) {
 }
 
 // every loaded object of a class, looked up again every 2 s. the list holds them in memory until then, so one the game threw away can still be asked if it's alive
-var scene = {}, freeFn = null;
+var scene = {};
 function sceneDrop(name) {
     var s = scene[name]; delete scene[name];
-    if (s && s.pin) { freeFn = freeFn || new NativeFunction(Il2Cpp.exports.gcHandleFree, "void", ["pointer"]); freeFn(s.pin); }
+    if (s && s.pin) gcFree(s.pin);
 }
 function sceneList(name, now) {
     var s = scene[name];
     if (s && now - s.at < 2000) return s.list;
     sceneDrop(name);
     s = scene[name] = { at: now, list: findObjs(cs().class(name)), pin: null };
-    if (s.list) { keepFn = keepFn || new NativeFunction(Il2Cpp.exports.gcHandleNew, "pointer", ["pointer", "bool"]); s.pin = keepFn(s.list.handle, 0); }
+    if (s.list) s.pin = gcHold(s.list);
     return s.list;
 }
 
@@ -6400,7 +6403,7 @@ function wrOk(o) { return !!o && !(o.isNull && o.isNull()); }
 function wrNum(v) { return typeof v === "number" ? v : Number(v.field("value__").value); }
 // only JS holds these, so they're pinned or the game's GC would take them
 function wrTexture(size, depth) {
-    var K = core().class("UnityEngine.RenderTexture"), t = K.alloc(), ctor = null, pin = t.ref(true);
+    var K = core().class("UnityEngine.RenderTexture"), t = K.alloc(), ctor = null, pin = gcHold(t);
     K.methods.forEach(function (m) { if (!ctor && m.name === ".ctor" && m.parameterCount === 3 && m.parameters.every(function (q) { return q.type.name === "System.Int32"; })) ctor = m; });
     ctor.bind(t).invoke(size, size, depth);
     t.method("set_hideFlags").invoke(32); // DontUnloadUnusedAsset: survives map loads
@@ -6410,7 +6413,7 @@ function wrTexture(size, depth) {
 function wrKill(o) { try { core().class("UnityEngine.Object").method("Destroy", 1).invoke(o); } catch (e) {} }
 function wrFree() {
     if (WR.go) wrKill(WR.go);
-    Object.keys(WR.pics).map(function (k) { return WR.pics[k]; }).concat([WR.rt]).forEach(function (x) { if (x) { try { x.t.method("Release").invoke(); } catch (e) {} wrKill(x.t); x.pin.free(); } });
+    Object.keys(WR.pics).map(function (k) { return WR.pics[k]; }).concat([WR.rt]).forEach(function (x) { if (x) { try { x.t.method("Release").invoke(); } catch (e) {} wrKill(x.t); gcFree(x.pin); } });
     WR.go = WR.cam = WR.rt = null; WR.pics = {}; WR.ring = []; WR.at = 0;
 }
 // an item's picture. most sit together in one big atlas, so its part is copied out; the last 40 are kept
