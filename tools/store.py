@@ -3,6 +3,7 @@
 
   python tools/store.py sync                 copy the official plugins listed in official.json from ~/Mods/imgui_plugins, rebuild index
   python tools/store.py build                rebuild index.json from official/ + community/
+  python tools/store.py tested ID... [-s SERIAL] [--game PKG]   note that a plugin works on the game version the headset has now, rebuild index
   python tools/store.py scan FILE...         run the safety scan on files
   python tools/store.py pending              list uploads waiting for approval (needs the admin key)
   python tools/store.py show SUB_ID          download an upload to review/ and scan it
@@ -10,10 +11,13 @@
   python tools/store.py reject SUB_ID        delete an upload
   python tools/store.py publish [-m MSG]     git commit + push everything
 
+pending / show / approve / reject work the same for sound packs (vrfrida app -> Soundboard -> Sound packs). Approving one
+needs ffmpeg: sounds are published as mp3 in sounds/<id>/, listed in sounds.json.
+
 Uploads go to the chat_server Worker (POST /v1/store/submit). Admin key: $UM_ADMIN_KEY or ~/.config/universalmenu/admin_key
 (the same ADMIN_KEY secret the worker has). Worker URL: $UM_STORE_URL or the default below.
 """
-import argparse, hashlib, json, os, re, shutil, subprocess, sys, time, urllib.request
+import argparse, base64, hashlib, json, os, re, shutil, subprocess, sys, time, urllib.request
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLUGINS_SRC = os.path.expanduser(os.environ.get("UM_PLUGINS", "~/Mods/imgui_plugins"))
@@ -136,6 +140,51 @@ def entry_for(kind, pid, folder, meta, rules, old):
     }
 
 
+def load_tested():
+    """{plugin id: {game: [versionCode, version name]}}"""
+    try:
+        with open(os.path.join(HERE, "tested.json"), encoding="utf-8") as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return {}
+
+
+def version_of(dump):
+    """[versionCode, version name] from `dumpsys package <game>`, None if it isn't installed"""
+    code, name = re.search(r"\bversionCode=(\d+)", dump), re.search(r"\bversionName=(\S+)", dump)
+    return [int(code.group(1)), name.group(1) if name else code.group(1)] if code else None
+
+
+def tested(ids, serial, game):
+    with open(os.path.join(HERE, "index.json"), encoding="utf-8") as f:
+        idx = {p["id"]: p for p in json.load(f)["plugins"]}
+    t = load_tested()
+    for pid in ids:
+        if pid not in idx:
+            sys.exit("no plugin %r in index.json" % pid)
+        games = [g for g in idx[pid]["game"] if g != "*"]
+        if game and game not in games:
+            sys.exit("%s isn't for %s" % (pid, game))
+        if not game and len(games) != 1:
+            sys.exit("%s is for %d games, say which one you tested with --game" % (pid, len(games)))
+        pkg = game or games[0]
+        adb = ["adb"] + (["-s", serial] if serial else []) + ["shell", "dumpsys", "package", pkg]
+        try:
+            v = version_of(subprocess.run(adb, capture_output=True, text=True, check=True, timeout=30).stdout)
+        except subprocess.CalledProcessError as e:
+            sys.exit("adb: " + e.stderr.strip())
+        except subprocess.TimeoutExpired:
+            sys.exit("the headset didn't answer in 30 s")
+        if not v:
+            sys.exit("%s isn't installed on the headset" % pkg)
+        t.setdefault(pid, {})[pkg] = v
+        print("%s: tested on %s %s (%d)" % (pid, pkg, v[1], v[0]))
+    with open(os.path.join(HERE, "tested.json"), "w", encoding="utf-8") as f:
+        json.dump(t, f, indent=1, sort_keys=True)
+        f.write("\n")
+    build()
+
+
 def build():
     rules = load_rules()
     old = {}
@@ -155,12 +204,34 @@ def build():
         mp = os.path.join(cdir, pid, "meta.json")
         if os.path.isfile(mp):
             plugins.append(entry_for("community", pid, os.path.join(cdir, pid), json.load(open(mp, encoding="utf-8")), rules, old))
+    seen = load_tested()
+    for p in plugins:
+        if p["id"] in seen:
+            p["tested"] = seen[p["id"]]
     idx = {"v": 1, "generated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "plugins": plugins}
     with open(os.path.join(HERE, "index.json"), "w", encoding="utf-8") as f:
         json.dump(idx, f, indent=1, ensure_ascii=False)
         f.write("\n")
+    build_sounds()
     print("index.json: %d plugins (%d official, %d community)" % (
         len(plugins), sum(p["trusted"] for p in plugins), sum(not p["trusted"] for p in plugins)))
+
+
+def build_sounds():
+    packs = []
+    sdir = os.path.join(HERE, "sounds")
+    for pid in sorted(os.listdir(sdir)) if os.path.isdir(sdir) else []:
+        with open(os.path.join(sdir, pid, "meta.json"), encoding="utf-8") as f:
+            meta = json.load(f)
+        sounds = []
+        for i, name in enumerate(meta["sounds"], 1):
+            p = os.path.join(sdir, pid, "%d.mp3" % i)
+            sounds.append({"name": name, "path": "sounds/%s/%d.mp3" % (pid, i), "sha256": sha256(p), "size": os.path.getsize(p)})
+        packs.append({"id": pid, "name": meta["name"], "author": meta["author"], "desc": meta["desc"], "sounds": sounds})
+    with open(os.path.join(HERE, "sounds.json"), "w", encoding="utf-8") as f:
+        json.dump({"v": 1, "packs": packs}, f, indent=1, ensure_ascii=False)
+        f.write("\n")
+    print("sounds.json: %d sound packs" % len(packs))
 
 
 def sync():
@@ -212,7 +283,8 @@ def pending():
     r = call("/v1/store/pending", {"k": admin_key()})
     if not r.get("ok"):
         sys.exit("worker: %s" % r.get("err"))
-    if not r["subs"]:
+    packs = pending_packs()
+    if not r["subs"] and not packs:
         print("no uploads waiting")
     for s in r["subs"]:
         print("%s  %s  %-28s %-34s by %-16s %6d bytes%s" % (
@@ -220,6 +292,66 @@ def pending():
             s["author"][:16], s["size"], ("  (update for " + s["updates"] + ")") if s.get("updates") else ""))
         if s.get("desc"):
             print("      " + s["desc"][:200])
+    for p in packs:
+        print("%s  %s  SOUND PACK %-17s by %-16s %d of %d sounds uploaded: %s" % (
+            p["id"], time.strftime("%m-%d %H:%M", time.localtime(p["t"] / 1000)), p["name"], p["author"], len(p["sounds"]), p["n"], ", ".join(p["sounds"])))
+        if p["desc"]:
+            print("      " + p["desc"])
+
+
+def pending_packs():
+    r = call("/v1/sounds/pending", {"k": admin_key()})
+    if not r.get("ok"):
+        print("sound packs: %s" % r.get("err"))
+        return []
+    return r["packs"]
+
+
+def fetch_pack(sid):
+    """a waiting sound pack with its wavs saved to review/<sid>/ as 1.wav, 2.wav..., None if sid isn't one"""
+    p = next((p for p in pending_packs() if p["id"] == sid), None)
+    if not p:
+        return None
+    p["dir"] = os.path.join(HERE, "review", sid)
+    os.makedirs(p["dir"], exist_ok=True)
+    for i, name in enumerate(p["sounds"], 1):
+        r = call("/v1/sounds/get", {"k": admin_key(), "id": sid, "name": name})
+        if not r.get("ok"):
+            sys.exit("worker: %s" % r.get("err"))
+        with open(os.path.join(p["dir"], "%d.wav" % i), "wb") as f:
+            f.write(base64.b64decode(r["data"]))
+    print("name: %s\nauthor: %s\ndesc: %s\nsaved: %s" % (p["name"], p["author"], p["desc"], p["dir"]))
+    for i, name in enumerate(p["sounds"], 1):
+        print("  %d.wav  %4.1f s  %s" % (i, (os.path.getsize(os.path.join(p["dir"], "%d.wav" % i)) - 44) / 48000, name))
+    if len(p["sounds"]) < p["n"]:
+        print("NOT FINISHED: %d of %d sounds arrived" % (len(p["sounds"]), p["n"]))
+    return p
+
+
+def approve_pack(p, as_id):
+    pid = as_id or slug(p["name"])
+    if not ID_RE.match(pid):
+        sys.exit("bad pack id %r (use --as some-id)" % pid)
+    folder = os.path.join(HERE, "sounds", pid)
+    if os.path.isdir(folder) and not as_id:
+        sys.exit("sounds/%s already exists. Use --as %s to replace it or --as other-id" % (pid, pid))
+    if not p["sounds"]:
+        sys.exit("it has no sounds")
+    if input("\nlisten to them first. publish as sounds/%s for everyone? type yes: " % pid).strip() != "yes":
+        sys.exit("not published")
+    if os.path.isdir(folder):
+        shutil.rmtree(folder)
+    os.makedirs(folder)
+    for i in range(1, len(p["sounds"]) + 1):
+        subprocess.run(["ffmpeg", "-v", "error", "-i", os.path.join(p["dir"], "%d.wav" % i), "-map_metadata", "-1", "-b:a", "80k",
+                        os.path.join(folder, "%d.mp3" % i)], check=True)
+    with open(os.path.join(folder, "meta.json"), "w", encoding="utf-8") as f:
+        json.dump({"name": p["name"], "author": p["author"], "desc": p["desc"], "sounds": p["sounds"], "submission": p["id"],
+                   "approved": time.strftime("%Y-%m-%d", time.gmtime())}, f, indent=1, ensure_ascii=False)
+    build()
+    publish("sounds: add %s (%s)" % (pid, p["id"]))
+    r = call("/v1/sounds/drop", {"k": admin_key(), "id": p["id"]})
+    print("removed from the queue" if r.get("ok") else "couldn't remove from queue: %s" % r.get("err"))
 
 
 def fetch_sub(sid):
@@ -230,6 +362,8 @@ def fetch_sub(sid):
 
 
 def show(sid):
+    if fetch_pack(sid):
+        return
     s = fetch_sub(sid)
     os.makedirs(os.path.join(HERE, "review"), exist_ok=True)
     p = os.path.join(HERE, "review", sid + ".js")
@@ -246,6 +380,9 @@ def slug(s):
 
 
 def approve(sid, as_id):
+    pack = fetch_pack(sid)
+    if pack:
+        return approve_pack(pack, as_id)
     s = fetch_sub(sid)
     pid = as_id or s.get("updates") or slug(s["name"])
     if not ID_RE.match(pid):
@@ -276,7 +413,8 @@ def approve(sid, as_id):
 
 
 def reject(sid):
-    r = call("/v1/store/drop", {"k": admin_key(), "id": sid})
+    kind = "sounds" if any(p["id"] == sid for p in pending_packs()) else "store"
+    r = call("/v1/%s/drop" % kind, {"k": admin_key(), "id": sid})
     print("rejected %s" % sid if r.get("ok") else "worker: %s" % r.get("err"))
 
 
@@ -294,6 +432,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sp = ap.add_subparsers(dest="cmd", required=True)
     sp.add_parser("sync"); sp.add_parser("build"); sp.add_parser("pending")
+    a = sp.add_parser("tested"); a.add_argument("ids", nargs="+"); a.add_argument("-s", dest="serial"); a.add_argument("--game")
     a = sp.add_parser("scan"); a.add_argument("files", nargs="+")
     a = sp.add_parser("show"); a.add_argument("id")
     a = sp.add_parser("approve"); a.add_argument("id"); a.add_argument("--as", dest="as_id")
@@ -302,6 +441,7 @@ def main():
     o = ap.parse_args()
     if o.cmd == "sync": sync()
     elif o.cmd == "build": build()
+    elif o.cmd == "tested": tested(o.ids, o.serial, o.game)
     elif o.cmd == "pending": pending()
     elif o.cmd == "show": show(o.id)
     elif o.cmd == "approve": approve(o.id, o.as_id)

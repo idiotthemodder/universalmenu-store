@@ -7,6 +7,7 @@ The app reads [`index.json`](index.json) and checks for plugin updates by itself
 |---|---|
 | `official/` | **Trusted** plugins by idiotthemodder. They auto-update silently. |
 | `community/` | **Untrusted** uploads. Anyone can upload one from the app. Each is approved by hand before it shows up here, but **approval is not a security review**. The app shows a warning, a safety scan and the code before installing, and asks again (showing what changed) on every update. |
+| `sounds/` | Soundboard packs, uploaded from the app (Soundboard -> Sound packs) and approved by hand. Listed in `sounds.json`. |
 | `scan_rules.json` | Patterns the safety scan looks for (networking, shell commands, account tokens, obfuscation...). The app downloads these too. |
 | `tools/store.py` | Maintainer tool: sync official plugins, review / approve / reject uploads, rebuild the index. |
 
@@ -29,8 +30,11 @@ in its first lines), add a name and description, and submit. It waits in a queue
 ## Maintainer
 
     python tools/store.py sync               # after changing plugins in ~/Mods/imgui_plugins or official.json
+    python tools/store.py tested <id> [--game <package>]   # it works on the game version the headset has now; the app warns on newer ones
     python tools/store.py publish -m "msg"
     python tools/store.py pending            # uploads waiting
     python tools/store.py show <id>          # download to review/ + scan. READ IT.
     python tools/store.py approve <id> [--as <plugin-id>]
     python tools/store.py reject <id>
+
+`show`, `approve` and `reject` take sound packs too: `show` saves the sounds to `review/<id>/` to listen to.
