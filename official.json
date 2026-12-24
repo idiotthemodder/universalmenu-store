@@ -17,7 +17,7 @@
     {"id": "scary-baboon", "name": "Scary Baboon", "files": ["scary_baboon.js"]},
     {"id": "stuff", "name": "Stuff", "files": ["stuff.js"]},
     {"id": "gorilla-tag", "name": "Gorilla Tag", "files": ["gorilla_tag.js"],
-     "desc": "gorilla_tag.js v3.3 - Gorilla Tag (com.AnotherAxiom.GorillaTag) plugin for the universal menu: self-only movement, rig poses, ESP styles, visuals and projectile tools, ported from the J0ker / Seralyth / hamburbur sources."},
+     "desc": "gorilla_tag.js v3.4 - Gorilla Tag (com.AnotherAxiom.GorillaTag) plugin for the universal menu: self-only movement, rig poses, ESP styles, visuals and projectile tools, ported from the J0ker / Seralyth / hamburbur sources."},
     {"id": "gtag-copies", "name": "Gorilla Tag Copies", "files": ["gtag_copies.js"],
      "desc": null},
     {"id": "gtag-anticheat", "name": "Gorilla Tag Copies: Anti-Cheat", "files": ["gtag_anticheat.js"],

@@ -1,6 +1,6 @@
 {
  "v": 1,
- "generated": "2026-12-22T07:15:09Z",
+ "generated": "2026-12-24T00:44:14Z",
  "plugins": [
   {
    "id": "buddy-beatdown",
@@ -330,19 +330,19 @@
    "name": "Gorilla Tag",
    "trusted": true,
    "author": "idiotthemodder",
-   "desc": "gorilla_tag.js v3.3 - Gorilla Tag (com.AnotherAxiom.GorillaTag) plugin for the universal menu: self-only movement, rig poses, ESP styles, visuals and projectile tools, ported from the J0ker / Seralyth / hamburbur sources.",
+   "desc": "gorilla_tag.js v3.4 - Gorilla Tag (com.AnotherAxiom.GorillaTag) plugin for the universal menu: self-only movement, rig poses, ESP styles, visuals and projectile tools, ported from the J0ker / Seralyth / hamburbur sources.",
    "game": [
     "com.AnotherAxiom.GorillaTag",
     "com.tacticalV28"
    ],
-   "version": "5fb1b37d2015",
-   "updated": "2026-12-22",
+   "version": "79131074a9ba",
+   "updated": "2026-12-24",
    "files": [
     {
      "name": "gorilla_tag.js",
      "path": "official/gorilla-tag/gorilla_tag.js",
-     "sha256": "82bfb6b23c81c54a16cfb3ca2030cea2858aa90829f05c2cb0b310a4f7b4c6a7",
-     "size": 245762
+     "sha256": "717d3b9bade53e3a56d40551cc2a8e880fe8744ca192a567f0a91147fc7a7fa9",
+     "size": 284992
     }
    ],
    "scan": {
