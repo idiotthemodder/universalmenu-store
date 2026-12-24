@@ -1,4 +1,67 @@
 {
  "v": 1,
- "packs": []
+ "packs": [
+  {
+   "id": "meme-ig",
+   "name": "meme ig",
+   "author": "idiot",
+   "desc": "idk",
+   "sounds": [
+    {
+     "name": "aspen",
+     "path": "sounds/meme-ig/1.mp3",
+     "sha256": "2e7546790d78f211c247130f557368673926d6e281b385dd022db7547d692541",
+     "size": 259245
+    },
+    {
+     "name": "aspen_funk",
+     "path": "sounds/meme-ig/2.mp3",
+     "sha256": "806c872dae69d42aee09d8c595f7edd1f5aa2758aa4c0828814cf44706a33170",
+     "size": 163965
+    },
+    {
+     "name": "Anime_Thighs",
+     "path": "sounds/meme-ig/3.mp3",
+     "sha256": "33dc5c567dc2931e5c2ff6cac307ae9efcbcdac560fd20724c0d248946a79786",
+     "size": 300765
+    },
+    {
+     "name": "didy_sus",
+     "path": "sounds/meme-ig/4.mp3",
+     "sha256": "e9a55f28fff158f42d064c5f73414b0df92fd26b4fdb0e56b68d55f4dfb4a20e",
+     "size": 300765
+    },
+    {
+     "name": "Claude_s Plan (Lyric Video) Drake_s God_s Pl",
+     "path": "sounds/meme-ig/5.mp3",
+     "sha256": "2313aa8aac47aadd61bf63617c19b5eb35fc9a4d4b274e4088d287a5b7410e2d",
+     "size": 300765
+    },
+    {
+     "name": "jerry",
+     "path": "sounds/meme-ig/6.mp3",
+     "sha256": "16ffebbe934195d72a60b83d098825a2d9ddb29ccd92654b7068c935664c3a10",
+     "size": 9405
+    },
+    {
+     "name": "narration (1)",
+     "path": "sounds/meme-ig/7.mp3",
+     "sha256": "d046382cee17ef71ee25c2290dde237e8a4c48bc12de4309776a2d76e953e168",
+     "size": 300765
+    },
+    {
+     "name": "tiktok",
+     "path": "sounds/meme-ig/8.mp3",
+     "sha256": "2d9c5d5e6bcc67aeaf71c280caf8d8110476e27e4cf7532fcdcfd41151d66eb4",
+     "size": 15645
+    },
+    {
+     "name": "visual",
+     "path": "sounds/meme-ig/9.mp3",
+     "sha256": "605d066b049bd1ebfe465934c742cb232c48e53adcae33a7fce55dca53e20dec",
+     "size": 132285
+    }
+   ]
+  }
+ ]
 }
