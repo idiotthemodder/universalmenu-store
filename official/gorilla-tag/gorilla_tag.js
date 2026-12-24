@@ -406,6 +406,7 @@ var DEFS = [
     { type: "bool", needs: "shOn", key: "shOthers", label: "See Other Players' Shirts", default: true, desc: "from players on PC with GorillaShirts, and players who run this plugin" },
     { type: "bool", needs: "shOn", key: "shShare", label: "Show Mine To Them", default: true },
     { type: "text", needs: "shOn=never", key: "shWorn", label: "Worn shirts", default: "" },   // only here to be saved
+    { type: "text", needs: "shOn=never", key: "shSlots", label: "Saved shirt outfits", default: "" },
     { type: "label", label: "Shop" },
     { type: "button", label: "Buy All Free Items", desc: "buys every cosmetic the shop lists at 0 shiny rocks that you don't own yet", onClick: function () { run(buyAllFree); } },
     { type: "button", label: "Unlimited Shiny Rocks (display)", desc: "only changes the number on the boards, nothing is really added", onClick: function () { run(unlimitedRocks); } },
@@ -4896,7 +4897,7 @@ function handEstimator() {
 // plain meshes + textures. they're on SH_URL and get saved in imgui_plugins/shirts the first time somebody wears them. what you wear travels as the mod's own message: PC players see it, we see theirs ----
 var SH_EV = 176, SH_FALL = ["", "Longsleeve Shirt", "Turtleneck", "Tee Shirt", "Hoodie", "Overcoat", "Croptop", "Silly's Croptop", "Steady's Hoodie"];
 var SH_URL = "https://raw.githubusercontent.com/idiotthemodder/universalmenu-store/main/shirts/";
-var sh = { list: [], by: {}, wait: {}, bad: {}, queue: [], dl: null, asked: false, pics: null, pic: {}, load: {}, rigs: {}, got: {}, told: {}, at: 0, sentAt: 0, id: 0, cat: { v: 0 }, sel: { v: [] } };
+var sh = { list: [], by: {}, wait: {}, bad: {}, queue: [], dl: null, asked: false, pics: null, pic: {}, load: {}, rigs: {}, got: {}, told: {}, at: 0, sentAt: 0, id: 0, cat: { v: 0 }, sel: { v: [] }, q: { v: "" }, slot: { v: 0 } };
 function shList() {
     if (sh.dir) return sh.list;
     sh.dir = str(core().class("UnityEngine.Application").method("get_persistentDataPath").invoke()) + "/imgui_plugins/shirts/";
@@ -5147,6 +5148,26 @@ function shStep(now) {
     shSend(to, ids, c);
 }
 function shClear() { for (var h in sh.rigs) shOff(h); for (var id in sh.load) shFree(id); }
+// saved outfits: { w: shirts like shWorn, c: custom colour or null }, null = empty
+var SH_SLOTS = 6;
+function shSlots() {
+    var a = opt(function () { return JSON.parse(p.shSlots); }, []), out = [];
+    for (var i = 0; i < SH_SLOTS; i++) { var o = Array.isArray(a) ? a[i] : null; out.push(o && typeof o.w === "string" && o.w ? { w: o.w, c: Array.isArray(o.c) && o.c.length >= 3 ? o.c : null } : null); }
+    return out;
+}
+function shName(id) { return id.split("/").slice(1).join("/"); }
+function shSlotsDraw(ui, worn) {
+    var a = shSlots(), i = sh.slot.v, o = a[i], put = function (v) { a[i] = v; p.shSlots = JSON.stringify(a); };
+    ui.chips("Saved outfits##shslot", sh.slot, a.map(function (q, n) { var l = q ? q.w.split("\n") : 0; return l ? shName(l[0]) + (l.length > 1 ? " +" + (l.length - 1) : "") : "Slot " + (n + 1); }), { multi: false });
+    if (o) {
+        if (ui.button("Wear##shslot")) { p.shWorn = o.w; p.shCustom = !!o.c; if (o.c) p.shCol = o.c; }
+        ui.sameLine(); if (ui.button("Delete##shslot")) put(null);
+        if (worn.length) ui.sameLine();
+    } else if (!worn.length) ui.textDisabled("empty. put shirts on first, then save them here");
+    if (worn.length && ui.button((o ? "Replace" : "Save What I'm Wearing") + "##shslot")) put({ w: worn.join("\n"), c: p.shCustom ? p.shCol : null });
+}
+// every word has to be in the shirt's name, its pack or who made it
+function shFind(rows, q) { var w = q.toLowerCase().split(/\s+/); return rows.filter(function (r) { var t = (r.s.id + " " + (r.s.by || "")).toLowerCase(); return w.every(function (x) { return t.indexOf(x) >= 0; }); }); }
 function shPic(s) {
     if (!sh.pics || !ui.imageFromBytes) return null;
     if (sh.pic[s.f] === undefined) sh.pic[s.f] = opt(function () { return ui.imageFromBytes(sh.pics.slice(s.at, s.at + s.p)); }, null);
@@ -5161,15 +5182,18 @@ function shDraw(ui) {
         if (b && b.byteLength === sh.picsN) sh.pics = b; else shGet("pics.bin", sh.picsN);
     }
     if (!sh.rows) sh.rows = L.map(function (s) {   // getters: only the rows on screen load a picture
-        return { s: s, label: s.id.split("/").slice(1).join("/"), get sub() { return sh.wait[s.f + ".bin"] ? "downloading..." : "by " + (s.by || "?"); }, get icon() { return shPic(s); } };
+        return { s: s, label: shName(s.id), get sub() { return sh.wait[s.f + ".bin"] ? "downloading..." : "by " + (s.by || "?"); }, get icon() { return shPic(s); } };
     });
     L.forEach(function (s) { var k = s.id.split("/")[0]; if (packs.indexOf(k) < 0) packs.push(k); });
     WR.want = Date.now();
     if (WR.at && WR.rt) ui.image(WR.rt.t, 240, 240); else ui.textDisabled(WR.err || "preview loading...");
     ui.sliderFloat("Turn##sh", WR.turn, -180, 180);
-    ui.chips("##shcat", sh.cat, ["Wearing " + worn.length].concat(packs), { multi: false });
-    var pack = packs[sh.cat.v - 1], rows = sh.rows.filter(function (q) { return pack ? q.s.id.indexOf(pack + "/") === 0 : worn.indexOf(q.s.id) >= 0; });
-    if (!rows.length) { ui.textDisabled("nothing on, pick a pack"); return; }
+    shSlotsDraw(ui, worn);
+    ui.inputText("Search", sh.q);
+    if (ui.chips("##shcat", sh.cat, ["Wearing " + worn.length].concat(packs), { multi: false })) sh.q.v = "";   // a pack ends the search
+    var find = sh.q.v.trim(), pack = find ? "?" : packs[sh.cat.v - 1], rows = find ? shFind(sh.rows, find) : sh.rows.filter(function (q) { return pack ? q.s.id.indexOf(pack + "/") === 0 : worn.indexOf(q.s.id) >= 0; });
+    if (find && ui.button("Clear Search (" + rows.length + " found)##sh")) sh.q.v = "";
+    if (!rows.length) { ui.textDisabled(find ? "no shirt, pack or maker is called that" : "nothing on, pick a pack"); return; }
     var on = rows.map(function (q, i) { return worn.indexOf(q.s.id) >= 0 ? i : -1; }).filter(function (i) { return i >= 0; });
     sh.sel.v = on.slice();
     if (ui.listBox("##shlist" + (pack || ""), sh.sel, rows, { rows: 6, multi: true })) rows.forEach(function (q, i) { if ((on.indexOf(i) >= 0) !== (sh.sel.v.indexOf(i) >= 0)) shToggle(q.s); });
