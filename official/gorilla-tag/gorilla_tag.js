@@ -512,6 +512,9 @@ var DEFS = [
     { type: "label", label: "Alerts & Safety", section: true },
     { type: "bool", key: "joinNotes", label: "Join Notifications", default: true, desc: "a normal notification with the name, platform and master status when someone joins" },
     { type: "bool", key: "leaveNotes", label: "Leave Notifications", default: true },
+    { type: "bool", key: "menuHere", label: "Menu Users In My Lobby", default: false, desc: "finds the other people in your lobby who have this on too. works both ways: they see you as well. asks the menu's own server with scrambled codes of the lobby and its players, nothing goes through the game" },
+    { type: "bool", needs: "menuHere", key: "menuPop", label: "Menu Users: Popup", default: true, desc: "a notification with a sound, once per player" },
+    { type: "bool", needs: "menuHere", key: "menuTag", label: "Menu Users: On Name Tags", default: true, desc: "a purple MENU on their name tag (needs Name Tags on)" },
     { type: "bool", key: "rareAlert", label: "Rare Cosmetic Alert", default: false, desc: "tells you when someone in the room owns a finger painter, illustrator, creator, GT winner or gold lemming item" },
     { type: "bool", needs: ["joinNotes", "leaveNotes"], key: "joinIds", label: "Show User IDs", default: false, desc: "adds the start of their user id to the join notification" },
     { type: "bool", key: "tagFeed", label: "Tag Feed", default: true, desc: "a notification for every tag: who tagged who, and how far away they were when they got you" },
@@ -2666,6 +2669,71 @@ function joinStep(now) {
     joinSt.seen = cur;
 }
 
+// ---- other menu users in the lobby: asked on the menu's own server, nothing of it goes through the game's network. the
+// server only tells two players about each other when each has the other in their lobby, so nobody can look without being seen ----
+var HERE_URL = "https://menu-chat.lcskidgtag.workers.dev/v1/here";
+var here = { at: 0, room: "", me: "", n: "", tags: {}, on: {}, told: {}, look: 0, next: 0, again: 0, fails: 0, req: null };
+function hereTag(room, uid) { return Checksum.compute("sha256", "menu|" + room + "|" + uid).slice(0, 32); }
+function hereLeave() { here.room = here.me = here.n = ""; here.tags = {}; here.on = {}; here.told = {}; here.again = 0; }
+function hereSend(see) {
+    var q = { me: here.me, at: Date.now() };
+    q.req = anyClass("UnityEngine.Networking.UnityWebRequest").method("Post").overload("System.String", "System.String", "System.String")
+        .invoke(Il2Cpp.string(HERE_URL), Il2Cpp.string(JSON.stringify({ me: here.me, see: see, n: here.n })), Il2Cpp.string("application/json"));
+    q.pin = q.req.ref(true); here.req = q;
+    q.req.method("set_timeout").invoke(12);
+    q.req.method("SendWebRequest").invoke();
+}
+function hereDrop() { var q = here.req; here.req = null; if (q) { undo(function () { q.req.method("Dispose").invoke(); }); q.pin.free(); } }
+function hereGot(now) {
+    var q = here.req, code = 0, r = null;
+    if (!q.req.method("get_isDone").invoke() && now - q.at < 20000) return;
+    try {
+        code = Number(q.req.method("get_responseCode").invoke());
+        if (code === 200) r = JSON.parse(cstr(q.req.method("get_downloadHandler").invoke().method("get_text").invoke()));
+    } catch (e) { log("menu users: " + e); }
+    hereDrop();
+    if (q.me !== here.me) return;   // left that lobby, or turned it off
+    if (!r || !r.ok || !Array.isArray(r.with)) {
+        here.next = now + Math.min(600000, 60000 << here.fails); if (here.fails < 4) here.fails++;
+        if (here.fails === 1) log("menu users: no answer from the server (" + code + ")" + (code === 409 ? ", someone else is signed in as you in this lobby" : ""));
+        return;
+    }
+    here.fails = 0; here.n = String(r.n); here.on = {};
+    var fresh = [];
+    for (var a in here.tags) if (r.with.indexOf(here.tags[a]) >= 0) { here.on[a] = true; if (!here.told[a]) { here.told[a] = true; fresh.push(actorName(Number(a)).replace(/[<>]/g, "")); } }
+    if (!fresh.length) return;
+    log("menu users: " + fresh.join(", "));
+    if (p.menuPop) notify(fresh.join(", "), 5, "success", fresh.length > 1 ? "They have the menu too" : "Has the menu too");
+}
+function hereStep(now) {
+    if (now - here.at < 250) return;
+    here.at = now;
+    if (here.req) hereGot(now);
+    if (!p.menuHere) { if (here.me && !here.req) { if (here.n) hereSend([]); hereLeave(); } return; }   // an empty list = nobody gets told about you from now on
+    var ns = netSys();
+    if (!ns.method("get_InRoom").invoke()) { hereLeave(); return; }
+    if (now < here.look) return;
+    here.look = now + 1000;
+    var room = cstr(ns.method("get_RoomName").invoke()), arr = ns.method("get_AllNetPlayers").invoke(), tags = {}, me = "", isNew = false;
+    if (room !== here.room) { hereLeave(); here.room = room; here.next = now + 3000; here.again = now + 12000; }   // twice: the others need a moment to have you in their list
+    for (var i = 0; i < arr.length; i++) {
+        var np = arr.get(i), a = np && !np.isNull() ? actorOf(np) : -1, uid = "";
+        if (a < 0) continue;
+        if (!here.tags[a]) { uid = cstr(np.method("get_UserId").invoke()); if (!uid) continue; isNew = true; }
+        tags[a] = here.tags[a] || hereTag(room, uid);
+        if (np.method("get_IsLocal").invoke()) me = tags[a];
+    }
+    here.tags = tags;
+    for (var k in here.told) if (!tags[k]) { delete here.told[k]; delete here.on[k]; }
+    if (!me) return;
+    here.me = me;
+    if (isNew) here.next = Math.min(here.next, now + (here.fails ? 60000 : 8000));
+    if (here.again && now >= here.again) { here.again = 0; if (!here.fails) here.next = now; }
+    if (now < here.next || here.req) return;
+    here.next = now + 60000;
+    hereSend(Object.keys(tags).map(function (k) { return tags[k]; }).filter(function (t) { return t !== me; }).slice(0, 30));
+}
+
 function btnHeld(name) {
     switch (name) {
         case "Right Trigger": return input.trigger(1) > 0.6;
@@ -2986,6 +3054,7 @@ function tagText(t, r, rp, head, mgr, ctx) {
     name = name.replace(/[<>]/g, "");   // names can't bring their own text tags
     var inf = mgr ? isInfected(mgr, net) : false, role = modeRole(r, ctx), bits = [];
     if (p.tagStatus && (role || inf)) bits.push("<color=" + hex(role ? role.col : [1, 0.35, 0.35]) + ">" + (role ? role.txt : "TAGGED") + "</color>");
+    if (p.menuHere && p.menuTag && here.on[actorOf(net)]) bits.push("<color=#b48cff><b>MENU</b></color>");
     if (p.tagDist) bits.push(len3(sub3(rp, head)).toFixed(0) + "m");
     if (p.tagFps) bits.push(rigFps(r) + " fps");
     if (p.tagPlat) bits.push(netPlat(net));
@@ -6210,6 +6279,7 @@ onFrame(function () {
     safe("leaderboards", function () { boardsStep(now); });
     safe("shirts", function () { shStep(now); });
     safe("joins", function () { joinStep(now); });
+    safe("menu users", function () { hereStep(now); });
     safe("modded lobbies", function () { moddedStep(now); });
     safe("world", worldStep);
     safe("misc", miscStep);
@@ -6260,6 +6330,7 @@ onDisable(function () {
     undo(compRestore);
     undo(lbClear);
     undo(shClear);
+    undo(hereDrop);
     undo(allowHookOff);
     try { portClear(); } catch (e) { log("port cleanup: " + e); }
     try { port2Clear(); } catch (e) { log("port2 cleanup: " + e); }
