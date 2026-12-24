@@ -1,6 +1,6 @@
 {
  "v": 1,
- "generated": "2026-12-24T06:51:42Z",
+ "generated": "2026-12-24T06:52:31Z",
  "plugins": [
   {
    "id": "buddy-beatdown",
@@ -671,6 +671,31 @@
     "high": 0,
     "medium": 1,
     "low": 2
+   }
+  },
+  {
+   "id": "etflyer",
+   "name": "etflyer",
+   "trusted": false,
+   "author": "ok",
+   "desc": "eclipsedterror.js",
+   "game": [
+    "com.deez.eclipsedterrorv1"
+   ],
+   "version": "8fbb6bb6ad4f",
+   "updated": "2026-12-24",
+   "files": [
+    {
+     "name": "c-etflyer.js",
+     "path": "community/etflyer/c-etflyer.js",
+     "sha256": "f330be0bead8455cbe2905b0d009ca664ca1552e4f9be8f81bb3b8cf9777f5fa",
+     "size": 4187
+    }
+   ],
+   "scan": {
+    "high": 0,
+    "medium": 0,
+    "low": 0
    }
   },
   {
