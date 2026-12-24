@@ -1,6 +1,6 @@
 {
  "v": 1,
- "generated": "2026-12-24T23:16:03Z",
+ "generated": "2026-12-24T23:38:16Z",
  "plugins": [
   {
    "id": "buddy-beatdown",
@@ -335,19 +335,19 @@
     "com.AnotherAxiom.GorillaTag",
     "com.tacticalV28"
    ],
-   "version": "4c539576bada",
+   "version": "ac5bab70f4bf",
    "updated": "2026-12-24",
    "files": [
     {
      "name": "gorilla_tag.js",
      "path": "official/gorilla-tag/gorilla_tag.js",
-     "sha256": "8f8d7eb0787349b113641b391f0bfadc0998f4b2e6ad3022945735753fc47a19",
-     "size": 429095
+     "sha256": "5ecb58d205ca62879a18805d63538d6541987c548726e652f8fb5ec3eaf02ad3",
+     "size": 430965
     }
    ],
    "scan": {
     "high": 0,
-    "medium": 2,
+    "medium": 3,
     "low": 2
    }
   },

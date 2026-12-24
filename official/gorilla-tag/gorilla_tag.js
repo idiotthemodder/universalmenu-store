@@ -512,9 +512,9 @@ var DEFS = [
     { type: "label", label: "Alerts & Safety", section: true },
     { type: "bool", key: "joinNotes", label: "Join Notifications", default: true, desc: "a normal notification with the name, platform and master status when someone joins" },
     { type: "bool", key: "leaveNotes", label: "Leave Notifications", default: true },
-    { type: "bool", key: "menuHere", label: "Menu Users In My Lobby", default: false, desc: "finds the other people in your lobby who have this on too. works both ways: they see you as well. asks the menu's own server with scrambled codes of the lobby and its players, nothing goes through the game" },
+    { type: "bool", key: "menuHere", label: "Menu Users In My Lobby", default: false, desc: "finds the other people in your lobby who have this on too. works both ways: they see you as well. Status at the bottom of this page says if it works. asks the menu's own server with scrambled codes of the lobby and its players, nothing goes through the game" },
     { type: "bool", needs: "menuHere", key: "menuPop", label: "Menu Users: Popup", default: true, desc: "a notification with a sound, once per player" },
-    { type: "bool", needs: "menuHere", key: "menuTag", label: "Menu Users: On Name Tags", default: true, desc: "a purple MENU on their name tag (needs Name Tags on)" },
+    { type: "bool", needs: "menuHere", key: "menuTag", label: "Menu Users: V Logo On Name Tags", default: true, desc: "the vrfrida logo next to their name tag (needs Name Tags on)" },
     { type: "bool", key: "rareAlert", label: "Rare Cosmetic Alert", default: false, desc: "tells you when someone in the room owns a finger painter, illustrator, creator, GT winner or gold lemming item" },
     { type: "bool", needs: ["joinNotes", "leaveNotes"], key: "joinIds", label: "Show User IDs", default: false, desc: "adds the start of their user id to the join notification" },
     { type: "bool", key: "tagFeed", label: "Tag Feed", default: true, desc: "a notification for every tag: who tagged who, and how far away they were when they got you" },
@@ -2672,9 +2672,9 @@ function joinStep(now) {
 // ---- other menu users in the lobby: asked on the menu's own server, nothing of it goes through the game's network. the
 // server only tells two players about each other when each has the other in their lobby, so nobody can look without being seen ----
 var HERE_URL = "https://menu-chat.lcskidgtag.workers.dev/v1/here";
-var here = { at: 0, room: "", me: "", n: "", tags: {}, on: {}, told: {}, look: 0, next: 0, again: 0, fails: 0, req: null };
+var here = { at: 0, got: 0, room: "", me: "", n: "", tags: {}, on: {}, told: {}, look: 0, next: 0, again: 0, fails: 0, req: null };
 function hereTag(room, uid) { return Checksum.compute("sha256", "menu|" + room + "|" + uid).slice(0, 32); }
-function hereLeave() { here.room = here.me = here.n = ""; here.tags = {}; here.on = {}; here.told = {}; here.again = 0; }
+function hereLeave() { here.room = here.me = here.n = ""; here.tags = {}; here.on = {}; here.told = {}; here.again = here.got = 0; }
 function hereSend(see) {
     var q = { me: here.me, at: Date.now() };
     q.req = anyClass("UnityEngine.Networking.UnityWebRequest").method("Post").overload("System.String", "System.String", "System.String")
@@ -2701,10 +2701,14 @@ function hereGot(now) {
     here.fails = 0; here.n = String(r.n); here.on = {};
     var fresh = [];
     for (var a in here.tags) if (r.with.indexOf(here.tags[a]) >= 0) { here.on[a] = true; if (!here.told[a]) { here.told[a] = true; fresh.push(actorName(Number(a)).replace(/[<>]/g, "")); } }
+    if (!here.got) log("menu users: asked, " + hereCount());
+    here.got = now;
     if (!fresh.length) return;
     log("menu users: " + fresh.join(", "));
     if (p.menuPop) notify(fresh.join(", "), 5, "success", fresh.length > 1 ? "They have the menu too" : "Has the menu too");
 }
+function hereCount() { return Object.keys(here.on).length + " of " + Math.max(0, Object.keys(here.tags).length - 1) + " others in this lobby have it on"; }
+function hereState(now) { return !p.menuHere ? "off" : !here.room ? "not in a lobby" : here.fails ? "no answer from the server, trying again" : here.got ? hereCount() + ", asked " + Math.round((now - here.got) / 1000) + " s ago" : "asking..."; }
 function hereStep(now) {
     if (now - here.at < 250) return;
     here.at = now;
@@ -2969,7 +2973,7 @@ function mkTag(sample) {
     return { go: go, tmp: tmp, txt: "", t: keep(go) && keep(tr(go)) };
 }
 function tagKill(t) {
-    [t.plate, t.edge, t.bar, t.rows].forEach(function (m) { if (m) { destroyNow(m.mesh); destroyNow(m.mat); } });
+    [t.plate, t.edge, t.bar, t.logo, t.logoV, t.rows].forEach(function (m) { if (m) { destroyNow(m.mesh); destroyNow(m.mat); } });
     destroyNow(t.go);
 }
 function tagsClear() { for (var k in tagPool) tagKill(tagPool[k]); tagPool = {}; }
@@ -3004,7 +3008,11 @@ function tagShape(o, x, w, h, r, ring) {
     var key = [x, w, h, r, ring].map(function (n) { return n.toFixed(3); }).join();
     if (o.key === key) return;
     o.key = key;
-    var g = tagGeo(w, h, r, ring), arr = Il2Cpp.array(G.Vector3, g.v.length), at = arr.elements.handle;
+    tagMesh(o, tagGeo(w, h, r, ring));
+    o.t.method("set_localPosition").invoke([x, 0, o.z]);
+}
+function tagMesh(o, g) {
+    var arr = Il2Cpp.array(G.Vector3, g.v.length), at = arr.elements.handle;
     g.v.forEach(function (q, i) { var e = at.add(i * 12); e.writeFloat(q[0]); e.add(4).writeFloat(q[1]); e.add(8).writeFloat(0); });
     o.mesh.method("set_vertices").invoke(arr);
     if (!o.tris) {   // the same points every time, only somewhere else
@@ -3014,8 +3022,26 @@ function tagShape(o, x, w, h, r, ring) {
         o.mesh.method("set_triangles").invoke(ti);
     }
     o.mesh.method("RecalculateBounds", 0).invoke();
-    o.t.method("set_localPosition").invoke([x, 0, o.z]);
 }
+// the app's logo, a cookie with a V in it, left of the tag of someone who has the menu
+function logoGeo(isV) {
+    if (isV) return { v: [[-0.52, 0.34], [-0.27, 0.34], [0, -0.12], [0.27, 0.34], [0.52, 0.34], [0, -0.54]], i: [0, 1, 2, 0, 2, 5, 5, 2, 4, 2, 3, 4] };
+    var v = [], idx = [], n = 96;
+    for (var i = 0; i < n; i++) { var a = -i / n * 2 * Math.PI, r = 0.93 + 0.07 * Math.cos(a * 12); v.push([Math.cos(a) * r, Math.sin(a) * r]); idx.push(n, i, (i + 1) % n); }
+    return { v: v.concat([[0, 0]]), i: idx };
+}
+function tagLogo(t, on) {
+    if (!on) { if (t.logo) { setActive(t.logo, false); setActive(t.logoV, false); } return; }
+    var s = p.nameSize * 0.065, key = t.left.toFixed(3) + "," + s.toFixed(3);
+    ["logo", "logoV"].forEach(function (n, i) {
+        var o = tagPart(t, n, i + 1);
+        setActive(o, true); tagZ(t, o);
+        if (!o.tris) tagMesh(o, logoGeo(i));
+        if (o.key !== key) { o.key = key; o.t.method("set_localPosition").invoke([t.left - s * 1.25, 0, o.z]); o.t.method("set_localScale").invoke([s, s, 1]); }
+        tagTint(o, i ? [1, 1, 1, 1] : [0.5, 0.32, 0.95, 1]);
+    });
+}
+function tagZ(t, o) { if (o.zAt !== t.z && o.mat) { o.zAt = t.z; opt(function () { setMatInt(o.mat, core().class("UnityEngine.Material"), "_ZTest", t.z); }, 0); } }
 function tagTint(o, c) { var k = c.map(function (n) { return n.toFixed(2); }).join(); if (o.col === k || !o.mat) return; o.col = k; o.mat.method("set_color").invoke(c); }
 // Status / Their Colour / Custom / one of the ESP colours
 function tagCol(mode, custom, r, inf, role) {
@@ -3054,7 +3080,6 @@ function tagText(t, r, rp, head, mgr, ctx) {
     name = name.replace(/[<>]/g, "");   // names can't bring their own text tags
     var inf = mgr ? isInfected(mgr, net) : false, role = modeRole(r, ctx), bits = [];
     if (p.tagStatus && (role || inf)) bits.push("<color=" + hex(role ? role.col : [1, 0.35, 0.35]) + ">" + (role ? role.txt : "TAGGED") + "</color>");
-    if (p.menuHere && p.menuTag && here.on[actorOf(net)]) bits.push("<color=#b48cff><b>MENU</b></color>");
     if (p.tagDist) bits.push(len3(sub3(rp, head)).toFixed(0) + "m");
     if (p.tagFps) bits.push(rigFps(r) + " fps");
     if (p.tagPlat) bits.push(netPlat(net));
@@ -3070,6 +3095,7 @@ function tagText(t, r, rp, head, mgr, ctx) {
         t.w = Number(t.tmp.method("get_preferredWidth").invoke()); t.h = Number(t.tmp.method("get_preferredHeight").invoke());
     }
     tagBack(t, r, inf, role);
+    tagLogo(t, p.menuHere && p.menuTag && !!here.on[actorOf(net)]);
 }
 // what's behind the text
 function tagBack(t, r, inf, role) {
@@ -3079,14 +3105,15 @@ function tagBack(t, r, inf, role) {
         t.walls = p.tagWalls;
         var Mat = core().class("UnityEngine.Material"), z = p.tagWalls ? 8 : 4, fm = opt(function () { return t.tmp.method("get_fontMaterial").invoke(); }, null);
         ["unity_GUIZTestMode", "_ZTestMode", "_ZTest"].forEach(function (n) { if (fm) opt(function () { setMatInt(fm, Mat, n, z); }, 0); });
-        t.z = z; ["plate", "edge", "bar"].forEach(function (n) { if (t[n]) t[n].zAt = 0; });
+        t.z = z; ["plate", "edge", "bar", "logo", "logoV"].forEach(function (n) { if (t[n]) t[n].zAt = 0; });
     }
+    t.left = -t.w / 2 - u * 0.1;
     if (!fill && !ring) return;
     var extra = bar ? u * 0.55 : 0, w = t.w + u * 1.1 + extra, h = t.h + u * 0.5, rad = p.tagRound * Math.min(h / 2, u * 1.3), c = tagCol(p.tagBarCol, p.tagBarCustom, r, inf, role);
+    t.left = -(w + extra) / 2;
     var draw = function (name, order, x, ww, hh, rr, ringW, col) {
         var o = tagPart(t, name, order);
-        setActive(o, true);
-        if (o.zAt !== t.z && o.mat) { o.zAt = t.z; opt(function () { setMatInt(o.mat, core().class("UnityEngine.Material"), "_ZTest", t.z); }, 0); }
+        setActive(o, true); tagZ(t, o);
         tagShape(o, x, ww, hh, rr, ringW); tagTint(o, col);
     };
     if (fill) draw("plate", 0, -extra / 2, w, h, rad, 0, L === "Glass" ? [1, 1, 1, p.tagPlateA * 0.3] : p.tagPlateCol.slice(0, 3).concat(p.tagPlateA));
@@ -6531,6 +6558,7 @@ tab(function (ui) {
         try { rigsN = otherRigs().length; } catch (e) {}
         ui.text("tag manager: " + (mgr ? mgr.class.name : "none (not an infection room)") + "   other rigs: " + rigsN);
     }
+    ui.text("menu users: " + hereState(Date.now()));
     var keys = Object.keys(seenErr);
     if (keys.length) { ui.text("errors (first time each):"); keys.slice(0, 8).forEach(function (k) { ui.text(" " + k + ": " + String(seenErr[k]).slice(0, 70)); }); }
     else ui.text("errors: none so far");
