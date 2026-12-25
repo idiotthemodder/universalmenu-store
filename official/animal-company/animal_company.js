@@ -3213,7 +3213,6 @@ try {
     function wlPlanksOff() { [...wlPlanks.keys()].forEach(wlPlankDrop); wlGone = netDrop(wlGone); }
     // guns: right grip + trigger, aimed by their right hand. [mod, seconds between shots, tooltip, what it does]
     const WL_GUNS = [
-        ["Whitelist Teleport Gun", 0.5, "they teleport to where they aim", s => s.np.method("RPC_Teleport").invoke(s.pos)],
         ["Whitelist Explosion Gun", 0.3, "spawns the boom picked in Effects", s => acCls("ExplosionManager").method("RPC_SpawnExplosion").invoke(getCurrentRunnerSafe(), boomIdx, s.pos, dmgSrc(), __rpcInfo())],
         ["Whitelist Fire Gun", 0.3, "sets fire", s => acCls("FireManager").method("get_instance").invoke().method("RPC_IgniteAt").invoke(s.pos, acCls("DamageSourceInfo").method("get_LocalPlayer").invoke(), 5, 0, 3, 10)],
         ["Whitelist Fling Gun", 0.3, "launches the player or item they hit", s => {
@@ -16432,24 +16431,9 @@ var LAYOUT = [
         ["A", "Heal Gun", "Heal"],
         ["A", "Speed Boost Gun", "Speed Boost"],
         ["A", "Heart Eyes Gun", "Heart Eyes"],
-        "Teleport",
-        ["A", "TP ALL Gun", "Everyone To Pointer"],
-        ["M", "Telekinesis Gun", "Telekinesis (drag player)"],
-        ["M", "Teleport to Jail Gun", "Send To Jail"],
-        ["A", "Teleport To Spawn [Gun]", "Send To Spawn"],
-        ["A", "Teleport To Lake [Gun]", "Send To Lake"],
-        ["A", "Teleport To Above Water [Gun]", "Send Above Water"],
-        ["A", "Teleport To Sewers [Gun]", "Send To Sewers"],
-        ["A", "Teleport To Moon [Gun]", "Send To Moon"],
-        ["A", "Teleport To WaterTower [Gun]", "Send To Water Tower"],
-        ["M", "TP Gun [Skybox]", "Send To Skybox"],
-        ["M", "TP Gun [Void]", "Send To Void"],
-        "Hurt / Kick",
+        "Hurt",
         ["A", "instakill gun", "Instakill"],
-        ["A", "Disintegrate Gun", "Disintegrate"],
         ["A", "fling gun", "Fling"],
-        ["A", "Kick Gun", "Kick"],
-        ["M", "Trap Player", "Trap In Selling Machines"],
         "Effects",
         ["A", "apply all buffs gun", "Give Buff"],
         ["A", "Stinky Gun", "Stinky"],
@@ -16466,26 +16450,12 @@ var LAYOUT = [
         ["A", "Yeet Board Gun", "Yeet Board Gun"],
     ]],
     ["Everyone", [
-        "Teleport Everyone",
-        ["M", "Teleport All to Me", "To Me"],
-        ["M", "Teleport Random Player", "Random Player To Me"],
-        ["A", "Teleport To Spawn [All]", "Spawn"],
-        ["A", "Teleport To Lake [All]", "Lake"],
-        ["A", "Teleport To Above Water [All]", "Above Water"],
-        ["A", "Teleport To Sewers [All]", "Sewers"],
-        ["A", "Teleport To Moon [All]", "Moon"],
-        ["A", "Teleport To Water Tower [All]", "Water Tower"],
-        ["M", "Teleport Everyone to Skybox", "Skybox"],
-        ["M", "Teleport Everyone to Void", "Void"],
-        ["M", "Teleport All to Jail", "Jail"],
         "Trolls",
-        ["A", "Orbit Players", "Orbit Players"],
         ["A", "Mass Stun Everyone", "Stun Everyone"],
         ["A", "Drop Everyone's Items", "Drop Everyone's Items"],
         ["A", "Night Alarm", "Night Alarm (all watches)"],
         ["M", "Rainbow All Players", "Rainbow Everyone"],
         ["M", "Spam Rainbow All", "Spam Rainbow Everyone"],
-        ["M", "Kick All", "Kick All (grip + trigger)"],
         ["N", "Release All Drags", "Release All Drags"],
     ]],
     ["Whitelist", [
@@ -16496,7 +16466,6 @@ var LAYOUT = [
         "Platforms (grip)",
         ["A", "Whitelist Planks", "Planks (each hand)"],
         "Guns (right grip + trigger)",
-        ["A", "Whitelist Teleport Gun", "Teleport Gun (them)"],
         ["A", "Whitelist Explosion Gun", "Explosion Gun (picked Boom)"],
         ["A", "Whitelist Fire Gun", "Fire Gun"],
         ["A", "Whitelist Fling Gun", "Fling Gun"],
@@ -16517,7 +16486,6 @@ var LAYOUT = [
         ["A", "Whitelist Hand Egg", "Egg"],
         ["A", "Whitelist Hand Balloon", "Balloon"],
         ["A", "Whitelist Hand Giveaway", "Giveaway"],
-        ["A", "Whitelist Disintegrate", "Disintegrate (thumb)"],
         ["A", "Whitelist: Orbit Test", "Prefab Orbit"],
     ]],
     ["Effects", [
@@ -16589,7 +16557,7 @@ var LAYOUT = [
     ]],
 ];
 
-var TOGGLES = {"A|Santa Name": 1, "A|Present Gun": 1, "A|Treat Gun": 1, "A|Santa Sack Gun": 1, "A|Christmas Lights Gun": 1, "A|Confetti Gun": 1, "A|Heal Gun": 1, "A|Speed Boost Gun": 1, "A|Heart Eyes Gun": 1, "E|Monster ESP": 1, "E|Player ESP": 1, "E|Ore ESP": 1, "E|Selected Item ESP": 1, "E|Price Tags": 1, "A|Keep My Cosmetics": 1, "A|Always Talk On Watch": 1, "A|Be A Monster": 1, "A|Give Money Gun": 1, "A|Speed Boost": 1, "A|Super Jump": 1, "A|Endless Air Jumps": 1, "A|Weightless Items": 1, "A|Insta Kill Lasers": 1, "A|Whitelist Planks": 1, "A|Whitelist Teleport Gun": 1, "A|Whitelist Explosion Gun": 1, "A|Whitelist Fire Gun": 1, "A|Whitelist Fling Gun": 1, "A|Whitelist Rainbow Gun": 1, "A|Whitelist Shrink Gun": 1, "A|Whitelist Mob Stun Gun": 1, "A|Whitelist Item Gun": 1, "A|Whitelist Mob Gun": 1, "A|Unlock All Pets": 1, "A|Strong Brooms": 1, "A|uhh flying": 1, "A|uhh flying2": 1, "A|TFly": 1, "A|BFly": 1, "M|Fly": 1, "A|noclip (click B)": 1, "A|platforms": 1, "A|Long Arms": 1, "A|Longer Arms": 1, "A|Longerer Arms": 1, "A|Longererer Arms": 1, "M|Teleport Gun": 1, "A|Invisible Toggleable": 1, "A|invincible": 1, "A|no red watch test": 1, "A|Becoming: Selling Machine": 1, "A|unlock all": 1, "A|Unlock All Cosmetics": 1, "A|set name to hi": 1, "A|set name to oxygen": 1, "M|Dev Mode": 1, "A|Orbit Players": 1, "A|Mass Stun Everyone": 1, "A|Drop Everyone's Items": 1, "M|Spam Rainbow All": 1, "M|Kick All": 1, "A|TP ALL Gun": 1, "M|Telekinesis Gun": 1, "M|Teleport to Jail Gun": 1, "A|Teleport To Spawn [Gun]": 1, "A|Teleport To Lake [Gun]": 1, "A|Teleport To Above Water [Gun]": 1, "A|Teleport To Sewers [Gun]": 1, "A|Teleport To Moon [Gun]": 1, "A|Teleport To WaterTower [Gun]": 1, "M|TP Gun [Skybox]": 1, "M|TP Gun [Void]": 1, "A|instakill gun": 1, "A|Disintegrate Gun": 1, "A|fling gun": 1, "A|Kick Gun": 1, "M|Trap Player": 1, "A|apply all buffs gun": 1, "A|Stinky Gun": 1, "A|rainbow player gun": 1, "M|Color Gun": 1, "M|Spaz Color Gun": 1, "N|Fire Gun": 1, "N|Big Fire": 1, "N|Knockback Gun": 1, "N|Anti Grab": 1, "A|Shield": 1, "A|Arena Items Stay": 1, "A|Infinite Ammo": 1, "A|Rapid Fire": 1, "A|Inf Damage": 1, "A|No Recoil": 1, "A|activate grenade gun": 1, "A|COMPLETELY Randomize Held Item": 1, "A|random Held Item": 1, "A|Rainbow Held Item": 1, "A|Custom hue Held Item": 1, "A|Custom saturation Held Item": 1, "A|Custom Scale Held Item": 1, "A|Rainbow All Items": 1, "A|random All Items": 1, "A|Huge All Items": 1, "A|All Items Grabbable": 1, "A|Orbit Items Around You": 1, "A|Orbit Selected Items": 1, "A|zero weight gun": 1, "A|heavy item gun": 1, "A|max sell gun v2": 1, "A|Item Inspector Gun": 1, "A|Crossbow Dupe": 1, "A|Stash Dupe": 1, "A|Random Hand Duper": 1, "A|Spawn Items": 1, "A|Spawn Items Gun": 1, "M|Goop Fish Gun": 1, "A|random modifier item launcher (lauches your currently selected item in settings)": 1, "A|entirely randomized item launcher (launches literally random items)": 1, "A|Snowball minigun (works))": 1, "A|Pee Mod": 1, "M|Kamehameha (Blue Bags)": 1, "A|quiver launcher": 1, "A|Rocket Launcher": 1, "M|Robot Dog RPG Fist": 1, "A|boomspear": 1, "M|Boomspear Fist": 1, "A|egg": 1, "M|Egg Fist": 1, "A|flare": 1, "A|car": 1, "A|crate": 1, "A|Giant Rock Launcher": 1, "A|Spawn Mob": 1, "A|Spawn Mob Gun": 1, "A|spawn all mobs gun": 1, "A|Hold All Mobs": 1, "A|Orbit Monsters": 1, "A|Selected Mob Hand Follow": 1, "A|Selected Mob Hand Follow Offset": 1, "A|Prefab Gun": 1, "M|Spawn InflatedBalloon": 1, "M|Spawn InflatedHeartBalloon": 1, "M|Spawn ThunderController (lightning sounds)": 1, "A|Selected Prefab Hand Follow": 1, "A|ChristmasBox Prefab Hand Follow": 1, "A|Vehicle Buggy Prefab Hand Follow": 1, "A|Selling Machine Prefab Hand Follow": 1, "A|GiantRock Prefab Hand Follow": 1, "A|moving selling machine": 1, "A|moving currently selected prefab": 1, "A|Hold All Prefabs": 1, "A|orbit test": 1, "M|Selling Machine Orbit": 1, "M|Christmas Box Orbit": 1, "M|Dyson Sphere Christmas Boxes": 1, "M|ChristmasBox Dome self": 1, "M|Spiral Christmas Boxes": 1, "M|Spiral Selling Machines": 1, "M|Christmas Box Chain": 1, "M|Floating Christmas Box": 1, "M|Floating Selling Machine": 1, "M|Spawn Giant Christmas Box": 1, "M|Spawn Giant Selling Machine": 1, "A|haunted house light thingy gun": 1, "A|pop balloon gun idk": 1, "A|make ore spit out 255 ores": 1, "A|VFX gun": 1, "A|spawn VFX at hand boi": 1, "A|SFX gun": 1, "A|sfx": 1, "A|Real Explosion Gun": 1, "A|Shrink Ray Gun": 1, "A|Launch Player Gun": 1, "A|Trampoline Bounce Gun": 1, "A|Wet Gun": 1, "A|Tomato Splat Gun": 1, "A|Voodoo Prick Gun": 1, "A|Yeet Board Gun": 1, "A|Push Gun": 1, "A|Wireframe Gun": 1, "A|Mob Stun Gun": 1, "A|Thick Reactor Fog": 1, "A|Bad News": 1, "A|Whitelist gun": 1, "A|Whitelist Fly (thumb)": 1, "A|Whitelist Hand RPG": 1, "A|Whitelist Hand Flare": 1, "A|Whitelist Hand Car": 1, "A|Whitelist Hand Crate": 1, "A|Whitelist Hand Suitcase": 1, "A|Whitelist Hand Bomb": 1, "A|Whitelist Hand Egg": 1, "A|Whitelist Hand Balloon": 1, "A|Whitelist Hand Giveaway": 1, "A|Whitelist Disintegrate": 1, "A|Whitelist: Orbit Test": 1};
+var TOGGLES = {"A|Santa Name": 1, "A|Present Gun": 1, "A|Treat Gun": 1, "A|Santa Sack Gun": 1, "A|Christmas Lights Gun": 1, "A|Confetti Gun": 1, "A|Heal Gun": 1, "A|Speed Boost Gun": 1, "A|Heart Eyes Gun": 1, "E|Monster ESP": 1, "E|Player ESP": 1, "E|Ore ESP": 1, "E|Selected Item ESP": 1, "E|Price Tags": 1, "A|Keep My Cosmetics": 1, "A|Always Talk On Watch": 1, "A|Be A Monster": 1, "A|Give Money Gun": 1, "A|Speed Boost": 1, "A|Super Jump": 1, "A|Endless Air Jumps": 1, "A|Weightless Items": 1, "A|Insta Kill Lasers": 1, "A|Whitelist Planks": 1, "A|Whitelist Explosion Gun": 1, "A|Whitelist Fire Gun": 1, "A|Whitelist Fling Gun": 1, "A|Whitelist Rainbow Gun": 1, "A|Whitelist Shrink Gun": 1, "A|Whitelist Mob Stun Gun": 1, "A|Whitelist Item Gun": 1, "A|Whitelist Mob Gun": 1, "A|Unlock All Pets": 1, "A|Strong Brooms": 1, "A|uhh flying": 1, "A|uhh flying2": 1, "A|TFly": 1, "A|BFly": 1, "M|Fly": 1, "A|noclip (click B)": 1, "A|platforms": 1, "A|Long Arms": 1, "A|Longer Arms": 1, "A|Longerer Arms": 1, "A|Longererer Arms": 1, "M|Teleport Gun": 1, "A|Invisible Toggleable": 1, "A|invincible": 1, "A|no red watch test": 1, "A|Becoming: Selling Machine": 1, "A|unlock all": 1, "A|Unlock All Cosmetics": 1, "A|set name to hi": 1, "A|set name to oxygen": 1, "M|Dev Mode": 1, "A|Mass Stun Everyone": 1, "A|Drop Everyone's Items": 1, "M|Spam Rainbow All": 1, "A|instakill gun": 1, "A|fling gun": 1, "A|apply all buffs gun": 1, "A|Stinky Gun": 1, "A|rainbow player gun": 1, "M|Color Gun": 1, "M|Spaz Color Gun": 1, "N|Fire Gun": 1, "N|Big Fire": 1, "N|Knockback Gun": 1, "N|Anti Grab": 1, "A|Shield": 1, "A|Arena Items Stay": 1, "A|Infinite Ammo": 1, "A|Rapid Fire": 1, "A|Inf Damage": 1, "A|No Recoil": 1, "A|activate grenade gun": 1, "A|COMPLETELY Randomize Held Item": 1, "A|random Held Item": 1, "A|Rainbow Held Item": 1, "A|Custom hue Held Item": 1, "A|Custom saturation Held Item": 1, "A|Custom Scale Held Item": 1, "A|Rainbow All Items": 1, "A|random All Items": 1, "A|Huge All Items": 1, "A|All Items Grabbable": 1, "A|Orbit Items Around You": 1, "A|Orbit Selected Items": 1, "A|zero weight gun": 1, "A|heavy item gun": 1, "A|max sell gun v2": 1, "A|Item Inspector Gun": 1, "A|Crossbow Dupe": 1, "A|Stash Dupe": 1, "A|Random Hand Duper": 1, "A|Spawn Items": 1, "A|Spawn Items Gun": 1, "M|Goop Fish Gun": 1, "A|random modifier item launcher (lauches your currently selected item in settings)": 1, "A|entirely randomized item launcher (launches literally random items)": 1, "A|Snowball minigun (works))": 1, "A|Pee Mod": 1, "M|Kamehameha (Blue Bags)": 1, "A|quiver launcher": 1, "A|Rocket Launcher": 1, "M|Robot Dog RPG Fist": 1, "A|boomspear": 1, "M|Boomspear Fist": 1, "A|egg": 1, "M|Egg Fist": 1, "A|flare": 1, "A|car": 1, "A|crate": 1, "A|Giant Rock Launcher": 1, "A|Spawn Mob": 1, "A|Spawn Mob Gun": 1, "A|spawn all mobs gun": 1, "A|Hold All Mobs": 1, "A|Orbit Monsters": 1, "A|Selected Mob Hand Follow": 1, "A|Selected Mob Hand Follow Offset": 1, "A|Prefab Gun": 1, "M|Spawn InflatedBalloon": 1, "M|Spawn InflatedHeartBalloon": 1, "M|Spawn ThunderController (lightning sounds)": 1, "A|Selected Prefab Hand Follow": 1, "A|ChristmasBox Prefab Hand Follow": 1, "A|Vehicle Buggy Prefab Hand Follow": 1, "A|Selling Machine Prefab Hand Follow": 1, "A|GiantRock Prefab Hand Follow": 1, "A|moving selling machine": 1, "A|moving currently selected prefab": 1, "A|Hold All Prefabs": 1, "A|orbit test": 1, "M|Selling Machine Orbit": 1, "M|Christmas Box Orbit": 1, "M|Dyson Sphere Christmas Boxes": 1, "M|ChristmasBox Dome self": 1, "M|Spiral Christmas Boxes": 1, "M|Spiral Selling Machines": 1, "M|Christmas Box Chain": 1, "M|Floating Christmas Box": 1, "M|Floating Selling Machine": 1, "M|Spawn Giant Christmas Box": 1, "M|Spawn Giant Selling Machine": 1, "A|haunted house light thingy gun": 1, "A|pop balloon gun idk": 1, "A|make ore spit out 255 ores": 1, "A|VFX gun": 1, "A|spawn VFX at hand boi": 1, "A|SFX gun": 1, "A|sfx": 1, "A|Real Explosion Gun": 1, "A|Shrink Ray Gun": 1, "A|Launch Player Gun": 1, "A|Trampoline Bounce Gun": 1, "A|Wet Gun": 1, "A|Tomato Splat Gun": 1, "A|Voodoo Prick Gun": 1, "A|Yeet Board Gun": 1, "A|Push Gun": 1, "A|Wireframe Gun": 1, "A|Mob Stun Gun": 1, "A|Thick Reactor Fog": 1, "A|Bad News": 1, "A|Whitelist gun": 1, "A|Whitelist Fly (thumb)": 1, "A|Whitelist Hand RPG": 1, "A|Whitelist Hand Flare": 1, "A|Whitelist Hand Car": 1, "A|Whitelist Hand Crate": 1, "A|Whitelist Hand Suitcase": 1, "A|Whitelist Hand Bomb": 1, "A|Whitelist Hand Egg": 1, "A|Whitelist Hand Balloon": 1, "A|Whitelist Hand Giveaway": 1, "A|Whitelist: Orbit Test": 1};
 
 // ======================================================================= plugin shell
 // Drawn by the menu itself from props (like gorilla_tag.js): one collapsible section per category.
