@@ -1,6 +1,6 @@
 {
  "v": 1,
- "generated": "2026-12-25T02:19:01Z",
+ "generated": "2026-12-25T06:10:29Z",
  "plugins": [
   {
    "id": "buddy-beatdown",
@@ -159,19 +159,19 @@
    "game": [
     "woosterGames.animalCompany"
    ],
-   "version": "934d2f63b5f0",
-   "updated": "2026-12-22",
+   "version": "ef5591d5af24",
+   "updated": "2026-12-25",
    "files": [
     {
      "name": "animal_company.js",
      "path": "official/animal-company/animal_company.js",
-     "sha256": "1cccb83caf4e4eebe715af93d88f20b4abed2c4f6962312dab5e24175baa7824",
-     "size": 821647
+     "sha256": "b7b5575828ef834ebec34f8f8f09a819a850b7316303118ad45c05dc618404b3",
+     "size": 872218
     }
    ],
    "scan": {
     "high": 0,
-    "medium": 2,
+    "medium": 3,
     "low": 3
    }
   },
