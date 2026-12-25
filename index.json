@@ -1,6 +1,6 @@
 {
  "v": 1,
- "generated": "2026-12-24T23:45:43Z",
+ "generated": "2026-12-25T02:19:01Z",
  "plugins": [
   {
    "id": "buddy-beatdown",
@@ -330,24 +330,24 @@
    "name": "Gorilla Tag",
    "trusted": true,
    "author": "idiotthemodder",
-   "desc": "gorilla_tag.js v3.5 - Gorilla Tag (com.AnotherAxiom.GorillaTag) plugin for the universal menu: self-only movement, rig poses, ESP styles, visuals and projectile tools, ported from the J0ker / Seralyth / hamburbur sources. v3.5: wear the shirts of the PC mod GorillaShirts, custom leaderboards and computer, modded lobbies, customizable name tags, see who else in your lobby has the menu (off by default).",
+   "desc": "gorilla_tag.js v3.5 - Gorilla Tag (com.AnotherAxiom.GorillaTag) plugin for the universal menu: self-only movement, rig poses, ESP styles, visuals and projectile tools, ported from the J0ker / Seralyth / hamburbur sources. v3.5: wear the shirts of the PC mod GorillaShirts, custom leaderboards and computer, modded lobbies, customizable name tags, see who else in your lobby has the menu (on by default, asks the menu's own server; you are only shown if you say yes), a mod checker with logos for 56 mod menus and checkers (off by default).",
    "game": [
     "com.AnotherAxiom.GorillaTag",
     "com.tacticalV28"
    ],
-   "version": "eb9ef0ffc061",
-   "updated": "2026-12-24",
+   "version": "4cfa7d0abf3c",
+   "updated": "2026-12-25",
    "files": [
     {
      "name": "gorilla_tag.js",
      "path": "official/gorilla-tag/gorilla_tag.js",
-     "sha256": "7d693aa2decc92276f0615585005de849c0f48ab0d5eb0fc0630f005f29f717c",
-     "size": 433123
+     "sha256": "4c9b8369fb15f768fdde818518d382244521b34f20773a10b724e640067543e9",
+     "size": 514417
     }
    ],
    "scan": {
     "high": 0,
-    "medium": 3,
+    "medium": 4,
     "low": 2
    }
   },
