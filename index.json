@@ -1,6 +1,6 @@
 {
  "v": 1,
- "generated": "2026-12-25T06:34:47Z",
+ "generated": "2026-12-25T21:50:54Z",
  "plugins": [
   {
    "id": "buddy-beatdown",
@@ -280,18 +280,18 @@
    "name": "Scary Baboon",
    "trusted": true,
    "author": "idiotthemodder",
-   "desc": "scary_baboon.js v1.5 - Scary Baboon plugin for the universal menu.",
+   "desc": "scary_baboon.js v1.6 - Scary Baboon plugin for the universal menu.",
    "game": [
     "com.BabTeam.Baboon"
    ],
-   "version": "b19f8709bb67",
-   "updated": "2026-11-22",
+   "version": "1680c6eaa051",
+   "updated": "2026-12-25",
    "files": [
     {
      "name": "scary_baboon.js",
      "path": "official/scary-baboon/scary_baboon.js",
-     "sha256": "5da48588d8a966f30b070231eb29f750e9274d8328dcdaabc198cef2420cd24c",
-     "size": 51520
+     "sha256": "c3046217087a50a03efc5e331ab428c55e835e6a6627725e8dd43336ad599357",
+     "size": 67510
     }
    ],
    "scan": {
