@@ -1186,6 +1186,104 @@
    ]
   },
   {
+   "id": "is-this-w-larps",
+   "name": "is this w larps??",
+   "author": "evil",
+   "desc": "sounds",
+   "sounds": [
+    {
+     "name": "I H3ART Y0U",
+     "path": "sounds/is-this-w-larps/1.mp3",
+     "sha256": "5326020b57d1216aca0ec6558b9ad3066f17c8734bdfb809ca3b95c8671650e9",
+     "size": 300765
+    },
+    {
+     "name": "I_recorded_my_friend_dancing___edit__filler_",
+     "path": "sounds/is-this-w-larps/2.mp3",
+     "sha256": "cb33890756e1c7c6adbd05168d6de69e928419e7bd478d2cd6894290b3571d2c",
+     "size": 161565
+    },
+    {
+     "name": "LARPTEKK",
+     "path": "sounds/is-this-w-larps/3.mp3",
+     "sha256": "81b01b5f2c9b6cbba1b06eb11f9313058836c9c8a4cc64b993db1b4777ba7cb3",
+     "size": 300765
+    },
+    {
+     "name": "Lida _ _ bass Tiktok",
+     "path": "sounds/is-this-w-larps/4.mp3",
+     "sha256": "b307d4c3f8b9442dafd691c7a0f2dd6cebfca4aad8949116079a9dcbb69b1610",
+     "size": 300765
+    },
+    {
+     "name": "Never Dull - Gypsy In My Mind (Bass Boosted",
+     "path": "sounds/is-this-w-larps/5.mp3",
+     "sha256": "8c9bcda377398bedd10feb53713e19e8925e36f903e22fbbf83ef9d6f35b6d1c",
+     "size": 300765
+    },
+    {
+     "name": "ONDA ANDAR cachalot 432hz 25_ slowed reverb",
+     "path": "sounds/is-this-w-larps/6.mp3",
+     "sha256": "0fe764e277c0d13422724f5dd5a255162fc92fc8a68cc2e477e6ba976786df7d",
+     "size": 300765
+    },
+    {
+     "name": "rebzyyx - i'm so fcked up please help me (sl",
+     "path": "sounds/is-this-w-larps/7.mp3",
+     "sha256": "712e32295973781c9e16613f0775586c2397e234d1f3af3a0015da118e9230f2",
+     "size": 300765
+    },
+    {
+     "name": "S0N6F0RMYD34TH",
+     "path": "sounds/is-this-w-larps/8.mp3",
+     "sha256": "f4b55650cfe7ae33eba9641fa891105fdd624e6843079d480e8284c8624b9143",
+     "size": 300765
+    },
+    {
+     "name": "16 - V17 (slowed)",
+     "path": "sounds/is-this-w-larps/9.mp3",
+     "sha256": "ff841c1fc102899095b67248247d65265a174ea4e6688f13a7e63b981eb58048",
+     "size": 300765
+    },
+    {
+     "name": "sound",
+     "path": "sounds/is-this-w-larps/10.mp3",
+     "sha256": "ce5ab206448943d855ffdc72c7fa5024e8c60de68931db16d71f5810bc7afafd",
+     "size": 300765
+    },
+    {
+     "name": "Ultra Slowed ) _ Shluzov",
+     "path": "sounds/is-this-w-larps/11.mp3",
+     "sha256": "ac016621ec4718cfaef1997fff5e9c5096831926805568bea0dc0b8dae7f4b65",
+     "size": 300765
+    },
+    {
+     "name": "7",
+     "path": "sounds/is-this-w-larps/12.mp3",
+     "sha256": "300c2df3ceed9e6c5bfc524692a0c9c2cb3700fd74236e32acb61d596ed9e27f",
+     "size": 300765
+    },
+    {
+     "name": "Slowed",
+     "path": "sounds/is-this-w-larps/13.mp3",
+     "sha256": "e61dac895583e36e1fa71dffa0aab923571bf9026205ce833107e7c13c71c9c6",
+     "size": 300765
+    },
+    {
+     "name": "2.0",
+     "path": "sounds/is-this-w-larps/14.mp3",
+     "sha256": "c20a3afae6154b58c3bcdd45aab63c57aa2198185c657a8267f0d932b4d6369c",
+     "size": 300765
+    },
+    {
+     "name": "sound 2",
+     "path": "sounds/is-this-w-larps/15.mp3",
+     "sha256": "04c03a9ecbe050b2d5e469f2868b0e29944dc2dc4ec7eb054f2157449459305f",
+     "size": 300765
+    }
+   ]
+  },
+  {
    "id": "km",
    "name": "km",
    "author": "nojm",
