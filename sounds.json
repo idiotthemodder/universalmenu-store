@@ -702,6 +702,38 @@
    ]
   },
   {
+   "id": "modded-by-aspen-boiii",
+   "name": "modded by aspen boiii",
+   "author": "shadymoon",
+   "desc": "modded by aspen",
+   "sounds": [
+    {
+     "name": "4-Big-Guys-BASS-BOOSTED_5",
+     "path": "sounds/modded-by-aspen-boiii/1.mp3",
+     "sha256": "566d692d292bb68b7954b58f6fab8161d08a932378f762135e63b1156cb5a708",
+     "size": 300765
+    },
+    {
+     "name": "Claude_s Plan (remixed by burger)",
+     "path": "sounds/modded-by-aspen-boiii/2.mp3",
+     "sha256": "5601c1f0ef0b02f90e67759d73092e383a25b0970fc52da4f0f7b81e48c101b9",
+     "size": 300765
+    },
+    {
+     "name": "modded by aspen funk_1796779747909 (1) (1)",
+     "path": "sounds/modded-by-aspen-boiii/3.mp3",
+     "sha256": "d93a8271b1c5971387938dcc784c4b7ad2f97ec48484aacca992d8c12528c319",
+     "size": 300765
+    },
+    {
+     "name": "TS GOT MODDED BY 6O3 CLIENT made by vempy_4",
+     "path": "sounds/modded-by-aspen-boiii/4.mp3",
+     "sha256": "badebbb1bb669941094c74c457f5784aad269bda402806116ff13e3556b6db7b",
+     "size": 300765
+    }
+   ]
+  },
+  {
    "id": "random-sounds",
    "name": "random sounds",
    "author": "wacky",
