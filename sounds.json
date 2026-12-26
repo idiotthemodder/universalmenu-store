@@ -260,6 +260,44 @@
    ]
   },
   {
+   "id": "high-pack",
+   "name": "high pack",
+   "author": "haunt",
+   "desc": "actual good phonk",
+   "sounds": [
+    {
+     "name": "FENIX RITMADA - DJ RYAN NO BEAT - ( Mega slo",
+     "path": "sounds/high-pack/1.mp3",
+     "sha256": "0e73eba5362400a25defea70cbb8df2bc54e262c44e9b54522c156643a4c2c94",
+     "size": 300765
+    },
+    {
+     "name": "I want you to resist",
+     "path": "sounds/high-pack/2.mp3",
+     "sha256": "f87bbe92b4044fce1c958855e5978f762e2062e52e87e8359f1eaadc11b97216",
+     "size": 300765
+    },
+    {
+     "name": "MONTAGEM LUNAR DIAMANTE 2 DJ DYLANFK ULTRA S",
+     "path": "sounds/high-pack/3.mp3",
+     "sha256": "619fffd0f22d3ac3da14ee8d9b84e0970861cd2d948cb33bc966023448603f4b",
+     "size": 300765
+    },
+    {
+     "name": "SONG NAMESMOKE IT OFF (0.8x SPEED)Well_ here",
+     "path": "sounds/high-pack/4.mp3",
+     "sha256": "2da1f4f524e83dba20b7257820915be8d9c2c0e5fba8aa4ccecb2e51bd5ddd88",
+     "size": 300765
+    },
+    {
+     "name": "YOLANDA RAYO_ Vol. 2 (Super Slowed)",
+     "path": "sounds/high-pack/5.mp3",
+     "sha256": "ee74d3f54de9a90ccf0089f25bfa099956f040f7c40a3ae8b24a890eb96e7fff",
+     "size": 300765
+    }
+   ]
+  },
+  {
    "id": "loud-frick-idk",
    "name": "loud Frick (idk)",
    "author": "idk",
