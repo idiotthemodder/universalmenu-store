@@ -1044,6 +1044,68 @@
    ]
   },
   {
+   "id": "random",
+   "name": "random",
+   "author": "skibidibumbum",
+   "desc": "idk",
+   "sounds": [
+    {
+     "name": "Bands - Saint1 (Instrumental) (1)",
+     "path": "sounds/random/1.mp3",
+     "sha256": "b0345d5f7b0a9eb01c6514415a58f8057338f64872ce0d31ea392b2092a2512c",
+     "size": 300765
+    },
+    {
+     "name": "AHHH MY EARS",
+     "path": "sounds/random/2.mp3",
+     "sha256": "149eafd9d47f56f60821c0c8b24035c1d126d6b44f933bc6376744069b55165b",
+     "size": 300765
+    },
+    {
+     "name": "CHARLIE KIRK FUNK - (SLOWED) - _Edit by Bahi",
+     "path": "sounds/random/3.mp3",
+     "sha256": "d9f62284f516ab263aed72337aa6154212ac0173e448f6a00b55ab038ff6725f",
+     "size": 300765
+    },
+    {
+     "name": "holy-tom-pearl",
+     "path": "sounds/random/4.mp3",
+     "sha256": "eb7d6cf295985f1a9f2d9fb2925404e5ee2da00f56d62c8e9dd95aa291e6908b",
+     "size": 43005
+    },
+    {
+     "name": "kaiden-fitterer-groan",
+     "path": "sounds/random/5.mp3",
+     "sha256": "73a6455996d2a2bd0bcda7fc1c78f9f109f8672c6aecce3330d69a2f11db69d2",
+     "size": 12285
+    },
+    {
+     "name": "visual",
+     "path": "sounds/random/6.mp3",
+     "sha256": "605d066b049bd1ebfe465934c742cb232c48e53adcae33a7fce55dca53e20dec",
+     "size": 132285
+    },
+    {
+     "name": "steam",
+     "path": "sounds/random/7.mp3",
+     "sha256": "a10edb0e8a3ce333ec05f9846359e526e14a67df23e179dff5bd098c46508fb9",
+     "size": 13485
+    },
+    {
+     "name": "Silly Cat Vibes BASS BOOTED",
+     "path": "sounds/random/8.mp3",
+     "sha256": "8a549b2b41a34feef6cd56348f4495f521dc0b05e318e8d538a19c11774e688d",
+     "size": 300765
+    },
+    {
+     "name": "mommy-asmr",
+     "path": "sounds/random/9.mp3",
+     "sha256": "0c3189ee35e4f672dd8b77e50690d7ed2215568f4c0663553dce19d0213a7b25",
+     "size": 147165
+    }
+   ]
+  },
+  {
    "id": "random-sounds",
    "name": "random sounds",
    "author": "wacky",
