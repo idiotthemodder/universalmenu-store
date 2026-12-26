@@ -496,6 +496,38 @@
    ]
   },
   {
+   "id": "good-sounds",
+   "name": "GOOD SOUNDS",
+   "author": "Modzfr",
+   "desc": "TRUST",
+   "sounds": [
+    {
+     "name": "BROS SUCH A DIGGER FUNK (Slowed)_2",
+     "path": "sounds/good-sounds/1.mp3",
+     "sha256": "03749bd06f0e2c7a373952632bd355df440b440baf41059ec423e0da732b76e7",
+     "size": 136605
+    },
+    {
+     "name": "Chanelfather - 1tap_2",
+     "path": "sounds/good-sounds/2.mp3",
+     "sha256": "798e784e6b6ff7ee0fd5b121b42b19cdf3cd3b647da97b6e91cf7c0412288942",
+     "size": 300765
+    },
+    {
+     "name": "Play gilla_ on January 2nd_ 2027.",
+     "path": "sounds/good-sounds/3.mp3",
+     "sha256": "2312889401a29178757e683bcc2ba1956af4d0e3ed5237d434fd4c8a83f0fd45",
+     "size": 300765
+    },
+    {
+     "name": "Spongebob taking out the trash (allahu akbar",
+     "path": "sounds/good-sounds/4.mp3",
+     "sha256": "bbc160f5668da023b1a5facee6aae66773ebbed603231c833c1a2d46ef392c87",
+     "size": 66045
+    }
+   ]
+  },
+  {
    "id": "high-pack",
    "name": "high pack",
    "author": "haunt",
