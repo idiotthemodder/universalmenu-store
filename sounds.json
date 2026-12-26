@@ -100,6 +100,74 @@
    ]
   },
   {
+   "id": "christmas-special",
+   "name": "christmas special",
+   "author": "ian",
+   "desc": "christmas songs",
+   "sounds": [
+    {
+     "name": "Wonderful Christmastime (Edited Version _ Re",
+     "path": "sounds/christmas-special/1.mp3",
+     "sha256": "bcd3f9cce98d99b30df27325405021ee8b90d92a2a65b19fff0b452fdfb77e96",
+     "size": 300765
+    },
+    {
+     "name": "Wham! - Last Christmas (Lyrics) - 7clouds",
+     "path": "sounds/christmas-special/2.mp3",
+     "sha256": "00675edc00239b8ff3541ff1bd5cb6481ac0fcb01275d8d67b8fe33950d9ea60",
+     "size": 300765
+    },
+    {
+     "name": "The Caretaker - Everywhere at the end of tim",
+     "path": "sounds/christmas-special/3.mp3",
+     "sha256": "20463e9af96f68dbcc0f41e8e67796d3b817a0a092393da39e50a6546851ceb6",
+     "size": 300765
+    },
+    {
+     "name": "Santa Claus Is Coming To Town - Frank Sinatr",
+     "path": "sounds/christmas-special/4.mp3",
+     "sha256": "c6fb159a52753dd4ac3423451ee77c0e895ab636ee59957324fffca642a90443",
+     "size": 300765
+    },
+    {
+     "name": "Roar - Christmas Kids (Lyrics) - Arcade Musi",
+     "path": "sounds/christmas-special/5.mp3",
+     "sha256": "392cc56ae51776ce69189e8016ed7dc4e2a047d36c091c49222c58d3bbb16704",
+     "size": 300765
+    },
+    {
+     "name": "Mariah Carey - All I Want For Christmas Is Y",
+     "path": "sounds/christmas-special/6.mp3",
+     "sha256": "f0f24ffb9c612394b547f221aca9c008a1d9777b72e9e93b7b0a9835c56fa9eb",
+     "size": 300765
+    },
+    {
+     "name": "It's Beginning to Look a Lot Like Christmas",
+     "path": "sounds/christmas-special/7.mp3",
+     "sha256": "e078cbcd4c541197add44eff48bb5ffb19026b20c9fb88dea7ffffc2233a071d",
+     "size": 300765
+    },
+    {
+     "name": "Feliz Navidad - Jos_ Feliciano (Lyrics) - Pe",
+     "path": "sounds/christmas-special/8.mp3",
+     "sha256": "fec220954b77346861a0772d085305e5205114dfa6cf4198d773274bbf07b741",
+     "size": 300765
+    },
+    {
+     "name": "Bobby Helms - Jingle Bell Rock (Lyrics) - 7c",
+     "path": "sounds/christmas-special/9.mp3",
+     "sha256": "7655807c24a44ae94f141cb6300179cbf48292fbecec9fbe892c71be4b249644",
+     "size": 300765
+    },
+    {
+     "name": "Brenda Lee - Rockin' Around The Christmas Tr",
+     "path": "sounds/christmas-special/10.mp3",
+     "sha256": "6b8a3abf99dc23d258696d15b7cbe61b7eed4a7bea383b017ae211463f88277d",
+     "size": 300765
+    }
+   ]
+  },
+  {
    "id": "loud-frick-idk",
    "name": "loud Frick (idk)",
    "author": "idk",
