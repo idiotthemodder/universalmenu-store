@@ -254,6 +254,80 @@
    ]
   },
   {
+   "id": "digbar",
+   "name": "digbar",
+   "author": "sayso",
+   "desc": "some digbar songs",
+   "sounds": [
+    {
+     "name": "2_20Lil_20Dudes-_20DigBarGayRaps",
+     "path": "sounds/digbar/1.mp3",
+     "sha256": "acdefff3167ee1f95178106a9c9c069980e95ad76f6081bcc4c7467962e6c301",
+     "size": 300765
+    },
+    {
+     "name": "3_20BIG_20BALLS_20(REVAMPEDBETTER_20QUALITY!",
+     "path": "sounds/digbar/2.mp3",
+     "sha256": "3a3865febeecc9af995051f87bcd879c33d4d7cf7569a868e5424a058cd18963",
+     "size": 300765
+    },
+    {
+     "name": "Bathroom Freestyle- DigBarGayRaps & Kolossal",
+     "path": "sounds/digbar/3.mp3",
+     "sha256": "3ce2c1dc453e9391c5ec1c104c9aad45db0a8930cbe03608e9eb58bb1b2b6306",
+     "size": 300765
+    },
+    {
+     "name": "DigBar_20&_20Jake_20Hole-_202_20Beats",
+     "path": "sounds/digbar/4.mp3",
+     "sha256": "25503e43dda349390b1ca211d444dff68ac701a73a635da95c394ca3b0fe9c5b",
+     "size": 300765
+    },
+    {
+     "name": "DigBar-_20BIG_20DICK_20RANDY",
+     "path": "sounds/digbar/5.mp3",
+     "sha256": "534ac9a7423444996becfa1b74698844a3dafa38616f6fda45882bc8fa4eedfe",
+     "size": 300765
+    },
+    {
+     "name": "DigBarGayRaps-_204_20BIG_20GUYS",
+     "path": "sounds/digbar/6.mp3",
+     "sha256": "15781cc8c37f2d52355655c8eefe36e674c9d89c0e2190223b66797ac6c3dd42",
+     "size": 300765
+    },
+    {
+     "name": "DigBarGayRaps-_20Crazy_20Story_20Gay_20Remix",
+     "path": "sounds/digbar/7.mp3",
+     "sha256": "5aae5ab286b52d1f7b343a65097be54fd928407e2b8e735a89fabe1d074d4656",
+     "size": 300765
+    },
+    {
+     "name": "DigBarGayRaps-_20WHATCHUMEAN_20ft._20Kolossa",
+     "path": "sounds/digbar/8.mp3",
+     "sha256": "e7f9371ea5cf7780fcd30981199974ae485869cd5690b6d8a59678d33ba5416e",
+     "size": 300765
+    },
+    {
+     "name": "IF_20I_20WAS_20FEATURED_20ON_20MONEY_20SO_20",
+     "path": "sounds/digbar/9.mp3",
+     "sha256": "a3cf65e45ae8188df1a92217455d9bf5d9b322188a22074ff0f4709073ca83b7",
+     "size": 300765
+    },
+    {
+     "name": "Mandingo_20Remastered",
+     "path": "sounds/digbar/10.mp3",
+     "sha256": "9c9eea209e5919dc09af3bfe7d15feeae78e608a3363e8d138afba0a03a160bf",
+     "size": 300765
+    },
+    {
+     "name": "Take Me To Dinner-DigBarGayRaps (Prod.C.N.Je",
+     "path": "sounds/digbar/11.mp3",
+     "sha256": "5e713ed4e7da8374f07fad5be0f71c95122cf70c2f4e3b3a7727e2e808c6191c",
+     "size": 300765
+    }
+   ]
+  },
+  {
    "id": "fgfgfgggggg",
    "name": "fgfgfgggggg",
    "author": "frghghg",
