@@ -948,6 +948,134 @@
    ]
   },
   {
+   "id": "um-some-sounds-you-might-want",
+   "name": "Um some sounds you might want",
+   "author": "unknown",
+   "desc": "idk gng",
+   "sounds": [
+    {
+     "name": "Doki Doki Literature Club Song_ Doki Doki Fo",
+     "path": "sounds/um-some-sounds-you-might-want/1.mp3",
+     "sha256": "78261c682b37dc229a8dd6445a668c689fdbe9b01fae7e18013f45f9b9191c5f",
+     "size": 300765
+    },
+    {
+     "name": "Voicemod Soundboard - Yamete kudasai",
+     "path": "sounds/um-some-sounds-you-might-want/2.mp3",
+     "sha256": "ce13f5d890a2d5429dcdeda75d04971250651d7f3fbddb13dbb0ff90d2536726",
+     "size": 18045
+    },
+    {
+     "name": "talk to me doja",
+     "path": "sounds/um-some-sounds-you-might-want/3.mp3",
+     "sha256": "a43d80f9e7039e32bf2d1444ca29bef4a4983b4a3d1a8c11b80479d7ccd38b10",
+     "size": 187965
+    },
+    {
+     "name": "sophi is my kitty",
+     "path": "sounds/um-some-sounds-you-might-want/4.mp3",
+     "sha256": "22649beadaf6c76c3076635ad5c54b09d1c3d4f2480b6e073815875952b52a56",
+     "size": 125805
+    },
+    {
+     "name": "sheldon sussy",
+     "path": "sounds/um-some-sounds-you-might-want/5.mp3",
+     "sha256": "eb11d40714b2af76779fa22ec6dcbd879326a089cf682748adc1e7cc68137630",
+     "size": 300765
+    },
+    {
+     "name": "ph-intro-original-(128-kbps)-made-with-Voice",
+     "path": "sounds/um-some-sounds-you-might-want/6.mp3",
+     "sha256": "9a13511b8f726bb4424d6430afa5306076050a411b788c31fda16502d9270f21",
+     "size": 31485
+    },
+    {
+     "name": "Nazi song",
+     "path": "sounds/um-some-sounds-you-might-want/7.mp3",
+     "sha256": "c7333eda0d9182e81f493e8019fd7332a625b2d3bb706c959686abec5e9325a3",
+     "size": 300765
+    },
+    {
+     "name": "mama-can-u-squirt-made-with-Voicemod",
+     "path": "sounds/um-some-sounds-you-might-want/8.mp3",
+     "sha256": "32c4bb08533324704028fe21fb10bc1bfe98f2cfce5253ae93070288a4024de8",
+     "size": 13245
+    },
+    {
+     "name": "j3vusoundrandom",
+     "path": "sounds/um-some-sounds-you-might-want/9.mp3",
+     "sha256": "81b4f8cdbe89298bd8770eb5b2c5a21174ef2aaa9925c4500745d347b0d3dfe1",
+     "size": 300765
+    },
+    {
+     "name": "i-put-the-penis-in-my-mouth-(original)-made-",
+     "path": "sounds/um-some-sounds-you-might-want/10.mp3",
+     "sha256": "7dd294826c8ccf4c05266afeac1e8697f4a27b282319ec3f5281775f964de524",
+     "size": 300765
+    },
+    {
+     "name": "Gibby ringtone",
+     "path": "sounds/um-some-sounds-you-might-want/11.mp3",
+     "sha256": "3fe60fd4153917ff9278c43694e80b21c215e8d38a664b0fb570684e61c87543",
+     "size": 300765
+    },
+    {
+     "name": "getmoddedbynkhhi",
+     "path": "sounds/um-some-sounds-you-might-want/12.mp3",
+     "sha256": "44f340909277c44a1b2c9e33f038d11933a7f7265fe8c9e5a6813d265231972b",
+     "size": 40125
+    },
+    {
+     "name": "feelz - lil peep (prod terio) (1)",
+     "path": "sounds/um-some-sounds-you-might-want/13.mp3",
+     "sha256": "0f1d658dce8af250c384dd1a7b31d1e607c8e978015d231b90902254bdd7569a",
+     "size": 300765
+    },
+    {
+     "name": "Claude's plan ai",
+     "path": "sounds/um-some-sounds-you-might-want/14.mp3",
+     "sha256": "ad51117c4f93a1927bf49f44c4442d8e5e9d30a3da839daacc0f8dbf93b26e49",
+     "size": 101565
+    },
+    {
+     "name": "anime girl",
+     "path": "sounds/um-some-sounds-you-might-want/15.mp3",
+     "sha256": "c541a1372d9b0c43af6be7c003450b13e6cb8c60e161e67599664e3c4a02c3dd",
+     "size": 170445
+    },
+    {
+     "name": "anime girl ahh song",
+     "path": "sounds/um-some-sounds-you-might-want/16.mp3",
+     "sha256": "c541a1372d9b0c43af6be7c003450b13e6cb8c60e161e67599664e3c4a02c3dd",
+     "size": 170445
+    },
+    {
+     "name": "ai gay",
+     "path": "sounds/um-some-sounds-you-might-want/17.mp3",
+     "sha256": "ee1d1faafe28189dd4524a50480539aee1ee6ec1f46aff8cffead83804afb9d9",
+     "size": 300765
+    },
+    {
+     "name": "Shower Thoughts - Scottdell (Beat my D in th",
+     "path": "sounds/um-some-sounds-you-might-want/18.mp3",
+     "sha256": "c43bcba8c2c94b2e26992276d708c42c7c5317d77292704179fc60f6b59c1810",
+     "size": 300765
+    },
+    {
+     "name": "my-confession",
+     "path": "sounds/um-some-sounds-you-might-want/19.mp3",
+     "sha256": "6c8ff48f4f030f5a109c7233311789dacb4e7a100912431b661cb641f6ccded3",
+     "size": 300765
+    },
+    {
+     "name": "Claude_s Plan (Lyric Video) Drake_s God_s Pl",
+     "path": "sounds/um-some-sounds-you-might-want/20.mp3",
+     "sha256": "d25b367adb620faafa1a67d1f77ebae5bcb3f50ee8aeb90d4ed2ca9333914db9",
+     "size": 300765
+    }
+   ]
+  },
+  {
    "id": "undertale",
    "name": "undertale",
    "author": "jun1purr",
