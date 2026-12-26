@@ -354,6 +354,56 @@
    ]
   },
   {
+   "id": "gagataroll-sounds",
+   "name": "gagataroll sounds",
+   "author": "iseesululz",
+   "desc": "gtag troll sounds",
+   "sounds": [
+    {
+     "name": "countdown",
+     "path": "sounds/gagataroll-sounds/1.mp3",
+     "sha256": "33551ce54b30212109cc13ec681fd33f46975b22a153b206de068d2423927a6c",
+     "size": 146445
+    },
+    {
+     "name": "follow me",
+     "path": "sounds/gagataroll-sounds/2.mp3",
+     "sha256": "f935a004b4ebe98a2616fd8f3ac26c5777f303c4b2de52061b66242583312039",
+     "size": 22365
+    },
+    {
+     "name": "hi",
+     "path": "sounds/gagataroll-sounds/3.mp3",
+     "sha256": "18c0ba9b8a09745eb965f321a0369b8c41fe037c54d3e19cf4bca389171e3385",
+     "size": 8685
+    },
+    {
+     "name": "i c u",
+     "path": "sounds/gagataroll-sounds/4.mp3",
+     "sha256": "335a3cdce1cd8d1d7280ab11e705a0d5760be9bf8926cbac22e9f0b8b4141a18",
+     "size": 48285
+    },
+    {
+     "name": "laugh",
+     "path": "sounds/gagataroll-sounds/5.mp3",
+     "sha256": "f662b7f555e21383b3f188fde5a87683fc7cbb90dc6b661707c480d6f09977db",
+     "size": 39165
+    },
+    {
+     "name": "piano",
+     "path": "sounds/gagataroll-sounds/6.mp3",
+     "sha256": "bd97d378a17568450b4ecc101128e8d659756578788995aa3fae13b549b20ad7",
+     "size": 60765
+    },
+    {
+     "name": "tehehe my bad",
+     "path": "sounds/gagataroll-sounds/7.mp3",
+     "sha256": "035bee043ee906b3db4836b5cbedfadf52059ae03ba45c8ae4fb6c687f463d6f",
+     "size": 30525
+    }
+   ]
+  },
+  {
    "id": "gc-demo-d",
    "name": "GC demo d",
    "author": "frghghg",
