@@ -1560,6 +1560,44 @@
    ]
   },
   {
+   "id": "the-sg",
+   "name": "the sg",
+   "author": "jayso",
+   "desc": "jigy",
+   "sounds": [
+    {
+     "name": "Kar! Project_26 Updated",
+     "path": "sounds/the-sg/1.mp3",
+     "sha256": "8b0c7559788cad003e4572073619bea0d64c10604f67b98b6c1a9f24aab62327",
+     "size": 300765
+    },
+    {
+     "name": "Kar! Project_26 Updated_2",
+     "path": "sounds/the-sg/2.mp3",
+     "sha256": "8b0c7559788cad003e4572073619bea0d64c10604f67b98b6c1a9f24aab62327",
+     "size": 300765
+    },
+    {
+     "name": "Kar! Project_26 Updated_3",
+     "path": "sounds/the-sg/3.mp3",
+     "sha256": "8b0c7559788cad003e4572073619bea0d64c10604f67b98b6c1a9f24aab62327",
+     "size": 300765
+    },
+    {
+     "name": "Ape_Anthem_woahDrippy_KLICKAUD",
+     "path": "sounds/the-sg/4.mp3",
+     "sha256": "3948ca75aab5d6712d2dbaff87795fdcfe88a95d0702c5d263585e1be25076de",
+     "size": 300765
+    },
+    {
+     "name": "Dej_Loaf_Me_U_Hennessy_Ft_Lil_Wayne_Slowed_a",
+     "path": "sounds/the-sg/5.mp3",
+     "sha256": "131b4507f9e769c0b11db6bad787b59f2baecfb7059022c6f2234bedd5f95348",
+     "size": 300765
+    }
+   ]
+  },
+  {
    "id": "tiktok-sounds",
    "name": "tiktok sounds",
    "author": "droyyer",
