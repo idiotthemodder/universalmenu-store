@@ -598,6 +598,98 @@
    ]
   },
   {
+   "id": "fart-pack",
+   "name": "fart pack",
+   "author": "oudainou",
+   "desc": "a lot pf fart",
+   "sounds": [
+    {
+     "name": "bark-fart-x-bad-piggies",
+     "path": "sounds/fart-pack/1.mp3",
+     "sha256": "7e7ceee1f8214de454d4db954cca941136c926156f637c2d0968dff5b1d06cfc",
+     "size": 61245
+    },
+    {
+     "name": "bike-fart",
+     "path": "sounds/fart-pack/2.mp3",
+     "sha256": "659c924727dc4639f2315249c382e6e395bf6da36364bedf7eaab32f622b0a9b",
+     "size": 59565
+    },
+    {
+     "name": "blabubublabla-fart",
+     "path": "sounds/fart-pack/3.mp3",
+     "sha256": "95a3279a9629d19b1fc7930a76b892a8ac3602196a1eeb31bd89490ca633a9b1",
+     "size": 61725
+    },
+    {
+     "name": "brain-fart-extended-youtube-poop-soundboard",
+     "path": "sounds/fart-pack/4.mp3",
+     "sha256": "18910d84130b2bf09241d71d0139822d1e19795b216b28ed8edccf0181e2418c",
+     "size": 300765
+    },
+    {
+     "name": "brain-fart",
+     "path": "sounds/fart-pack/5.mp3",
+     "sha256": "a60e35607ebc0dc64b8456d33aed566760c84c6886eb68c2bcfcb62cbf87be40",
+     "size": 18045
+    },
+    {
+     "name": "clutterfunk-bark-fart-remix",
+     "path": "sounds/fart-pack/6.mp3",
+     "sha256": "1823d9db2b495b4563c4b7bba1e1179231106c5a2bf75c2ae23b6c620130d6c3",
+     "size": 144045
+    },
+    {
+     "name": "christmas-fart",
+     "path": "sounds/fart-pack/7.mp3",
+     "sha256": "7d44fa6da6891156a5075ec0a781959a4ab774af9c2039b964895a698eb26b73",
+     "size": 287805
+    },
+    {
+     "name": "echo-fard",
+     "path": "sounds/fart-pack/8.mp3",
+     "sha256": "84a658cd27572827259b3ea2037680f1c2c1020135b9463cbc97d7ae7aa7dc02",
+     "size": 37485
+    },
+    {
+     "name": "i-farted-and-a-poopy-almost-slipped-out",
+     "path": "sounds/fart-pack/9.mp3",
+     "sha256": "241b6c57ae3a982401d3a82618cdb8b70bfb7f00d7ef4d61e0c21339877dfe96",
+     "size": 94125
+    },
+    {
+     "name": "fart-funk_CjJMdYZ",
+     "path": "sounds/fart-pack/10.mp3",
+     "sha256": "4c7349eec9b081d308b3b2308e596e8fd09437b2aa1a19db98d0fee942bd5f9f",
+     "size": 121485
+    },
+    {
+     "name": "the-ting-goes-bark-fart",
+     "path": "sounds/fart-pack/11.mp3",
+     "sha256": "70727f0dec0cd5ef7c3a140baea4bf75f4694f2bb7b3184a2971676d668eae1e",
+     "size": 130365
+    },
+    {
+     "name": "tiki-tiki-bark-fart",
+     "path": "sounds/fart-pack/12.mp3",
+     "sha256": "9b825dbc43447a71beb936da674501deee213cd86808b46d88afc1bfabf8eac9",
+     "size": 262365
+    },
+    {
+     "name": "the-ting-goes-bark-fart-extended",
+     "path": "sounds/fart-pack/13.mp3",
+     "sha256": "5ee222f483f0f5c412e32f4fb546273c5c604501969535dbaf4411715eb2bfc9",
+     "size": 129165
+    },
+    {
+     "name": "woof-fart",
+     "path": "sounds/fart-pack/14.mp3",
+     "sha256": "d560d85eda04358e43c087d38cbfe8b3d1abe39403d2ce0e4c26c1eb147f69de",
+     "size": 12285
+    }
+   ]
+  },
+  {
    "id": "fgfgfgggggg",
    "name": "fgfgfgggggg",
    "author": "frghghg",
