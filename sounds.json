@@ -796,6 +796,44 @@
    ]
   },
   {
+   "id": "tiktok-sounds",
+   "name": "tiktok sounds",
+   "author": "droyyer",
+   "desc": "tiktok sounds",
+   "sounds": [
+    {
+     "name": "bark-fart_XRsy1HE(Copy)",
+     "path": "sounds/tiktok-sounds/1.mp3",
+     "sha256": "7e53adf1ffae9e6bc8425e9eb0763fad1dfbd7130d0a1a0b55d4502a3b0826a4",
+     "size": 13005
+    },
+    {
+     "name": "boi-play-capuchin-coma-city-gorilla-tag",
+     "path": "sounds/tiktok-sounds/2.mp3",
+     "sha256": "60a766e1993686ad675a20fa8a8dd6f109919f4083fafe0756d47c6d5f15dc4b",
+     "size": 300765
+    },
+    {
+     "name": "play-gorilla-tag-on(Copy)",
+     "path": "sounds/tiktok-sounds/3.mp3",
+     "sha256": "8e62fbad37d1e6373daf63a1dcd06407e0f9f8fd8a61081f4c7442b8301b7b15",
+     "size": 90285
+    },
+    {
+     "name": "tiktok-vomit(Copy)",
+     "path": "sounds/tiktok-sounds/4.mp3",
+     "sha256": "4393147feb88567d649b04ab353649400be6ad5106bf471cafc43d456ff040df",
+     "size": 14205
+    },
+    {
+     "name": "NOPE-eough-fart",
+     "path": "sounds/tiktok-sounds/5.mp3",
+     "sha256": "863166f21edcdcb6bfd6dc5d928b0cf3868cf874a26745d0e6e45eacec13d5f5",
+     "size": 18285
+    }
+   ]
+  },
+  {
    "id": "undertale",
    "name": "undertale",
    "author": "jun1purr",
