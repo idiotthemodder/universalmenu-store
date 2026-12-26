@@ -546,6 +546,32 @@
    ]
   },
   {
+   "id": "good",
+   "name": "good",
+   "author": "Rob",
+   "desc": "sounds",
+   "sounds": [
+    {
+     "name": "Claude's Plan",
+     "path": "sounds/good/1.mp3",
+     "sha256": "1c91db27e566f49c3ba8d06a56fe26a8e869b4526a7b9e773e9f05112388c893",
+     "size": 300765
+    },
+    {
+     "name": "gamemoddedbyaspen",
+     "path": "sounds/good/2.mp3",
+     "sha256": "5206c1f966c8b0e53283f8410ab2193a4e0bd1089b390f3ed39bd7ba11c0b8fb",
+     "size": 155565
+    },
+    {
+     "name": "Gorilla Tag Song _ _That Boy_s A Modder_ Off",
+     "path": "sounds/good/3.mp3",
+     "sha256": "7e2ecab4e0cbc34e515af45fc3004f300056e0a1df4529b065a4f0f2bebaa219",
+     "size": 300765
+    }
+   ]
+  },
+  {
    "id": "good-sounds",
    "name": "GOOD SOUNDS",
    "author": "Modzfr",
