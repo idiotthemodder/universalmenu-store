@@ -62,6 +62,44 @@
      "size": 132285
     }
    ]
+  },
+  {
+   "id": "some-known-songs",
+   "name": "some known songs",
+   "author": "master13811",
+   "desc": "some pretty popular songs",
+   "sounds": [
+    {
+     "name": "Boom_ Boom_ Boom_ Boom!! Bass Boosted",
+     "path": "sounds/some-known-songs/1.mp3",
+     "sha256": "565c875f55cbeed898bc0aedde17e720c807f6b7aebdcdcabd5217bfca9c6215",
+     "size": 300765
+    },
+    {
+     "name": "Cafun_ - Tek it (Tai2Talented_ Hoodtrap Remi",
+     "path": "sounds/some-known-songs/2.mp3",
+     "sha256": "1e20292c6a858f240fa5fc8cbc7eeb12b549c332bd95163eb389d531c9edaa62",
+     "size": 300765
+    },
+    {
+     "name": "JET SET!",
+     "path": "sounds/some-known-songs/3.mp3",
+     "sha256": "99daab4b1f86aa0a99c9acaaef46410d1d7bd0af1fa1f050705ffec8ba1196af",
+     "size": 300765
+    },
+    {
+     "name": "Money",
+     "path": "sounds/some-known-songs/4.mp3",
+     "sha256": "be5567b6e603c2d432b20ac2c8f2e7f1acddbda468fb52f0042368984dda9961",
+     "size": 300765
+    },
+    {
+     "name": "Impostor Syndrome",
+     "path": "sounds/some-known-songs/5.mp3",
+     "sha256": "51cbaddb547d96f7f4c5ea750f96966d4f4dd6762d7a54f4906a8415dcdb6fea",
+     "size": 300765
+    }
+   ]
   }
  ]
 }
