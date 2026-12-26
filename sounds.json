@@ -254,6 +254,32 @@
    ]
   },
   {
+   "id": "cuffem-sounds",
+   "name": "cuffem sounds",
+   "author": "SPAZZ",
+   "desc": "cuffems meme and parts of his soundboard",
+   "sounds": [
+    {
+     "name": "cuffem-coconut-made-with-Voicemod",
+     "path": "sounds/cuffem-sounds/1.mp3",
+     "sha256": "9b4dcd22025f88b769a2d8970aec483d9c8bfab2b174c682aa3f205b8bfbe5dc",
+     "size": 35325
+    },
+    {
+     "name": "cuffem-gangsta-made-with-Voicemod",
+     "path": "sounds/cuffem-sounds/2.mp3",
+     "sha256": "3543fba92fa33d4aae213a7f28ef32370959b65f8a0b4adea658fee18994b3ee",
+     "size": 14925
+    },
+    {
+     "name": "cuffem-made-with-Voicemod",
+     "path": "sounds/cuffem-sounds/3.mp3",
+     "sha256": "f5f04f969c3b57b3e5314207f5607c075c8079372280d457c1a5ec92cc663de5",
+     "size": 19965
+    }
+   ]
+  },
+  {
    "id": "digbar",
    "name": "digbar",
    "author": "sayso",
