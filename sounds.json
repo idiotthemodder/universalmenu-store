@@ -168,6 +168,98 @@
    ]
   },
   {
+   "id": "ghost-troll",
+   "name": "ghost troll",
+   "author": "gtag",
+   "desc": "troll",
+   "sounds": [
+    {
+     "name": "all my fellas",
+     "path": "sounds/ghost-troll/1.mp3",
+     "sha256": "8f550084ade35a7dc3aba2f9444d878c9c436e85ffa340e3d40861c3fe956d17",
+     "size": 250845
+    },
+    {
+     "name": "daisy full",
+     "path": "sounds/ghost-troll/2.mp3",
+     "sha256": "50d96bc0bd5229590fd7b067a1e1702fc55d0edf8936b8149a9ca4949b8207ba",
+     "size": 300765
+    },
+    {
+     "name": "fein",
+     "path": "sounds/ghost-troll/3.mp3",
+     "sha256": "3ae924000159241831a59b07e2bbb6d1e49161a4005aefcc1a8b70e49c9cca04",
+     "size": 185565
+    },
+    {
+     "name": "j3vu",
+     "path": "sounds/ghost-troll/4.mp3",
+     "sha256": "cfdf011ee7255806649acb49d4c4a531f597ebaf488efeee10406b8d0ca17329",
+     "size": 300765
+    },
+    {
+     "name": "music bot hello",
+     "path": "sounds/ghost-troll/5.mp3",
+     "sha256": "d2ea38c4a69cba67191e1143d1787006df537d466f364879d6b81bbca99e4ca5",
+     "size": 83565
+    },
+    {
+     "name": "pbbv",
+     "path": "sounds/ghost-troll/6.mp3",
+     "sha256": "ddc377361b33c1604785ba2c9f1e6ca461a4c43683adf73f36a7f307f300eb89",
+     "size": 300765
+    },
+    {
+     "name": "please stop",
+     "path": "sounds/ghost-troll/7.mp3",
+     "sha256": "e08dacd4d63258d21e202d794cc742c9362332a2e317b183e9b4c8b805f30bb7",
+     "size": 127245
+    },
+    {
+     "name": "Run Rabbit",
+     "path": "sounds/ghost-troll/8.mp3",
+     "sha256": "bebc25e48df5f10213d1f3036e78e86c2be58815319ef1096bb65b2fd9298a92",
+     "size": 300765
+    },
+    {
+     "name": "Sad",
+     "path": "sounds/ghost-troll/9.mp3",
+     "sha256": "81f5d8769d3ce031743e7b61c2c5cd4f3584e65271414fee4450233f9589f89a",
+     "size": 300765
+    },
+    {
+     "name": "shorts ghost song",
+     "path": "sounds/ghost-troll/10.mp3",
+     "sha256": "5b53d5310e9d8820ad0cdade3e70b959d0705e4d80b3d78dd17ab0eb186d7288",
+     "size": 300765
+    },
+    {
+     "name": "suicide",
+     "path": "sounds/ghost-troll/11.mp3",
+     "sha256": "ddfa7cc0caac26fc0771df3b5ce8482f4519bf75f58dbf5284a401d85f81bb2e",
+     "size": 223005
+    },
+    {
+     "name": "Tag",
+     "path": "sounds/ghost-troll/12.mp3",
+     "sha256": "017944751c56cf98f435e45b424776b90939f0f3cdd4fbd338eabcf13998171d",
+     "size": 300765
+    },
+    {
+     "name": "tiptoe",
+     "path": "sounds/ghost-troll/13.mp3",
+     "sha256": "453b8935c9e977cb8124b42c3e850edb96bb510431582f728ecaa3613af6ce1d",
+     "size": 300765
+    },
+    {
+     "name": "warning",
+     "path": "sounds/ghost-troll/14.mp3",
+     "sha256": "0fc0e09549c6895926338f4bb17de32cf6a0ff7dcbb36677bdb2704ec6fbad19",
+     "size": 300765
+    }
+   ]
+  },
+  {
    "id": "loud-frick-idk",
    "name": "loud Frick (idk)",
    "author": "idk",
