@@ -168,6 +168,32 @@
    ]
   },
   {
+   "id": "fgfgfgggggg",
+   "name": "fgfgfgggggg",
+   "author": "frghghg",
+   "desc": "tuff",
+   "sounds": [
+    {
+     "name": "All I Want for Christmas Is You",
+     "path": "sounds/fgfgfgggggg/1.mp3",
+     "sha256": "f630a04c5d72ca327658618a040ff36c20df07391533f7cd154a9470f87867d9",
+     "size": 300765
+    },
+    {
+     "name": "mp3cut.net)",
+     "path": "sounds/fgfgfgggggg/2.mp3",
+     "sha256": "0499a4a712a4d95e0fc91bd9d4e9039937d0933d50f94e3e9f00a2355d14c563",
+     "size": 300765
+    },
+    {
+     "name": "song-for-my-death-(slowed)-made-with-Voicemo",
+     "path": "sounds/fgfgfgggggg/3.mp3",
+     "sha256": "8f461dfb3214c22eddb62e04601b588de6429eba1973ec22cf7b1b60a4e738f9",
+     "size": 300765
+    }
+   ]
+  },
+  {
    "id": "gc-demo-d",
    "name": "GC demo d",
    "author": "frghghg",
