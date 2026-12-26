@@ -528,6 +528,86 @@
    ]
   },
   {
+   "id": "hi",
+   "name": "hi",
+   "author": "jii",
+   "desc": "hi",
+   "sounds": [
+    {
+     "name": "Wham! - Last Christmas (Lyrics) (1)",
+     "path": "sounds/hi/1.mp3",
+     "sha256": "8a4dca242471d62a6cc3d9edee4f984ecf180203c9117501f055a3aacbbca87c",
+     "size": 300765
+    },
+    {
+     "name": "The Grinch You_re a Mean One_ Mr. Grinch Lyr",
+     "path": "sounds/hi/2.mp3",
+     "sha256": "c7ae222dd8c787a7ae78e718eb884ccec2d0ef67995d9be75eaee32bd54ef0e0",
+     "size": 300765
+    },
+    {
+     "name": "the Christmas",
+     "path": "sounds/hi/3.mp3",
+     "sha256": "49fb9cfef8f6783b485cbf4d47e24d1c7b17f4876ee14ad8a0acf4221132ebf6",
+     "size": 300765
+    },
+    {
+     "name": "Sia - Snowman (Lyrics) (64kbps)_2",
+     "path": "sounds/hi/4.mp3",
+     "sha256": "87b0f23b35f5b9ed85bf6ae47207f19e5f4afcc7d26f20029585e4eb9dca8896",
+     "size": 300765
+    },
+    {
+     "name": "no",
+     "path": "sounds/hi/5.mp3",
+     "sha256": "bc6d3d5b50654759497dbf477a384d86a45f68bc62ef6d453642909246eb2e47",
+     "size": 300765
+    },
+    {
+     "name": "laugh-puke",
+     "path": "sounds/hi/6.mp3",
+     "sha256": "17849eecabec90271a3c92fba7eb565483237e6cedde3f428cfec474e0a00422",
+     "size": 43245
+    },
+    {
+     "name": "John Williams - Carol of the Bells (Lyrics)_",
+     "path": "sounds/hi/7.mp3",
+     "sha256": "37207fdf63e6f56bd60f66b7469592eaac6ad81c4c91528909557d601d108ecf",
+     "size": 300765
+    },
+    {
+     "name": "jingle bell",
+     "path": "sounds/hi/8.mp3",
+     "sha256": "bad13b51bda8e49dfc3fead9eb6585f000d21fb28ae2307f62cd187f06d6b484",
+     "size": 300765
+    },
+    {
+     "name": "Gene Autry - Rudolph the Red-Nosed Reindeer",
+     "path": "sounds/hi/9.mp3",
+     "sha256": "a5c450d33bd5cde75ca25478a81fcdc170ce36385b0cb98133dfebf00c4ae7c8",
+     "size": 300765
+    },
+    {
+     "name": "fairy tale new york",
+     "path": "sounds/hi/10.mp3",
+     "sha256": "49fb9cfef8f6783b485cbf4d47e24d1c7b17f4876ee14ad8a0acf4221132ebf6",
+     "size": 300765
+    },
+    {
+     "name": "drum-roll-gaming-sound-effect-hd",
+     "path": "sounds/hi/11.mp3",
+     "sha256": "3df0c868ec4949a3023b6997027e33e358c631139ce38ed39d84c5d2d3f77996",
+     "size": 42525
+    },
+    {
+     "name": "All i want for chrismas",
+     "path": "sounds/hi/12.mp3",
+     "sha256": "4725b41eb9c27a39caec7609024b968a557796c39ba41a074c48b126a98c3b4f",
+     "size": 300765
+    }
+   ]
+  },
+  {
    "id": "high-pack",
    "name": "high pack",
    "author": "haunt",
