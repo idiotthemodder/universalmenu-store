@@ -546,6 +546,38 @@
    ]
   },
   {
+   "id": "gilla-claudes-plan",
+   "name": "Gilla-Claudes Plan",
+   "author": "cooldude",
+   "desc": "Four different Claudes plan sounds",
+   "sounds": [
+    {
+     "name": "Claude's plan extended",
+     "path": "sounds/gilla-claudes-plan/1.mp3",
+     "sha256": "22f0692adba06977536b200617faf7f01177ed74ab9717d590f03d16167c5d2f",
+     "size": 153165
+    },
+    {
+     "name": "claudes plan. rap battle",
+     "path": "sounds/gilla-claudes-plan/2.mp3",
+     "sha256": "cf1e698f110aa4ee0eb8b21096be54b7b08289191307d948917849afa08892c6",
+     "size": 102045
+    },
+    {
+     "name": "Claude's plan gtag",
+     "path": "sounds/gilla-claudes-plan/3.mp3",
+     "sha256": "f1f4c649a1c2169db9345009baeca9258d8c44ee9fb47dc1e1d0d15a6d8a7633",
+     "size": 101325
+    },
+    {
+     "name": "Claudes's plan Original",
+     "path": "sounds/gilla-claudes-plan/4.mp3",
+     "sha256": "98bdfdf7f33679cf8506c0e0a2da43691d2fbae1de0058ad3ddc2fef2c2fc239",
+     "size": 100845
+    }
+   ]
+  },
+  {
    "id": "good",
    "name": "good",
    "author": "Rob",
