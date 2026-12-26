@@ -100,6 +100,44 @@
    ]
   },
   {
+   "id": "loud-frick-idk",
+   "name": "loud Frick (idk)",
+   "author": "idk",
+   "desc": "uuhhhh",
+   "sounds": [
+    {
+     "name": "lebron",
+     "path": "sounds/loud-frick-idk/1.mp3",
+     "sha256": "23b5536c484a7931161837fcd652591b72208afecc28fc6527c91485f653b4a8",
+     "size": 25005
+    },
+    {
+     "name": "indian-remix-christmas",
+     "path": "sounds/loud-frick-idk/2.mp3",
+     "sha256": "a88587df8d0046985f51699497b0f33778c043db0404b19755ff5b5754af63b5",
+     "size": 220845
+    },
+    {
+     "name": "samsung-bass-boosted-alarm (1)",
+     "path": "sounds/loud-frick-idk/3.mp3",
+     "sha256": "86fb08402608e9fbc7992220fa593327a6cbe8d5adadcf6c0f89e5610829b2ff",
+     "size": 138525
+    },
+    {
+     "name": "sonic-exe-scream",
+     "path": "sounds/loud-frick-idk/4.mp3",
+     "sha256": "9e6532ea5dc91e0fefe635ed3dfc331870b7d0112f4295a8501fddb310160e84",
+     "size": 57405
+    },
+    {
+     "name": "taco-bell-bong-sfx",
+     "path": "sounds/loud-frick-idk/5.mp3",
+     "sha256": "74dea61f4ddf89b215bde12c91344682a5c7db171139941cb170aa2515ba6fd6",
+     "size": 19965
+    }
+   ]
+  },
+  {
    "id": "meme-ig",
    "name": "meme ig",
    "author": "idiot",
