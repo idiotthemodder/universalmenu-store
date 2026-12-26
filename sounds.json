@@ -168,6 +168,56 @@
    ]
   },
   {
+   "id": "gc-demo-d",
+   "name": "GC demo d",
+   "author": "frghghg",
+   "desc": "UFC cc",
+   "sounds": [
+    {
+     "name": "doom-eternal-ost-the-only-thing-they-fear-is",
+     "path": "sounds/gc-demo-d/1.mp3",
+     "sha256": "07ab53a0f2db0a36888258d35e716719b4bfde720e7fce4b1de80f4dc943bb91",
+     "size": 300765
+    },
+    {
+     "name": "comfort song 4 u - overtonight (128k)",
+     "path": "sounds/gc-demo-d/2.mp3",
+     "sha256": "64de464934831d4e794a9a0e61cbd411226b7162a11ec494c60713d817499578",
+     "size": 300765
+    },
+    {
+     "name": "libets-delay-made-with-Voicemod",
+     "path": "sounds/gc-demo-d/3.mp3",
+     "sha256": "429fbf53511959fdbc8b2439ac77b42ece4d726c8698d43d48f7813f5ab2eb5e",
+     "size": 300765
+    },
+    {
+     "name": "normal days - overtonight (128k)",
+     "path": "sounds/gc-demo-d/4.mp3",
+     "sha256": "52c8ecfb3406799900f9e87cb057c19f27d8a3c3509f2159c633908ad2100efe",
+     "size": 300765
+    },
+    {
+     "name": "NLE Choppa - Camelot (hoodtrap remix) - l0ne",
+     "path": "sounds/gc-demo-d/5.mp3",
+     "sha256": "4eb596d72d785b0a0263bcc17f8baaa4700a63769983b6aa1a97427e4bab50b4",
+     "size": 300765
+    },
+    {
+     "name": "Screen_Recording_20261101_185857_CapCut (1)",
+     "path": "sounds/gc-demo-d/6.mp3",
+     "sha256": "0b44e4ee9656f4984e39c80879fab4d37bb58bb0f8c5b68d310819c5bfd4925c",
+     "size": 300765
+    },
+    {
+     "name": "song-for-my-death-(slowed)-made-with-Voicemo",
+     "path": "sounds/gc-demo-d/7.mp3",
+     "sha256": "8f461dfb3214c22eddb62e04601b588de6429eba1973ec22cf7b1b60a4e738f9",
+     "size": 300765
+    }
+   ]
+  },
+  {
    "id": "ghost-troll",
    "name": "ghost troll",
    "author": "gtag",
