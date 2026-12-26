@@ -1316,6 +1316,122 @@
    ]
   },
   {
+   "id": "songs",
+   "name": "songs",
+   "author": "hero4today",
+   "desc": "music",
+   "sounds": [
+    {
+     "name": "2Slimey- Roc (Official Music Video) (1)",
+     "path": "sounds/songs/1.mp3",
+     "sha256": "24740e609585b247b86d096d419dc1eb155a934ffb34456a8205b9ba32054ecf",
+     "size": 300765
+    },
+    {
+     "name": "Chanelfather - 1tap",
+     "path": "sounds/songs/2.mp3",
+     "sha256": "798e784e6b6ff7ee0fd5b121b42b19cdf3cd3b647da97b6e91cf7c0412288942",
+     "size": 300765
+    },
+    {
+     "name": "bring-me-the-horizon-can-you-feel-my-h-91412",
+     "path": "sounds/songs/3.mp3",
+     "sha256": "0f032aad1cad9f72e7678fc0a11927d13d447c7d98413b024676f91b27ca2f33",
+     "size": 300765
+    },
+    {
+     "name": "funky-town-low-quality-made-with-voicemo-f3f",
+     "path": "sounds/songs/4.mp3",
+     "sha256": "a64fdff8bbac87383941e0e5d4f6f97dbdb2be25168481bab7e4667a2b7af01f",
+     "size": 300765
+    },
+    {
+     "name": "jaydes-hysteric",
+     "path": "sounds/songs/5.mp3",
+     "sha256": "eb7a00c4faf740c17ae2f31a8ac8a1a3eac94e2463819bc5b75b8d70d8df2398",
+     "size": 300765
+    },
+    {
+     "name": "Kero Kero Bonito - I'd Rather Sleep",
+     "path": "sounds/songs/6.mp3",
+     "sha256": "0f9d1ec9cda0f12c6de98074207c659d390403aef119866e036ee36f67604072",
+     "size": 300765
+    },
+    {
+     "name": "la-chona-1-made-with-voicemod-b0366c",
+     "path": "sounds/songs/7.mp3",
+     "sha256": "18bff8f02efb5e2a154c42d1ad308887de43c3715bdcb875da9eeaa3b6bf2dab",
+     "size": 300765
+    },
+    {
+     "name": "meant-to-be-c-ntsniffer-24edb5-d5384f-cde3c0",
+     "path": "sounds/songs/8.mp3",
+     "sha256": "d3957854103a8d2585cae709863f90e11df8314d2317bbe90628f7c582de238b",
+     "size": 300765
+    },
+    {
+     "name": "Mon_y so big",
+     "path": "sounds/songs/9.mp3",
+     "sha256": "d4428c4ddce002b37ec580110ba19d0f2ecbe1323338bed8cdb17ebf2ed06f68",
+     "size": 300765
+    },
+    {
+     "name": "Oscar-Calin-Juan-Martha-En-Vivo",
+     "path": "sounds/songs/10.mp3",
+     "sha256": "52e4eec67817b33e1738b50fd2793cd95624a33a1c8bec6db3cc02b1e8a09135",
+     "size": 300765
+    },
+    {
+     "name": "romanceplanet-w-stakillaz-fall-from-th-e7c02",
+     "path": "sounds/songs/11.mp3",
+     "sha256": "fe1f02230bfddb5f682da2afcb002387f021fdd217e821555cec8f2507d85136",
+     "size": 300765
+    },
+    {
+     "name": "sam-flow-feat-kslsolo-df5334",
+     "path": "sounds/songs/12.mp3",
+     "sha256": "ba616681de7be381337b6cf283d7e505a632ec5dbe2f7a8198fbc19c63be1420",
+     "size": 300765
+    },
+    {
+     "name": "Sempai song or sum",
+     "path": "sounds/songs/13.mp3",
+     "sha256": "306d50fab6149bb691e9a51649fba6e1ef8d8b5cee8686aa0cc2ae6ad84c854f",
+     "size": 300765
+    },
+    {
+     "name": "sunshine-lollipops-and-rainbows-e22098",
+     "path": "sounds/songs/14.mp3",
+     "sha256": "87822d92fd60f4c182ae56575d654ee43d040eeb8a444e5c2b5069bc24652e1e",
+     "size": 300765
+    },
+    {
+     "name": "The Caretaker - It's just a burning memory (",
+     "path": "sounds/songs/15.mp3",
+     "sha256": "55da2a7c105b783eedd421a6ecc0c5683ca9b66b64fed07a46faf8590fb27ad8",
+     "size": 300765
+    },
+    {
+     "name": "tommacdonaldpray",
+     "path": "sounds/songs/16.mp3",
+     "sha256": "ea2e6a981e9a77b000accb3db7e9baa3549fc182424dc87dfadc1cee0949417a",
+     "size": 300765
+    },
+    {
+     "name": "Travis Scott - FE!N ft. Playboi Carti",
+     "path": "sounds/songs/17.mp3",
+     "sha256": "c892b63344c581856e0ca99b3d53a170ebfc588068a3fb5935bce388a2b74efa",
+     "size": 300765
+    },
+    {
+     "name": "tornado-funk-by-bingo-ac-52d04f",
+     "path": "sounds/songs/18.mp3",
+     "sha256": "6984ff8db3c71cbd1e4619ecf9a28b75d4393b408a1d6cf4bfcfdc9e532d4d83",
+     "size": 300765
+    }
+   ]
+  },
+  {
    "id": "tiktok-sounds",
    "name": "tiktok sounds",
    "author": "droyyer",
