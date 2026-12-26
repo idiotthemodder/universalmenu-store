@@ -2,6 +2,104 @@
  "v": 1,
  "packs": [
   {
+   "id": "all-my-sounds-ig",
+   "name": "all my sounds ig",
+   "author": "clixx",
+   "desc": "bih dih randih",
+   "sounds": [
+    {
+     "name": "bigdrandy",
+     "path": "sounds/all-my-sounds-ig/1.mp3",
+     "sha256": "09891f8efd0cd56b93b69cbf35d1c5861f60f3b120b4f17cdacaae3e0ce02207",
+     "size": 300765
+    },
+    {
+     "name": "Bruh moment",
+     "path": "sounds/all-my-sounds-ig/2.mp3",
+     "sha256": "297933e59f22b41f943089cfe38f1cf80c2b8e551d84583150c9fae214d9b514",
+     "size": 300765
+    },
+    {
+     "name": "Claude's Plan",
+     "path": "sounds/all-my-sounds-ig/3.mp3",
+     "sha256": "1c91db27e566f49c3ba8d06a56fe26a8e869b4526a7b9e773e9f05112388c893",
+     "size": 300765
+    },
+    {
+     "name": "como se dice _ChainsFr full_",
+     "path": "sounds/all-my-sounds-ig/4.mp3",
+     "sha256": "aa23c369dd1196fc5d774cf18f7539ea25be78513e645e523696beb770e81e94",
+     "size": 300765
+    },
+    {
+     "name": "Dynamite Slowed",
+     "path": "sounds/all-my-sounds-ig/5.mp3",
+     "sha256": "3e890605a8fef8308b06ac64af073a231180c2da60d9259954ab2dc1efc5186e",
+     "size": 300765
+    },
+    {
+     "name": "Frizk - ALL MY FELLAS (Lyrics)_2",
+     "path": "sounds/all-my-sounds-ig/6.mp3",
+     "sha256": "9662bd90a37deefc482b661da7c4fa1e882606211e49d9bd8c29772e7fd14459",
+     "size": 300765
+    },
+    {
+     "name": "Gooby war funk wav",
+     "path": "sounds/all-my-sounds-ig/7.mp3",
+     "sha256": "d9e80cfd09dd48e95ddad809b5c94bbb8ce0f4a77528f56f995f478e8ea1a312",
+     "size": 283965
+    },
+    {
+     "name": "gtag-daisy-bell-for-ghost-trolling-made-with",
+     "path": "sounds/all-my-sounds-ig/8.mp3",
+     "sha256": "28c206cc0e385b8fa71756fc9d3ca6bc7e1968957a183517c56984a3858aa51a",
+     "size": 300765
+    },
+    {
+     "name": "j3vu---gorilla-tag-ghost-troll-sound-made-wi",
+     "path": "sounds/all-my-sounds-ig/9.mp3",
+     "sha256": "91c327025a88de7d8135b4297bdc77425a8660ab495504d26ed4e9597f4c0178",
+     "size": 300765
+    },
+    {
+     "name": "j3vu-sound-made-with-Voicemod",
+     "path": "sounds/all-my-sounds-ig/10.mp3",
+     "sha256": "cfdf011ee7255806649acb49d4c4a531f597ebaf488efeee10406b8d0ca17329",
+     "size": 300765
+    },
+    {
+     "name": "leaveamsg",
+     "path": "sounds/all-my-sounds-ig/11.mp3",
+     "sha256": "bf9b487bf9e7195c9fd702b54994e76e8b741315c25b219426e1c6103ac98cc9",
+     "size": 300765
+    },
+    {
+     "name": "miku...",
+     "path": "sounds/all-my-sounds-ig/12.mp3",
+     "sha256": "b3eab663cb07bb1c7722a1055828a5af341609b72a149116ab0041fe6d9cd3e3",
+     "size": 300765
+    },
+    {
+     "name": "Nope your too late i already died - _ _ _ _L",
+     "path": "sounds/all-my-sounds-ig/13.mp3",
+     "sha256": "320ce7c90cd8cbf2e91d2959069c846dbbd44bb5eb18c488a3ba9fdffcc5aade",
+     "size": 300765
+    },
+    {
+     "name": "purpledrankk",
+     "path": "sounds/all-my-sounds-ig/14.mp3",
+     "sha256": "d33cad01a6fe45269b9b284f4795d5ba19480afc6e30c23f3f3abae8c70c5af7",
+     "size": 300765
+    },
+    {
+     "name": "Untitled project",
+     "path": "sounds/all-my-sounds-ig/15.mp3",
+     "sha256": "3949ec489c66b55f21982252ee43730560d9d61308bfc0c0eba86e1558203c7e",
+     "size": 300765
+    }
+   ]
+  },
+  {
    "id": "meme-ig",
    "name": "meme ig",
    "author": "idiot",
