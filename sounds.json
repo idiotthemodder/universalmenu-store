@@ -2,6 +2,122 @@
  "v": 1,
  "packs": [
   {
+   "id": "67",
+   "name": "67",
+   "author": "67",
+   "desc": "67",
+   "sounds": [
+    {
+     "name": "00c3d71f-7451-4a35-8288-81bccbb624b2",
+     "path": "sounds/67/1.mp3",
+     "sha256": "08f4d76bd89dedc1487798f4b494155e1ba8dfa551f10e47f4fdfd329d375a0f",
+     "size": 173565
+    },
+    {
+     "name": "1d435727-87e4-4152-abfe-4891aec8975e",
+     "path": "sounds/67/2.mp3",
+     "sha256": "cce45c661ca497778af228cee12f44823eaa99b3d5de237a86a2897381074410",
+     "size": 88125
+    },
+    {
+     "name": "35f4997a-677c-4e79-a2b8-f33b688d5233",
+     "path": "sounds/67/3.mp3",
+     "sha256": "66afed329dfdd92185fe4d09ddb90889a1126dccbfb3e780a94076e087995062",
+     "size": 20205
+    },
+    {
+     "name": "abcb6fa1-0d33-4688-be27-dddbff58f9ad",
+     "path": "sounds/67/4.mp3",
+     "sha256": "76bbf31591cd5a2a2b44132f6600fc63787cd8cba40a5f9b97420f4a244d8208",
+     "size": 72285
+    },
+    {
+     "name": "bb7a8fe7-a907-4d9e-9d6d-60dd415461fd",
+     "path": "sounds/67/5.mp3",
+     "sha256": "f57a9d71347eaacf665936e9a2d1847aac1e7594b8ac1514746c57e5e4451668",
+     "size": 300765
+    },
+    {
+     "name": "bugati",
+     "path": "sounds/67/6.mp3",
+     "sha256": "f57a9d71347eaacf665936e9a2d1847aac1e7594b8ac1514746c57e5e4451668",
+     "size": 300765
+    },
+    {
+     "name": "ced71b4a-4f58-4ae3-95fb-34dcc5935631",
+     "path": "sounds/67/7.mp3",
+     "sha256": "d62b48e6a71410a3f584a1f35b45fc7a895c06f476fb9dc2d8b66e814164f9ba",
+     "size": 124125
+    },
+    {
+     "name": "Epstein stole my little girl",
+     "path": "sounds/67/8.mp3",
+     "sha256": "6ed5e06bc2d02b6191514d286bca1e1867f03bfcd5b39f89ce48d3d5fa7cf708",
+     "size": 223485
+    },
+    {
+     "name": "fahhh",
+     "path": "sounds/67/9.mp3",
+     "sha256": "66afed329dfdd92185fe4d09ddb90889a1126dccbfb3e780a94076e087995062",
+     "size": 20205
+    },
+    {
+     "name": "huss",
+     "path": "sounds/67/10.mp3",
+     "sha256": "08f4d76bd89dedc1487798f4b494155e1ba8dfa551f10e47f4fdfd329d375a0f",
+     "size": 173565
+    },
+    {
+     "name": "fb64d9f6-7584-4a3f-930b-ba6094d37fd5_2",
+     "path": "sounds/67/11.mp3",
+     "sha256": "ddc24dce9a89f66773d6e5e36e6dbfbd2dce20d5d3b308fed9d28e39e854a007",
+     "size": 300765
+    },
+    {
+     "name": "I GOT A GUNNNNN!_2",
+     "path": "sounds/67/12.mp3",
+     "sha256": "9fc1f4491373dbf3a0f111d9b9be582e4292d3ec42deebccfd7d94b1d281318e",
+     "size": 137805
+    },
+    {
+     "name": "Mariah Carey - All I Want For Christmas Is Y",
+     "path": "sounds/67/13.mp3",
+     "sha256": "35cf2f2725f8835bc9a72b91461eed7b6a21840d4b7beaea3f602f5c4ab3d391",
+     "size": 300765
+    },
+    {
+     "name": "scary-scream-401725_2",
+     "path": "sounds/67/14.mp3",
+     "sha256": "21c4877dfdcfaa463d2d89ca071b0bde265ad133d619eb777b7188e739ddad35",
+     "size": 33885
+    },
+    {
+     "name": "Sexy Music Sound Effect (1)",
+     "path": "sounds/67/15.mp3",
+     "sha256": "f45dadf7f6284601556b41bbc88a149c497246f8641828849f06a0b1b93a958a",
+     "size": 123405
+    },
+    {
+     "name": "skibidi hehebe",
+     "path": "sounds/67/16.mp3",
+     "sha256": "eea80b9869fee5eeecc8ac48be164d9ad3b6ee9a17e9279fca008d5cccf288bd",
+     "size": 300765
+    },
+    {
+     "name": "sonds",
+     "path": "sounds/67/17.mp3",
+     "sha256": "ddc24dce9a89f66773d6e5e36e6dbfbd2dce20d5d3b308fed9d28e39e854a007",
+     "size": 300765
+    },
+    {
+     "name": "why",
+     "path": "sounds/67/18.mp3",
+     "sha256": "76bbf31591cd5a2a2b44132f6600fc63787cd8cba40a5f9b97420f4a244d8208",
+     "size": 72285
+    }
+   ]
+  },
+  {
    "id": "ali",
    "name": "ali",
    "author": "ali",
