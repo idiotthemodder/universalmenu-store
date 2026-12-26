@@ -268,6 +268,62 @@
    ]
   },
   {
+   "id": "random-sounds",
+   "name": "random sounds",
+   "author": "wacky",
+   "desc": "idk",
+   "sounds": [
+    {
+     "name": "Cooked Dog Let me know",
+     "path": "sounds/random-sounds/1.mp3",
+     "sha256": "2c880ad01ac12de3667536e18b6d078c7522eb8397069cb310da39357a23f07e",
+     "size": 251085
+    },
+    {
+     "name": "DIA DEL_CIA (Slowed)",
+     "path": "sounds/random-sounds/2.mp3",
+     "sha256": "355457b3f05fc8d398b86c56694a25c1d0ae97c2b0954794f16f3df00133dc87",
+     "size": 300765
+    },
+    {
+     "name": "goku",
+     "path": "sounds/random-sounds/3.mp3",
+     "sha256": "dc54c6f7a2a7b7b27e62e5227ec1a87df3fe8cbcccb6bb2d66939ea3c5e9fec9",
+     "size": 201645
+    },
+    {
+     "name": "Explosion",
+     "path": "sounds/random-sounds/4.mp3",
+     "sha256": "82d62c7331781996798db6aa83a9ba0c9c242143d9f398024e8539003b65b898",
+     "size": 21405
+    },
+    {
+     "name": "Hakari",
+     "path": "sounds/random-sounds/5.mp3",
+     "sha256": "48550655a7a046759824d52af99a805f8ac7ac0038a9332bb308384afa257f12",
+     "size": 182205
+    },
+    {
+     "name": "Oh my gahh",
+     "path": "sounds/random-sounds/6.mp3",
+     "sha256": "272e479ea9612f25020104f6ec8554f1339b91eceea111331f4ddc7c39e3aed7",
+     "size": 19725
+    },
+    {
+     "name": "SHUT THE FUCK UP!",
+     "path": "sounds/random-sounds/7.mp3",
+     "sha256": "6217179c3eff4c1252fffde1d04197e6ec312a69e330d4900a71bac1dc10ef38",
+     "size": 12525
+    },
+    {
+     "name": "Springtrap Speech.",
+     "path": "sounds/random-sounds/8.mp3",
+     "sha256": "a685f0b6cc91e14c18cc17902b68532d04fc55f84e63feff716d14e0e18b3d81",
+     "size": 300765
+    }
+   ]
+  },
+  {
    "id": "some-known-songs",
    "name": "some known songs",
    "author": "master13811",
