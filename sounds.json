@@ -1462,6 +1462,20 @@
    ]
   },
   {
+   "id": "nn",
+   "name": "nn",
+   "author": "k",
+   "desc": "music",
+   "sounds": [
+    {
+     "name": "https___youtube.com_watch_v_0AeDBq7H7tc&feat",
+     "path": "sounds/nn/1.mp3",
+     "sha256": "ea5b247b386011860db60d726570e3636b5b6cac4c2511d2a4d90de69750646d",
+     "size": 300765
+    }
+   ]
+  },
+  {
    "id": "random",
    "name": "random",
    "author": "skibidibumbum",
