@@ -816,6 +816,26 @@
    ]
   },
   {
+   "id": "gilla",
+   "name": "gilla",
+   "author": "nojm",
+   "desc": "",
+   "sounds": [
+    {
+     "name": "anime-wow-sound-effect",
+     "path": "sounds/gilla/1.mp3",
+     "sha256": "31ad182b1f55f5ca7f8f356fd8e22744cd85f50b28f0f8754159fda08d73abe9",
+     "size": 42765
+    },
+    {
+     "name": "elwin-gillar-men",
+     "path": "sounds/gilla/2.mp3",
+     "sha256": "a9b6bd9ee022426490f46d19c3a38270a139c96af44e78a5ff0c12e15d54855d",
+     "size": 134925
+    }
+   ]
+  },
+  {
    "id": "gilla-claudes-plan",
    "name": "Gilla-Claudes Plan",
    "author": "cooldude",
