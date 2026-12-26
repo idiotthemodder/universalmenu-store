@@ -566,6 +566,56 @@
    ]
   },
   {
+   "id": "idk",
+   "name": "idk",
+   "author": "phil",
+   "desc": "",
+   "sounds": [
+    {
+     "name": "Azealia Banks - Luxury (Official Audio)",
+     "path": "sounds/idk/1.mp3",
+     "sha256": "20d201b65c836d0b903d192cc0fa27173f86676a851ce869765b17f5f7731da5",
+     "size": 300765
+    },
+    {
+     "name": "FUNK DO MISKA MUSKA - Mickey Mouse  tiktok p",
+     "path": "sounds/idk/2.mp3",
+     "sha256": "9249ed520d606963aa29171b5f56543499166ae28a19d35a7474cefa0acfb7f0",
+     "size": 300765
+    },
+    {
+     "name": "Homer Let The Barts Out  Official Music Vide",
+     "path": "sounds/idk/3.mp3",
+     "sha256": "08092afd2fe6bc6958abf819ab99b1513fb8000f00d60a010fef2cfa7f719d86",
+     "size": 300765
+    },
+    {
+     "name": "Jane Remover _ Dancing with your eyes closed",
+     "path": "sounds/idk/4.mp3",
+     "sha256": "d5e9b30df0afdbfb69edf20f0c960a26453124483d70a9d152bf7989b6f1afeb",
+     "size": 300765
+    },
+    {
+     "name": "subway surfers theme song_ but very low qual",
+     "path": "sounds/idk/5.mp3",
+     "sha256": "73b83aba910a6365e5f1fe68257c6d8d44256d44f1749ba0509ae5509560d600",
+     "size": 300765
+    },
+    {
+     "name": "Travis Scott - FE!N ft. Playboi Carti_2",
+     "path": "sounds/idk/6.mp3",
+     "sha256": "c892b63344c581856e0ca99b3d53a170ebfc588068a3fb5935bce388a2b74efa",
+     "size": 300765
+    },
+    {
+     "name": "YARA YARA YA PHONK (SPED UP)",
+     "path": "sounds/idk/7.mp3",
+     "sha256": "1fde507539a234614ac054c77d15e2cc7540cac2ba0b9ef9019b30bdb7394c7a",
+     "size": 300765
+    }
+   ]
+  },
+  {
    "id": "loud-frick-idk",
    "name": "loud Frick (idk)",
    "author": "idk",
