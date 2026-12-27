@@ -1560,6 +1560,134 @@
    ]
   },
   {
+   "id": "my-graveyard-soundboard-for-ac",
+   "name": "my (graveyard. ) soundboard for AC",
+   "author": "graveyard.",
+   "desc": "alot of sfx",
+   "sounds": [
+    {
+     "name": "34-flower-man-deltarune-chapter-5-soun-a031c",
+     "path": "sounds/my-graveyard-soundboard-for-ac/1.mp3",
+     "sha256": "aae25137ec23d42a1045d6485bab3054e900bd1303fb20e5b0e4a4a8b29caf5b",
+     "size": 300765
+    },
+    {
+     "name": "xori-warm-nights-made-with-voicemod-8a5362",
+     "path": "sounds/my-graveyard-soundboard-for-ac/2.mp3",
+     "sha256": "f54d0cc0660e6f9a9b87dc1676b33ad82755d98c432d56f0ee324b611f130228",
+     "size": 300765
+    },
+    {
+     "name": "Tip Toe",
+     "path": "sounds/my-graveyard-soundboard-for-ac/3.mp3",
+     "sha256": "49a0e828b6ce31c2b41870c69692f1120e6d5867c2c31ff9595d3b7dbba50698",
+     "size": 300765
+    },
+    {
+     "name": "the-ting-goes-bark-fart-12850b",
+     "path": "sounds/my-graveyard-soundboard-for-ac/4.mp3",
+     "sha256": "2375d218f89d41c1a6e42984f82c15bc5ac12306c2ce2c63e5635dbe726bee7b",
+     "size": 179085
+    },
+    {
+     "name": "sonihh",
+     "path": "sounds/my-graveyard-soundboard-for-ac/5.mp3",
+     "sha256": "0dfc92bb7710e5b0799e5893accc54364529c8f569d1b571e18346fe494d6208",
+     "size": 103245
+    },
+    {
+     "name": "scary-gorilla-tag-noise",
+     "path": "sounds/my-graveyard-soundboard-for-ac/6.mp3",
+     "sha256": "9f6944218d4997ba9b5769ccc6e9cb76c93987f694e0de42128c116bfe216dc6",
+     "size": 103245
+    },
+    {
+     "name": "Randy-Dance-FULL-Original_008_vbr",
+     "path": "sounds/my-graveyard-soundboard-for-ac/7.mp3",
+     "sha256": "f51a18f692f3a81a5c10814759be37ace0a847ae6d32fb46750293df7721a5cd",
+     "size": 300765
+    },
+    {
+     "name": "quandale-dingle-c9f955",
+     "path": "sounds/my-graveyard-soundboard-for-ac/8.mp3",
+     "sha256": "3db6c6d9c6efbde564b2d4cb523a17708cd753f821c5757b0738377fa4132ec1",
+     "size": 126525
+    },
+    {
+     "name": "morty-hello-neighbor-made-with-Voicemod",
+     "path": "sounds/my-graveyard-soundboard-for-ac/9.mp3",
+     "sha256": "02b8e4773c01572806dcb7e9da5b7435cc2623ea9a9d3cf4ef19c7bd90f6f6b6",
+     "size": 270525
+    },
+    {
+     "name": "metal-gear-alert-sound-effect_XKoHReZ",
+     "path": "sounds/my-graveyard-soundboard-for-ac/10.mp3",
+     "sha256": "00620e3b6a4608281e31c2df190c997e0c9a19404f484b13a1a196d88dfcc67b",
+     "size": 20205
+    },
+    {
+     "name": "levy-bleh",
+     "path": "sounds/my-graveyard-soundboard-for-ac/11.mp3",
+     "sha256": "6b8616ca2ec2b078aa2ebb57d1d8cdbc2fef29e0e29803e532aff431ce90a5c3",
+     "size": 39885
+    },
+    {
+     "name": "Into",
+     "path": "sounds/my-graveyard-soundboard-for-ac/12.mp3",
+     "sha256": "ec0a0b80eb5737c71cc575e2ada7b074da30d544adf8767cc50700c42e9ea7c4",
+     "size": 191805
+    },
+    {
+     "name": "inpacuma",
+     "path": "sounds/my-graveyard-soundboard-for-ac/13.mp3",
+     "sha256": "d20f5e31ff17e8d752a3f5d7f3da5ed7a26bd6b3a0cc976ea3ff04de67a773a8",
+     "size": 300765
+    },
+    {
+     "name": "im-gonna-smash-my-monitor-jynxzi",
+     "path": "sounds/my-graveyard-soundboard-for-ac/14.mp3",
+     "sha256": "4ba7ee39cccabd7903afce1d5e4ad23085d6cd79bbbcd6595ee9a4e4d97e03ca",
+     "size": 56205
+    },
+    {
+     "name": "Holy-War-Hospital-Tiktok-",
+     "path": "sounds/my-graveyard-soundboard-for-ac/15.mp3",
+     "sha256": "119e5cf54abf07156190bcdbb3a5ab2b8b9e82169ca3918aeb1dfb6dac1beb24",
+     "size": 300765
+    },
+    {
+     "name": "H-neighbor",
+     "path": "sounds/my-graveyard-soundboard-for-ac/16.mp3",
+     "sha256": "e5321fbfd37c43d005be397487cd3343e4ba962a0d76db7f34d89d899fa57a0f",
+     "size": 76365
+    },
+    {
+     "name": "fallen-down-c69098",
+     "path": "sounds/my-graveyard-soundboard-for-ac/17.mp3",
+     "sha256": "c2b3ae86b766f16314b96db1f864ab6d99bfc0e23631103f32228d37c366b973",
+     "size": 300765
+    },
+    {
+     "name": "Can-he-chug-a-sparkling-water-and-not-burp",
+     "path": "sounds/my-graveyard-soundboard-for-ac/18.mp3",
+     "sha256": "42d61ef6728d8314e80a6a6733c7041f869225204ac83136fd27a31f06b7f6db",
+     "size": 184605
+    },
+    {
+     "name": "jynxzi-christmas",
+     "path": "sounds/my-graveyard-soundboard-for-ac/19.mp3",
+     "sha256": "06bad83e03e63195de9a504d1be41dcc58552415d9cc8b47445ad1f541636365",
+     "size": 111405
+    },
+    {
+     "name": "wakawaka",
+     "path": "sounds/my-graveyard-soundboard-for-ac/20.mp3",
+     "sha256": "83ebd409b3fafa53a531f246a8dffe7036145b9a76977c321605091ead983877",
+     "size": 300765
+    }
+   ]
+  },
+  {
    "id": "nn",
    "name": "nn",
    "author": "k",
