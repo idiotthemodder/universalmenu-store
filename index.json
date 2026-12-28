@@ -1,6 +1,6 @@
 {
  "v": 1,
- "generated": "2026-12-28T00:39:54Z",
+ "generated": "2026-12-28T01:57:28Z",
  "plugins": [
   {
    "id": "buddy-beatdown",
@@ -386,16 +386,20 @@
     "com.TrebStudios.ProjectTrebV4",
     "com.ProjectFusion.HyperGamesLLC",
     "com.TrashGames.gtaghorror",
-    "com.COOLOMEDSTUDIOS.FEARBORN"
+    "com.COOLOMEDSTUDIOS.FEARBORN",
+    "com.PhaxsStudios.GalaxyRunners1",
+    "com.Metaos.PremiumTaggers",
+    "com.DriftStudios.DriftTag",
+    "com.Controller.Tagg"
    ],
-   "version": "9fae4f876c34",
-   "updated": "2026-12-24",
+   "version": "7eef504fbcac",
+   "updated": "2026-12-28",
    "files": [
     {
      "name": "gtag_copies.js",
      "path": "official/gtag-copies/gtag_copies.js",
-     "sha256": "f666e059a6839f7b03eb5c0f05702ffadc93b245e9bbb319cda61eb117e77553",
-     "size": 554439
+     "sha256": "d48eb3ffd85ef597628b0530c3b5bbdf28e2f1465b52ab851dafd8c722d12c5c",
+     "size": 644471
     }
    ],
    "scan": {
