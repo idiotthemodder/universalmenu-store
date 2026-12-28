@@ -1,6 +1,6 @@
 {
  "v": 1,
- "generated": "2026-12-25T21:50:54Z",
+ "generated": "2026-12-28T00:39:54Z",
  "plugins": [
   {
    "id": "buddy-beatdown",
@@ -477,14 +477,14 @@
     "com.ogtaggersv2",
     "com.givemecredslikeagoodboy.yooahhbettagivemecreds"
    ],
-   "version": "20709f3836a2",
-   "updated": "2026-12-22",
+   "version": "67121a2ee8b7",
+   "updated": "2026-12-28",
    "files": [
     {
      "name": "gtag_pcbots.js",
      "path": "official/gtag-pcbots/gtag_pcbots.js",
-     "sha256": "1f2748999bec6b6f083a0321f78070d3aa63001c8667b706e3164dca04dd5145",
-     "size": 91552
+     "sha256": "8611a3eb80e5109178df5e4f64bfc44fc2961605f10dc9d635df142c64d75b15",
+     "size": 116586
     }
    ],
    "scan": {

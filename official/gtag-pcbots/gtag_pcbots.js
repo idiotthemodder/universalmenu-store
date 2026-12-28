@@ -1,5 +1,5 @@
 // game: com.PEPSI, beetlemods.somerandomgameidk, com.Leo.Agora, ORIGINAL.GTAG, ORIGINAL.GTAG.MOD, ORIGINAL.GTAG.COMP, com.MobyStudios.StarSeedTag, com.karma.funmonkehorror, com.jukeboystudios.bananataggersv1, com.ProjectApexv5.ProjectApexv5, nkhhi.gorillatag, com.antifridaroot.antiverityroot, com.HyperGamesLLC.HypersGTH, com.BBLDestroyer77.DiddybludHorrorV2, com.ZoomTagge.ZoomTaggers, com.LuckTaggers.Tricksy, com.sillygames.gorillaroomremastered, com.blitz.tag, com.Milk.CCL.IresTag, com.prismtag, com.FreakyRat.ogcloudy, com.ogtaggersv2, com.givemecredslikeagoodboy.yooahhbettagivemecreds
-// gtag_pcbots.js - PC-hosted bots for Gorilla Tag copies, controlled from the headset (v1.0).
+// gtag_pcbots.js - PC-hosted bots for Gorilla Tag copies, controlled from the headset (v1.2).
 //
 // The bots run on the PC (~/Mods/pcbots, start it with ./run.sh): each one is its own Photon client with its own
 // PlayFab account (custom id + "_pc_bot", "_pc_bot2", ...), so the headset pays nothing for them. This plugin only:
@@ -56,7 +56,11 @@ var p = props(autoStyle([
     { type: "select", key: "legStyle", label: "Leg Style", options: ["Walk", "Spider"], default: "Walk", desc: "spider: both bodies low, arms spread wide. crouch for it in Me + Bot" },
     { type: "select", key: "legMove", label: "Move With", options: ["Arms", "Joystick"], default: "Arms", desc: "Me + Bot lifts you onto the legs either way. joystick: left stick walks you, the legs step with you. Two Bots joystick: the left stick walks the creature anywhere (head-relative), you stay put" },
     { type: "float", key: "legSpeed", label: "Joystick Speed (m/s)", min: 0.5, max: 8, default: 2.5, decimals: 1 },
-    { type: "float", key: "legHeight", label: "Legs Height (m)", min: 0.5, max: 3, default: 1.4, decimals: 1, desc: "how high you (Me + Bot) or the copy of you (Two Bots) ride over the ground, walk style. spider is always low" },
+    { type: "float", key: "legHeight", label: "Legs Height (m)", min: 0.5, max: 3, default: 1.4, decimals: 1, desc: "how high you (Me + Bot) or the copy of you (Two Bots) ride over the ground, walk style" },
+    { type: "float", key: "legSpiderHeight", label: "Spider Height (m)", min: 0.3, max: 1.5, default: 0.55, decimals: 2, desc: "the same, spider style" },
+    { type: "float", key: "legOffset", label: "Legs Bot Offset (m)", min: 0, max: 0.6, default: 0.25, decimals: 2, desc: "how far under the top the legs bot sits. its head hangs upside down inside the top's body: raise it if you see its head, lower it if you see its body" },
+    { type: "float", key: "legSpread", label: "Leg Spread", min: 0.5, max: 2, default: 1, decimals: 2, desc: "how far apart the feet stand" },
+    { type: "float", key: "legStep", label: "Step Length", min: 0.5, max: 2, default: 1, decimals: 2, desc: "how long each step is" },
 
     { type: "label", label: "Dance Party" },
     { type: "select", key: "dMove", label: "Dance", options: DANCE_MOVES, default: "Bounce" },
@@ -77,8 +81,8 @@ var p = props(autoStyle([
 
     { type: "label", label: "Ghosts" },
     { type: "bool", key: "ghostSound", label: "Ghost Sounds", default: true, desc: "the sounds come from ~/ghosts on the PC. summon ghosts from the PC Bots tab" },
-    { type: "int", key: "scanSize", label: "Map Scan Size (m)", min: 40, max: 300, default: 160, desc: "the square around you that Scan Map covers. bigger takes longer (about 1 s per 50 m at the default size)" },
-    { type: "button", label: "Scan Map For Ghosts", onClick: function () { run(scanStart); }, desc: "one button: finds the ghost spots and measures every floor level in a square around you, then sends it all to the PC. the PC keeps it per game, so the ghosts find their way without asking the headset. scan once per map area (forest, city...)" },
+    { type: "int", key: "scanMax", label: "Map Scan Limit (m)", min: 40, max: 400, default: 300, desc: "Scan This Map covers the whole map you're in, up to a square this big around you" },
+    { type: "button", label: "Scan This Map", onClick: function () { run(scanStart); }, desc: "sends the PC every object in the map you're standing in (forest, city, cave...), every floor level and the walls, so bots and ghosts find their way there. once per map: the PC keeps them per game. stay in the map until it's done" },
     { type: "bool", key: "ghostFx", label: "Ghost Abilities", default: true, desc: "ghosts shoot, slow, splat, flicker skins (PBBV, takes master) and switch the game mode (TipToe, only when you're master) like the real ones. they go after the player you pick on, else a random other player, never you" },
     { type: "int", key: "namoN", label: "Namo Count", min: 1, max: 15, default: 12, desc: "how many Namos one tap summons. each takes a player slot" },
 
@@ -209,43 +213,150 @@ function groundY(at) {
     }
     return best === Infinity ? null : at[1] + 1 - best;
 }
-// ---- map scan for the PC's ghosts: every floor level in each 1 m cell of a square around you (highest first), a
-// few rays per frame so the game keeps running, sent in chunks of rows (the link queue keeps 200 lines at most)
-var SCAN = null, SCAN_PER_FRAME = 120;
+// ---- map scan for the PC: the map you stand in is found from the floor under you (Level/forest, Level/city...). first
+// all its objects (name, parent, place, size), then every floor level in each half metre cell (highest first) and which
+// ways a wall blocks at each floor. a few ms per frame so the game keeps running, sent in chunks (the link queue keeps
+// 200 lines at most, so it waits while the queue is long)
+var SCAN = null, SCAN_MS = 5, SCAN_CELL = 0.5, SCAN_FLOORS = 7;
+var SM = null;   // the methods the scan calls thousands of times
+function scanMethods() {
+    if (SM) return SM;
+    var T = core().class("UnityEngine.Transform"), Ph = img("UnityEngine.PhysicsModule"), m = { T: T, R: core().class("UnityEngine.Renderer"), C: Ph.class("UnityEngine.Collider"), all: null, one: null, gcic: null };
+    Ph.class("UnityEngine.Physics").methods.forEach(function (x) {
+        if (x.parameterCount !== 5) return;
+        if (!m.all && x.name === "RaycastAll") m.all = x;
+        if (!m.one && x.name === "Raycast" && x.parameters[0].type.name === "UnityEngine.Vector3" && x.parameters[2].type.name === "System.Single") m.one = x;
+    });
+    if (!m.all) throw new Error("no Physics.RaycastAll(origin, dir, dist, mask, triggers) in this copy");
+    C.GO.methods.forEach(function (x) { if (!m.gcic && x.name === "GetComponentsInChildren" && x.parameterCount === 2 && x.parameters[0].type.name === "System.Type") m.gcic = x; });
+    m.name = findM(C.UObj, "get_name", 0); m.pos = findM(T, "get_position", 0); m.parent = findM(T, "get_parent", 0); m.go = findM(T, "get_gameObject", 0); m.tr = findM(T, "get_transform", 0); m.kids = findM(T, "get_childCount", 0); m.kid = findM(T, "GetChild", 1); m.on = findM(C.GO, "get_activeInHierarchy", 0);
+    return (SM = m);
+}
+function nameOf(o) { return str(SM.name.bind(o).invoke()); }
+// destroyed since the list was made (calling into those throws)
+function gone(o) { return !alive(o) || opt(function () { return o.field("m_CachedPtr").value.isNull(); }, false); }
+function rayAll(from, dir, len) { return SM.all.invoke(from, dir, len, GND.mask, 1); }   // 1 = ignore triggers
+function rayHits(from, dir, len) { if (SM.one) return !!SM.one.invoke(from, dir, len, GND.mask, 1); var h = rayAll(from, dir, len); return !!h && h.length > 0; }
+// the map's top object: the first one on the way down to the floor that isn't just a folder of maps
+function mapUnder(at) {
+    var hits = rayAll([at[0], at[1], at[2]], [0, -1, 0], 40.0), best = Infinity, t = null;
+    for (var i = 0; hits && i < hits.length; i++) { var h = hits.get(i), d = Number(h.method("get_distance").invoke()); if (d < best) { best = d; t = tr(h.method("get_collider").invoke()); } }
+    if (!t) throw new Error("stand on the map's ground first");
+    var up = [];
+    for (; alive(t) && up.length < 40; t = SM.parent.bind(t).invoke()) up.unshift(t);
+    for (var k = 0; k < up.length - 1 && /^(levels?|maps?|world|global|environment( ?objects?)?|localobjects_prefab)$/i.test(nameOf(up[k])); k++);
+    return { node: up[k], folder: k ? up[k - 1] : null };
+}
+// one place can be several maps next to each other (treeroom + lower level, where the computer is): the others that are loaded too
+function mapsBeside(at) {
+    var out = [];
+    if (at.folder) for (var i = 0, n = SM.kids.bind(at.folder).invoke(); i < n; i++) {
+        var t = SM.kid.bind(at.folder).invoke(i);
+        if (alive(t) && !t.handle.equals(at.node.handle) && SM.on.bind(SM.go.bind(t).invoke()).invoke()) out.push(pinned(t));
+    }
+    return out;
+}
+function pinned(arr) { if (alive(arr)) new Il2Cpp.Object(arr.handle).ref(true); return arr; }   // arrays have no ref() of their own
 function scanStart() {
     if (SCAN) throw new Error("already scanning");
     if (!L.hello) throw new Error("not connected to the PC");
-    var me = pos3(headT()), r = Math.round(p.scanSize / 2);
-    groundY(me);   // sets up GND.mask
-    var m5 = null;
-    img("UnityEngine.PhysicsModule").class("UnityEngine.Physics").methods.forEach(function (m) { if (!m5 && m.name === "RaycastAll" && m.parameterCount === 5) m5 = m; });
-    if (!m5) throw new Error("no Physics.RaycastAll(origin, dir, dist, mask, triggers) in this copy");
-    SCAN = { m: m5, x0: Math.floor(me[0]) - r, z0: Math.floor(me[2]) - r, n: r * 2, top: me[1] + 60, x: 0, z: 0, row: [], rows: [], rz: 0, cells: 0, pct: 0 };
+    var me = pos3(headT()); groundY(me);   // sets up GND.mask
+    scanMethods();
+    var at = mapUnder(me);
+    scanMap(at.node, me, mapsBeside(at), []);
+}
+// next: maps to scan after this one. done: what was scanned already, a cell isn't measured twice
+function scanMap(node, me, next, done) {
+    var go = SM.go.bind(node).invoke(), map = nameOf(node), kids = function (K) { return SM.gcic.bind(go).invoke(K.type.object, true); }, list = kids(SM.T);
+    if (!done.length && list.length < 20) {   // the floor isn't inside a map object: take everything that's loaded
+        kids = function (K) { return C.UObj.method("FindObjectsOfType", 1).invoke(K.type.object); }; list = kids(SM.T);
+        map = opt(function () { return str(core().class("UnityEngine.SceneManagement.SceneManager").method("GetActiveScene").invoke().method("get_name").invoke()); }, "") || "map";
+    }
+    SCAN = { map: map, me: me, next: next, done: done, lists: [pinned(list), pinned(kids(SM.R)), pinned(kids(SM.C))], step: 0, i: 0, objs: [], idx: {}, lo: null, hi: null, cells: 0, pct: 0 };
     SPOT.at = {}; SPOT.sent = {}; SPOT.t = 0;   // the ghost spots go again with it
-    send({ t: "mapstart", x0: SCAN.x0, z0: SCAN.z0, cell: 1, w: SCAN.n, h: SCAN.n });
-    notify("scanning " + SCAN.n + " x " + SCAN.n + " m around you", 3, "info", "Map Scan");
+    notify("scanning " + map + ": " + list.length + " objects. stay in this map", 4, "info", "Map Scan");
+}
+function r2(v) { return Math.round(v * 100) / 100; }
+function scanObject(o) {   // a transform
+    var par = SM.parent.bind(o).invoke(), up = alive(par) ? SCAN.idx[par.handle.toString()] : undefined, at = X(SM.pos.bind(o).invoke());
+    SCAN.idx[o.handle.toString()] = SCAN.objs.length;
+    SCAN.objs.push({ n: nameOf(o).slice(0, 80), up: up === undefined ? -1 : up, at: at, lo: null, hi: null, on: SM.on.bind(SM.go.bind(o).invoke()).invoke() ? 1 : 0 });
+}
+function grow(b, lo, hi) { if (!b.lo) { b.lo = lo.slice(); b.hi = hi.slice(); return; } for (var i = 0; i < 3; i++) { b.lo[i] = Math.min(b.lo[i], lo[i]); b.hi[i] = Math.max(b.hi[i], hi[i]); } }
+function scanBounds(o, solid) {   // a renderer or collider: how big its object is
+    var k = SCAN.idx[tr(o).handle.toString()]; if (k === undefined) return;
+    if (solid && o.method("get_isTrigger").invoke()) return;
+    var b = o.method("get_bounds").invoke(), c = X(b.field("m_Center").value), e = X(b.field("m_Extents").value);
+    if (!(len3(e) > 0)) return;   // switched off
+    var lo = [c[0] - e[0], c[1] - e[1], c[2] - e[2]], hi = [c[0] + e[0], c[1] + e[1], c[2] + e[2]];
+    grow(SCAN.objs[k], lo, hi);
+    if (solid && Math.max(e[0], e[2]) < 200) grow(SCAN, lo, hi);
+}
+function scanGrid() {   // all objects known: the area with something solid in it, at most scanMax around you
+    var s = SCAN, r = p.scanMax / 2;
+    if (!s.lo) { if (s.done.length) return scanNext(); throw new Error("nothing solid in " + s.map); }
+    s.x0 = Math.floor(Math.max(s.lo[0], s.me[0] - r)); s.z0 = Math.floor(Math.max(s.lo[2], s.me[2] - r));
+    s.w = Math.ceil((Math.min(s.hi[0], s.me[0] + r) - s.x0) / SCAN_CELL); s.h = Math.ceil((Math.min(s.hi[2], s.me[2] + r) - s.z0) / SCAN_CELL);
+    if (s.w < 1 || s.h < 1) { if (s.done.length) return scanNext(); throw new Error("you're outside " + s.map); }
+    s.top = s.hi[1] + 1; s.bot = s.lo[1] - 1; s.x = 0; s.z = 0; s.rz = 0; s.row = []; s.wall = []; s.hop = []; s.rows = []; s.walls = []; s.hops = [];
+    send({ t: "mapstart", map: s.map, here: s.me.map(r2), x0: s.x0, z0: s.z0, cell: SCAN_CELL, w: s.w, h: s.h });
+}
+// the game's computer isn't inside any map, so it's added by hand
+function scanComputer() {
+    var c = opt(function () { return staticInstance(C.Computer); }, null); if (!alive(c) || gone(c)) return;
+    var o = tr(c); if (SCAN.idx[o.handle.toString()] === undefined) scanObject(o);
+}
+function scanNext() {
+    var s = SCAN, t; SCAN = null;
+    while ((t = s.next.shift())) if (!gone(t) && SM.on.bind(SM.go.bind(t).invoke()).invoke()) return scanMap(t, s.me, s.next, s.done);
+    notify("scan done: " + s.done.map(function (d) { return d.map; }).join(", "), 4, "success", "Map Scan");
 }
 function scanCell(x, z) {
-    var hits = SCAN.m.invoke([x, SCAN.top, z], [0, -1, 0], 140.0, GND.mask, 1), ys = [];   // 1 = ignore triggers
-    for (var i = 0; hits && i < hits.length; i++) ys.push(SCAN.top - Number(hits.get(i).method("get_distance").invoke()));
+    if (SCAN.done.some(function (d) { return x > d.x0 && z > d.z0 && x < d.x1 && z < d.z1 && SCAN.top <= d.top && SCAN.bot >= d.bot; })) { SCAN.wall.push(0); SCAN.hop.push(0); return null; }
+    // a ray gives one hit per collider, and a whole building can be one: go on from just under the highest hit
+    var ys = [], from = SCAN.top;
+    for (var n = 0; n < 10 && from > SCAN.bot; n++) {
+        var hits = rayAll([x, from, z], [0, -1, 0], from - SCAN.bot), hi = -Infinity;
+        for (var i = 0; hits && i < hits.length; i++) { var y = from - Number(hits.get(i).method("get_distance").invoke()); ys.push(y); if (y > hi) hi = y; }
+        if (hi === -Infinity) break;
+        from = hi - 0.3;
+    }
     ys.sort(function (a, b) { return b - a; });
-    var out = [];
-    ys.forEach(function (y) { if (out.length < 6 && (!out.length || out[out.length - 1] - y > 0.25)) out.push(Math.round(y * 100) / 100); });
+    var out = [], wall = 0, hop = 0;
+    ys.forEach(function (y) { if (out.length < SCAN_FLOORS && (!out.length || out[out.length - 1] - y > 0.25)) out.push(r2(y)); });
+    // to the middle of the 4 cells around, above the highest step up. both cells check, so a wall seen from one side counts
+    out.forEach(function (y, l) { [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]].forEach(function (d, k) {
+        var o = [x, y + 0.7, z], b = 1 << (4 * l + k);
+        if (rayHits(o, d, SCAN_CELL * 3)) { hop |= b; if (rayHits(o, d, SCAN_CELL)) wall |= b; }   // hop: something within the widest hole a bot hops over
+    }); });
+    SCAN.wall.push(wall); SCAN.hop.push(hop);
     return out.length ? out : null;
 }
 function scanStep() {
     if (!SCAN) return;
     if (!L.conn) { SCAN = null; notify("PC link dropped: scan stopped", 3, "warning", "Map Scan"); return; }
-    for (var k = 0; k < SCAN_PER_FRAME && SCAN.z < SCAN.n; k++) {
-        var c = scanCell(SCAN.x0 + SCAN.x + 0.5, SCAN.z0 + SCAN.z + 0.5); if (c) SCAN.cells++;
-        SCAN.row.push(c);
-        if (++SCAN.x < SCAN.n) continue;
-        SCAN.rows.push(SCAN.row); SCAN.row = []; SCAN.x = 0; SCAN.z++;
-        if (SCAN.rows.length >= 4 || SCAN.z >= SCAN.n) { send({ t: "maprows", z: SCAN.rz, rows: SCAN.rows }); SCAN.rz = SCAN.z; SCAN.rows = []; }
+    var s = SCAN, end = Date.now() + SCAN_MS;
+    while (Date.now() < end) {
+        if (s.step < 3) {
+            var list = s.lists[s.step];
+            if (!alive(list) || s.i >= list.length) { if (s.step === 0 && !s.done.length) scanComputer(); s.step++; s.i = 0; if (s.step === 3) { scanGrid(); if (SCAN !== s) return; } continue; }
+            var o = list.get(s.i++); if (alive(o)) { o = new Il2Cpp.Object(o.handle); if (!gone(o)) { if (s.step === 0) scanObject(o); else scanBounds(o, s.step === 2); } }
+        } else if (W.q.length > 40) return;   // let the link catch up
+        else if (s.step === 3) {
+            if (s.i >= s.objs.length) { s.step = 4; continue; }
+            send({ t: "mapobjs", list: s.objs.slice(s.i, s.i + 100).map(function (b) { return [b.n, b.up].concat((b.lo ? b.lo.map(function (v, k) { return (v + b.hi[k]) / 2; }) : b.at).map(r2), b.lo ? b.lo.map(function (v, k) { return r2(b.hi[k] - v); }) : [0, 0, 0], b.on); }) });
+            s.i += 100;
+        } else {
+            var c = scanCell(s.x0 + (s.x + 0.5) * SCAN_CELL, s.z0 + (s.z + 0.5) * SCAN_CELL); if (c) s.cells++;
+            s.row.push(c);
+            if (++s.x < s.w) continue;
+            s.rows.push(s.row); s.walls.push(s.wall); s.hops.push(s.hop); s.row = []; s.wall = []; s.hop = []; s.x = 0; s.z++;
+            if (s.rows.length >= 4 || s.z >= s.h) { send({ t: "maprows", z: s.rz, rows: s.rows, walls: s.walls, hops: s.hops }); s.rz = s.z; s.rows = []; s.walls = []; s.hops = []; }
+            var pct = Math.floor(s.z * 4 / s.h) * 25;
+            if (pct > s.pct && pct < 100) { s.pct = pct; notify(s.map + " scan " + pct + "%", 1, "info", "Map Scan"); }
+            if (s.z >= s.h) { send({ t: "mapend" }); log("map scan: " + s.map + ", " + s.objs.length + " objects, " + s.cells + " cells with ground"); s.done.push({ map: s.map, x0: s.x0, z0: s.z0, x1: s.x0 + s.w * SCAN_CELL, z1: s.z0 + s.h * SCAN_CELL, top: s.top, bot: s.bot }); scanNext(); return; }
+        }
     }
-    var pct = Math.floor(SCAN.z * 4 / SCAN.n) * 25;
-    if (pct > SCAN.pct && pct < 100) { SCAN.pct = pct; notify("map scan " + pct + "%", 1, "info", "Map Scan"); }
-    if (SCAN.z >= SCAN.n) { send({ t: "mapend" }); log("map scan: " + SCAN.cells + " cells with ground"); SCAN = null; }
 }
 // can a ghost walk straight from a to b (points at body height): nothing solid in the way at knee to chest height, and
 // ground all along without a big drop. for the PC's ghost pathfinding
@@ -274,6 +385,7 @@ function roomName() { var r = room(); return r ? str(r.method("get_Name").invoke
 // link to the PC (Frida sockets: reads happen on the JS thread, everything il2cpp waits for onFrame)
 // ------------------------------------------------------------------------------------------
 var L = { conn: null, state: "off", busy: false, retryAt: 0, inbox: [], buf: "", status: null, sounds: [], replays: [], ghosts: [], logs: [], hello: false, err: "" };
+var FIND = { v: "mirror" };   // Send Bots Somewhere
 var MUSIC = { on: false };   // looped song on the music bot (Bot Music section)
 function utf8Enc(s) {
     var out = [];
@@ -613,6 +725,7 @@ function myFit() {
     return names;
 }
 function botsFit(names) {
+    BOTFIT = names;
     if (C.VRRig && findM(C.VRRig, "UpdateCosmetics")) send({ t: "rpc", bot: -1, name: "UpdateCosmetics", args: [{ t: "sa", v: names }], cache: true });
     else if (C.VRRig && findM(C.VRRig, "UpdateCosmeticsWithTryon")) send({ t: "rpc", bot: -1, name: "UpdateCosmeticsWithTryon", args: [{ t: "sa", v: names }, { t: "sa", v: names.map(function () { return "null"; }) }], cache: true });
     else throw new Error("no UpdateCosmetics RPC in this copy");
@@ -682,22 +795,48 @@ function hatId(name) {
     log(id ? name + " is item " + id : "no " + name + " in this copy");
     return (HATS[name] = id);
 }
-// the bot's account doesn't own the hat, so your game would hide it: allow it on the bot's rig (on your headset)
+// the bot's account doesn't own the hat (or the fit you picked), so your game would hide it: allow it on the bot's rig (on your headset)
 function hatStep(now) {
     if (!L.status || now - (HATS_AT.t || 0) < 2000) return;
     HATS_AT.t = now;
     var want = {}, any = false;
-    L.status.bots.forEach(function (b) { if (b.hat && b.stage === "room") { var id = hatId(b.hat); if (id) { want[b.actor] = id; any = true; } } });
+    L.status.bots.forEach(function (b) {
+        if (b.stage !== "room") return;
+        var id = b.hat && hatId(b.hat), l = id ? [id] : !b.ghost && BOTFIT ? BOTFIT.filter(function (n) { return n !== "null" && n !== "NOTHING"; }) : [];
+        if (l.length) { want[b.actor] = l; any = true; }
+    });
     if (!any) return;
     var rigs = C.UObj.method("FindObjectsOfType", 1).invoke(C.VRRig.type.object);
     for (var i = 0; rigs && i < rigs.length; i++) {
         var r = new Il2Cpp.Object(rigs.get(i).handle), pv = opt(function () { return goComp(r.method("get_gameObject").invoke(), C.PView); }, null);
-        var id = pv && want[opt(function () { return Number(pv.method("get_OwnerActorNr").invoke()); }, -1)]; if (!id) continue;
+        var ids = pv && want[opt(function () { return Number(pv.method("get_OwnerActorNr").invoke()); }, -1)]; if (!ids) continue;
         var have = str(r.field("concatStringOfCosmeticsAllowed").value);
-        if (have.indexOf(id) < 0) { r.field("concatStringOfCosmeticsAllowed").value = Il2Cpp.string(have + id); r.method("SetCosmeticsActive").invoke(); }
+        var add = ids.filter(function (x) { return have.indexOf(x) < 0; }).join("");
+        if (add) { r.field("concatStringOfCosmeticsAllowed").value = Il2Cpp.string(have + add); r.method("SetCosmeticsActive").invoke(); }
     }
 }
 var HATS_AT = {};
+// everyone else in the room for the PC's map: [actor, name, x, y, z], 5 times a second. who owns which rig is looked up
+// every 2 s (rigs are pooled); the PC leaves its own bots out
+var PPL = { at: 0, findAt: 0, list: [] };
+function peopleStep(now) {
+    if (now - PPL.at < 200) return;
+    PPL.at = now;
+    if (!inRoom()) { PPL.list = []; PPL.findAt = 0; return; }
+    if (now - PPL.findAt > 2000) {
+        PPL.findAt = now; PPL.list = [];
+        var names = {}, pls = opt(function () { return pn("get_PlayerListOthers"); }, null);
+        for (var k = 0; pls && k < pls.length; k++) names[actorOf(pls.get(k))] = opt(function () { return str(pls.get(k).method("get_NickName").invoke()); }, "") || "?";
+        var rigs = C.UObj.method("FindObjectsOfType", 1).invoke(C.VRRig.type.object);
+        for (var i = 0; rigs && i < rigs.length; i++) {
+            var r = new Il2Cpp.Object(rigs.get(i).handle), pv = opt(function () { return goComp(r.method("get_gameObject").invoke(), C.PView); }, null), a = pv ? opt(function () { return Number(pv.method("get_OwnerActorNr").invoke()); }, -1) : -1;
+            if (names[a] !== undefined) { PPL.list.push({ a: a, n: names[a].slice(0, 24), r: r }); delete names[a]; }
+        }
+    }
+    var out = [];
+    PPL.list.forEach(function (x) { if (!gone(x.r)) out.push([x.a, x.n].concat(pos3(x.r).map(r2))); });
+    linkWrite({ t: "people", list: out });
+}
 // pick on a player: the normal bots go round them (selected formation, in their face, or a cage), point and jab at them,
 // can copy their name and blast a sound at them. their position goes to the PC at 10 Hz; the PC stops 2 s after it stops
 var TGT = { actor: -1, name: "", rig: null, pv: null, findAt: 0, at: 0, doI: { v: 0 }, armI: { v: 0 }, copy: { v: false }, snd: { v: 0 } };
@@ -949,7 +1088,17 @@ function ghostFx(m) {
         var fv = typeof globalThis.__gtcGhostMat === "function" && gfxVictim(m.bot); if (!fv) return;
         GFX.at = now; globalThis.__gtcGhostMat(fv.actor); return;
     }
-    var v = gfxVictim(m.bot), mg = atkMgr(now); if (!v || !mg) return;
+    var mg = atkMgr(now); if (!mg) return;
+    if (m.fx === "tag") {   // WHISPER, told to tag m.vic (can be you)
+        if (!(m.vic > 0)) return;
+        GFX.at = now;
+        var r = typeof globalThis.__gtcTag === "function" ? globalThis.__gtcTag(m.vic, b.actor) : "go";
+        if (r !== "go") { send({ t: "tagres", bot: m.bot, vic: m.vic, r: r }); return; }
+        var was = TGT.actor; TGT.actor = m.vic;
+        try { atkTag(mg, b); } finally { TGT.actor = was; }
+        return;
+    }
+    var v = gfxVictim(m.bot); if (!v) return;
     GFX.at = now;
     // the attack helpers aim at TGT: point it at the victim for this one call
     var ta = TGT.actor, tp = TGT.pv; TGT.actor = v.actor; TGT.pv = v.pv;
@@ -987,7 +1136,7 @@ function lookStep(now) {
         LOOK.done[b.i] = k;
         if (b.ghost) { LOOK.rgb[b.i] = String(b.rgb); ghostLook(b); return; }
         safe("look props", function () { send({ t: "props", bot: b.i, props: myProps() }); });
-        safe("look fit", function () { var f = myFit(); if (C.VRRig && findM(C.VRRig, "UpdateCosmetics")) send({ t: "rpc", bot: b.i, name: "UpdateCosmetics", args: [{ t: "sa", v: f }], cache: true }); });
+        safe("look fit", function () { var f = BOTFIT || myFit(); if (C.VRRig && findM(C.VRRig, "UpdateCosmetics")) send({ t: "rpc", bot: b.i, name: "UpdateCosmetics", args: [{ t: "sa", v: f }], cache: true }); });
         safe("look colour", function () { botsColor(myColor(), b.i); });
     });
 }
@@ -1034,7 +1183,7 @@ function handle(m) {
     switch (m.t) {
         case "hello": L.hello = true; L.sounds = m.sounds || []; L.replays = m.replays || []; log("PC: " + m.v); notify("connected to the PC (" + m.v + ")", 3, "success", "PC Bots"); L.ghosts = m.ghosts || []; break;
         case "status": L.status = m; break;
-        case "gfx": safe("ghost " + m.fx, function () { ghostFx(m); }); break;
+        case "gfx": safe("ghost " + m.fx, function () { if (m.vic > 0) GFX.vic[m.bot] = m.vic; ghostFx(m); }); break;   // vic: who that ghost is after (not you)
         case "ground": safe("ground", function () {
             var r = []; m.q.forEach(function (q) { var y = groundY([q[1], q[2], q[3]]); if (y !== null) r.push([q[0], q[1], y, q[3]]); });
             if (r.length) linkWrite({ t: "ground", r: r });
@@ -1046,6 +1195,7 @@ function handle(m) {
         case "log": log("PC: " + m.m); L.logs.push(m.m); if (L.logs.length > 6) L.logs.shift(); break;
         case "notify": notify(String(m.m).slice(0, 140), 4, m.kind === "error" ? "error" : m.kind === "success" ? "success" : m.kind === "warning" ? "warning" : "info", "PC Bots"); break;
         case "sounds": L.sounds = m.list || []; break;
+        case "found": L.found = m; break;
         case "replays": L.replays = m.list || []; break;
         case "full": safe("make room", function () { makeRoom(m.need || 1); }); break;
         case "tracked": {
@@ -1067,11 +1217,12 @@ function cfgKey() { return [roomName(), opt(function () { return actorOf(localP(
 onFrame(function () {
     if (!init()) return;
     var now = Date.now();
+    wrStep(now);
     if (!p.pcOn) { if (L.conn) linkDrop("off"); L.state = "off"; L.replaced = false; L.retryAt = 0; return; }
     if (!L.conn) { if (now >= L.retryAt) linkConnect(); return; }
     while (L.inbox.length) { var m = L.inbox.shift(); try { handle(m); } catch (e) { log("PC message failed: " + e); } }
     if (!L.hello) return;
-    safe("map scan", function () { try { scanStep(); } catch (e) { SCAN = null; throw e; } });
+    if (SCAN) try { scanStep(); } catch (e) { SCAN = null; log("map scan: " + e); notify("map scan stopped: " + String(e).slice(0, 100), 4, "error", "Map Scan"); }
     // the game / room for the PC whenever it changes (the bots follow you between rooms)
     if (now - ME.cfgAt > 1000) {
         ME.cfgAt = now;
@@ -1095,8 +1246,8 @@ onFrame(function () {
     }
     // where you are, 10 Hz (every frame for Me + Bot legs: the PC sends the legs the moment it hears, so they keep up)
     var legsMe = p.legMode === "Me + Bot";
-    var lk = JSON.stringify([p.legMode, p.legStyle, p.legHeight, p.legMove]);
-    if (lk !== L.legKey) safe("legs", function () { send({ t: "legs", mode: p.legMode, style: p.legStyle, height: p.legHeight, move: p.legMove }); L.legKey = lk; });
+    var lk = JSON.stringify([p.legMode, p.legStyle, p.legHeight, p.legMove, p.legSpiderHeight, p.legOffset, p.legSpread, p.legStep]);
+    if (lk !== L.legKey) safe("legs", function () { send({ t: "legs", mode: p.legMode, style: p.legStyle, height: p.legHeight, move: p.legMove, spiderHeight: p.legSpiderHeight, offset: p.legOffset, spread: p.legSpread, step: p.legStep }); L.legKey = lk; });
     safe("legs ride", legRide);
     if ((legsMe || now - ME.at >= 100) && inRoom()) {
         var slow = now - ME.at >= 100;
@@ -1119,15 +1270,16 @@ onFrame(function () {
     safe("colour", function () { colorStep(now); });
     safe("looks", function () { lookStep(now); });
     safe("target", function () { targetStep(now); });
+    safe("people", function () { peopleStep(now); });
     safe("probe", function () { probeStep(now); });
 });
-onDisable(function () { try { if (L.conn) linkDrop("plugin off"); } catch (e) {} });
+onDisable(function () { wrFree(); try { if (L.conn) linkDrop("plugin off"); } catch (e) {} });
 
 // Me + Bot legs: you ride the bot. your player is held this high over the ground (no falling: you sit on it) and
 // with Move With Joystick the left stick walks you (head-relative). moved like a teleport: the locomotion's last
 // head / hand positions move along, or it would read the jump as an arm push
 var LEG = { pl: null, rb: null, at: 0, gy: null, gAt: 0, moving: false };
-function legHeightNow() { return p.legStyle === "Spider" ? 0.55 : p.legHeight; }
+function legHeightNow() { return p.legStyle === "Spider" ? p.legSpiderHeight : p.legHeight; }
 function setV(v, x, y, z) { v.field("x").value = x; v.field("y").value = y; v.field("z").value = z; }
 function legRide() {
     if (p.legMode !== "Me + Bot" || !inRoom()) { LEG.at = 0; LEG.moving = false; return; }
@@ -1163,6 +1315,167 @@ function legRide() {
     tr(pl).method("set_position").invoke(np);
 }
 
+// ------------------------------------------------------------------------------------------
+// cosmetics switcher (the same block is in gtag_pcbots.js and gorilla_tag.js; WA is what differs):
+// item pictures by category and a live picture of whoever wears them, worn through the game's CosmeticsController
+// ------------------------------------------------------------------------------------------
+var WR = { key: "", items: [], i: 0, cats: [], cat: { v: 0 }, sel: { v: -1 }, turn: { v: 0 }, left: { v: false }, worn: {}, wornAt: 0, pics: {}, ring: [], cam: null, rt: null, go: null, want: 0, at: 0, err: "" };
+function wrOk(o) { return !!o && !(o.isNull && o.isNull()); }
+function wrNum(v) { return typeof v === "number" ? v : Number(v.field("value__").value); }
+// only JS holds these, so they're pinned or the game's GC would take them
+function wrTexture(size, depth) {
+    var K = core().class("UnityEngine.RenderTexture"), t = K.alloc(), ctor = null, pin = t.ref(true);
+    K.methods.forEach(function (m) { if (!ctor && m.name === ".ctor" && m.parameterCount === 3 && m.parameters.every(function (q) { return q.type.name === "System.Int32"; })) ctor = m; });
+    ctor.bind(t).invoke(size, size, depth);
+    t.method("set_hideFlags").invoke(32); // DontUnloadUnusedAsset: survives map loads
+    t.method("Create").invoke();
+    return { t: t, pin: pin };
+}
+function wrKill(o) { try { core().class("UnityEngine.Object").method("Destroy", 1).invoke(o); } catch (e) {} }
+function wrFree() {
+    if (WR.go) wrKill(WR.go);
+    Object.keys(WR.pics).map(function (k) { return WR.pics[k]; }).concat([WR.rt]).forEach(function (x) { if (x) { try { x.t.method("Release").invoke(); } catch (e) {} wrKill(x.t); x.pin.free(); } });
+    WR.go = WR.cam = WR.rt = null; WR.pics = {}; WR.ring = []; WR.at = 0;
+}
+// an item's picture. most sit together in one big atlas, so its part is copied out; the last 40 are kept
+function wrPic(e) {
+    if (WR.pics[e.id] !== undefined) return WR.pics[e.id] && WR.pics[e.id].t;
+    var it = wrItem(e), sp = it && it.field("itemPicture").value;
+    if (!wrOk(sp)) return null;
+    WR.pics[e.id] = null;
+    safe("item picture", function () {
+        var tex = sp.method("get_texture").invoke(), r = sp.method("get_textureRect").invoke(), w = tex.method("get_width").invoke(), h = tex.method("get_height").invoke();
+        var f = function (n) { return r.field(n).value; }, RT = core().class("UnityEngine.RenderTexture"), blit = null;
+        core().class("UnityEngine.Graphics").methods.forEach(function (m) { if (m.name === "Blit" && m.parameterCount === 4 && m.parameters[2].type.name === "UnityEngine.Vector2") blit = m; });
+        var x = WR.ring.length >= 40 ? WR.ring.shift() : null, pic = x ? WR.pics[x] : wrTexture(128, 0), was = RT.method("get_active").invoke();
+        if (x) delete WR.pics[x];
+        WR.pics[e.id] = pic; WR.ring.push(e.id);
+        try { blit.invoke(tex, pic.t, [f("m_Width") / w, f("m_Height") / h], [f("m_XMin") / w, f("m_YMin") / h]); }
+        finally { RT.method("set_active").invoke(was); }
+    });
+    return WR.pics[e.id] && WR.pics[e.id].t;
+}
+// the game's own item. null when its list changed since it was read (it's read again then)
+function wrItem(e) {
+    var it = opt(function () { return WA.list().method("get_Item").invoke(e.i); }, null);
+    if (it && str(it.field("itemName").value) === e.id) return it;
+    WR.key = ""; return null;
+}
+// reads the item list a bit at a time (thousands of items would freeze a frame). true = done
+function wrScan(ctrl, list) {
+    var n = list.method("get_Count").invoke(), key = WA.who() + ":" + n;
+    if (WR.key !== key) { WR.key = key; WR.items = []; WR.i = 0; WR.cats = []; WR.sel.v = -1; WR.wornAt = 0; }
+    if (WR.i >= n) return true;
+    for (var k = 0; k < 100 && WR.i < n; k++, WR.i++) {
+        var it = list.method("get_Item").invoke(WR.i), id = str(it.field("itemName").value);
+        if (!id || id === "null" || id === "NOTHING" || it.field("isNullItem").value) continue;
+        WR.items.push({ i: WR.i, id: id, c: wrNum(it.field("itemCategory").value), n: str(it.field("overrideDisplayName").value) || str(it.field("displayName").value) || id });
+    }
+    if (WR.i < n) return false;
+    var names = {}, by = {};
+    opt(function () { ctrl.class.nested("CosmeticCategory").fields.forEach(function (f) { if (f.isStatic) names[wrNum(f.value)] = f.name; }); }, null);
+    WR.items.sort(function (a, b) { return a.n < b.n ? -1 : a.n > b.n ? 1 : 0; }).forEach(function (e) {
+        var nm = names[e.c] || "Category " + e.c; if (["None", "Count", "Set", "Collectable"].indexOf(nm) >= 0) return;
+        if (!by[e.c]) WR.cats.push(by[e.c] = { c: e.c, n: nm, items: [], rows: [] });
+        by[e.c].items.push(e);
+        // getters: only the rows on screen load a picture
+        by[e.c].rows.push({ label: e.n, get sub() { return WR.worn[e.id] ? "wearing it, tap to take off" : "tap to wear"; }, get icon() { return opt(function () { return wrPic(e); }, null); } });
+    });
+    WR.cats.sort(function (a, b) { return a.c - b.c; });
+    return true;
+}
+function wrNames(set) { var a = set.field("items").value, out = []; for (var i = 0; i < a.length; i++) out.push(str(a.get(i).field("itemName").value) || "null"); return out; }
+function wrDraw(ui) {
+    var ctrl = opt(function () { return WA.ctrl(); }, null), list = ctrl && opt(function () { return WA.list(); }, null), now = Date.now();
+    if (!wrOk(ctrl) || !wrOk(list)) { ui.textDisabled("cosmetics aren't loaded yet"); return; }
+    try { if (!wrScan(ctrl, list)) { ui.textDisabled("loading items... " + WR.i); return; } }
+    catch (x) { ui.textDisabled("can't read this copy's cosmetics: " + String(x).slice(0, 80)); return; }
+    if (!WR.cats.length) { ui.textDisabled("no items here yet"); return; }
+    if (now - WR.wornAt > 500) { WR.wornAt = now; WR.worn = {}; opt(function () { WA.worn().forEach(function (n) { WR.worn[n] = 1; }); }, null); }
+    WR.want = now;
+    if (WR.cat.v >= WR.cats.length) WR.cat.v = 0;
+    if (ui.chips("##wrcat", WR.cat, WR.cats.map(function (c) { return c.n + " " + c.items.length; }), { multi: false })) WR.sel.v = -1;
+    var cat = WR.cats[WR.cat.v], e = cat.items[WR.sel.v];
+    if (WR.at && WR.rt) { ui.image(WR.rt.t, 240, 240); if (e) { ui.sameLine(); ui.image(opt(function () { return wrPic(e); }, null), 120, 120); } }
+    else ui.textDisabled(WR.err || "preview loading...");
+    ui.sliderFloat("Turn##wr", WR.turn, -180, 180);
+    ui.checkbox("Left Hand (held items)##wr", WR.left);
+    if (ui.listBox("##wrlist", WR.sel, cat.rows, { rows: 6 }) && cat.items[WR.sel.v]) {
+        e = cat.items[WR.sel.v];
+        run(function () { var it = wrItem(e); if (!it) throw new Error("the item list changed, tap it again"); WA.press(it, WR.left.v); WR.wornAt = 0; });
+    }
+}
+// the picture of whoever wears it: a switched off camera, drawn by hand 5 times a second while the page is open. it only
+// sees from 0.55 m in front of them to a bit behind, so the menu and walls don't get in the way
+function wrStep(now) {
+    if (now - WR.want > 400 || now - WR.at < 200) return;
+    try {
+        var rig = WA.rig(); if (!wrOk(rig)) { WR.at = 0; WR.err = WA.norig; return; }
+        if (!wrOk(WR.cam) || !opt(function () { return !WR.go.field("m_CachedPtr").value.isNull(); }, true)) {
+            if (WR.go) wrKill(WR.go);
+            WR.rt = WR.rt || wrTexture(256, 16);
+            var GO = core().class("UnityEngine.GameObject"), go = GO.alloc(); go.method(".ctor", 1).invoke(Il2Cpp.string("gt_wardrobe"));
+            WR.go = go;
+            core().class("UnityEngine.Object").method("DontDestroyOnLoad").invoke(go);
+            var cam = go.method("AddComponent", 1).invoke(core().class("UnityEngine.Camera").type.object);
+            cam.method("set_enabled").invoke(false);
+            opt(function () { cam.method("set_stereoTargetEye").invoke(0); }, null); // None: never draws to the headset
+            cam.method("set_targetTexture").invoke(WR.rt.t);
+            cam.method("set_clearFlags").invoke(2); // SolidColor
+            cam.method("set_backgroundColor").invoke([0.12, 0.12, 0.15, 1]);
+            cam.method("set_fieldOfView").invoke(30);
+            cam.method("set_nearClipPlane").invoke(1.65);
+            cam.method("set_farClipPlane").invoke(3.2);
+            WR.cam = cam;
+        }
+        var hd = opt(function () { return rig.field("head").value.field("rigTarget").value; }, null); if (!wrOk(hd)) hd = rig;
+        var h = pos3(hd), f = X(tr(hd).method("get_forward").invoke()), a = Math.atan2(f[0], f[2]) + WR.turn.v * Math.PI / 180, d = [Math.sin(a), 0, Math.cos(a)], t = tr(WR.go);
+        t.method("set_position").invoke([h[0] + d[0] * 2.2, h[1] - 0.2, h[2] + d[2] * 2.2]);
+        t.method("set_rotation").invoke(core().class("UnityEngine.Quaternion").method("LookRotation", 1).invoke([-d[0], 0, -d[2]]));
+        WR.cam.method("Render").invoke();
+        WR.at = now; WR.err = "";
+    } catch (e) { WR.at = 0; WR.want = 0; WR.err = "no preview: " + String(e).slice(0, 80); safe("wardrobe preview", function () { throw e; }); }
+}
+// who gets dressed: you (what you own) or the normal bots (anything, others only see what the bots' accounts own)
+var WHO = { v: 0 }, BOTFIT = null, BOTRIG = { at: 0, r: null };
+function plainBots() { return L.status ? L.status.bots.filter(function (b) { return b.stage === "room" && !b.ghost; }) : []; }
+function wearOn(i, names) {
+    if (!C.VRRig || !findM(C.VRRig, "UpdateCosmetics")) throw new Error("no UpdateCosmetics RPC in this copy");
+    send({ t: "rpc", bot: i, name: "UpdateCosmetics", args: [{ t: "sa", v: names }], cache: true });
+}
+var WA = {
+    who: function () { return WHO.v; },
+    norig: "nobody to show yet: spawn a normal bot",
+    ctrl: function () { return staticInstance(tryClass(["GorillaNetworking.CosmeticsController", "CosmeticsController"])); },
+    list: function () { return WA.ctrl().field(WHO.v ? "allCosmetics" : "unlockedCosmetics").value; },
+    worn: function () { return WHO.v ? BOTFIT || [] : wrNames(WA.ctrl().field("currentWornSet").value); },
+    rig: function () {
+        if (!WHO.v) return fieldOf(G.tagger, ["offlineVRRig"]);
+        var now = Date.now(), b = plainBots()[0];
+        if (!b) return null;
+        if (now - BOTRIG.at > 2000 || gone(BOTRIG.r)) { BOTRIG.at = now; var x = rigOfActor(b.actor); BOTRIG.r = x && x.r; }
+        return BOTRIG.r;
+    },
+    press: function (it, left) {
+        var c = WA.ctrl();
+        if (!WHO.v) { c.method("PressWardrobeItemButton", 2).invoke(it, left); return; }
+        // the game's own code picks the slot (and takes it off again on a second tap), on a spare set that isn't yours
+        var K = c.field("currentWornSet").value.class, set = K.alloc(), pin = set.ref(true), old = BOTFIT || wrNames(c.field("currentWornSet").value).map(function () { return "null"; });
+        try {
+            findM(K, ".ctor", 2).bind(set).invoke(Il2Cpp.array(Il2Cpp.corlib.class("System.String"), old.map(function (n) { return Il2Cpp.string(n); })), c);
+            c.method("ApplyCosmeticItemToSet", 4).invoke(set, it, left, false);
+            BOTFIT = wrNames(set);
+        } finally { pin.free(); }
+        plainBots().forEach(function (b) { wearOn(b.i, BOTFIT); });
+        HATS_AT.t = 0;
+    },
+};
+function wardrobeTab(ui) {
+    if (!G.ok || !ui.collapsingHeader("Cosmetics", false)) return;
+    ui.chips("##wrwho", WHO, ["Me", "Bots"], { multi: false });
+    wrDraw(ui);
+}
+
 // a setting drawn in the tab as well as under More Settings
 function pref(k) { return { get v() { return p[k]; }, set v(x) { p[k] = x; } }; }
 function pick(ui, label, k, list) { var r = { v: Math.max(0, list.indexOf(p[k])) }; if (ui.combo(label, r, list)) p[k] = list[r.v]; }
@@ -1171,8 +1484,8 @@ function act(ui, label, fn, same) { if (same) ui.sameLine(); if (ui.button(label
 
 tab(function (ui) {
     var s = L.status;
-    if (!L.conn || !s) { ui.text("1. On your PC, run:  ~/Mods/pcbots/run.sh"); ui.textDisabled(L.conn ? "connecting..." : L.state); return; }
-    if (!inRoom()) { ui.text("2. Join a room"); return; }
+    if (!L.conn || !s) { ui.text("1. On your PC, run:  ~/Mods/pcbots/run.sh"); ui.textDisabled(L.conn ? "connecting..." : L.state); wardrobeTab(ui); return; }
+    if (!inRoom()) { ui.text("2. Join a room"); wardrobeTab(ui); return; }
     ui.text("TAP A GHOST");
     row(ui, L.ghosts, 4, "gh", ghost);
     act(ui, "REMOVE ALL", function () { send({ t: "remove" }); });
@@ -1188,11 +1501,31 @@ tab(function (ui) {
         act(ui, "Spawn Bots", spawn);
         pick(ui, "They", "botMode", NAMES_FORM);
     }
+    wardrobeTab(ui);
+    if (ui.collapsingHeader("Send Bots Somewhere", false)) {
+        var maps = s.maps || [];
+        act(ui, SCAN ? "Scanning..." : "Scan This Map", scanStart);
+        ui.textDisabled(maps.length ? "scanned: " + maps.map(function (m) { return m.map + " (" + m.objs + ")"; }).join(", ") : "scan each map once so the bots know it");
+        ui.inputText("Look For", FIND);
+        act(ui, "Find##go", function () { send({ t: "find", q: FIND.v }); });
+        row(ui, ["mirror", "computer", "wardrobe", "door"], 4, "gof", function (q) { FIND.v = q; send({ t: "find", q: q }); });
+        if (L.found) {
+            if (!L.found.list.length) ui.textDisabled("nothing called " + L.found.q + " in the scanned maps");
+            L.found.list.forEach(function (o, i) { act(ui, o.n.slice(0, 28) + "  (" + (o.path === "map" ? "map" : o.map) + ", " + o.d + " m)##go" + i, function () { send({ t: "goto", bot: -1, p: o.p, s: o.s, name: o.n }); }); });
+        }
+        act(ui, "Come Here##go", function () { send({ t: "goto", bot: -1, p: herePos(), name: "you" }); });
+        act(ui, "Back To Formation##go", function () { send({ t: "gostop" }); }, true);
+    }
     if (ui.collapsingHeader("Legs", false)) {
         pick(ui, "Legs##leg", "legMode", ["Off", "Me + Bot", "Two Bots"]);
         pick(ui, "Style##leg", "legStyle", ["Walk", "Spider"]);
         if (p.legMode !== "Off") { pick(ui, "Move With##leg", "legMove", ["Arms", "Joystick"]); if (p.legMove === "Joystick") ui.sliderFloat("Speed##leg", pref("legSpeed"), 0.5, 8); }
-        if (p.legMode !== "Off" && p.legStyle === "Walk") ui.sliderFloat("Height##leg", pref("legHeight"), 0.5, 3);
+        if (p.legMode !== "Off") {
+            if (p.legStyle === "Walk") ui.sliderFloat("Height##leg", pref("legHeight"), 0.5, 3); else ui.sliderFloat("Height##legsp", pref("legSpiderHeight"), 0.3, 1.5);
+            ui.sliderFloat("Legs Bot Offset##leg", pref("legOffset"), 0, 0.6);
+            ui.sliderFloat("Leg Spread##leg", pref("legSpread"), 0.5, 2);
+            ui.sliderFloat("Step Length##leg", pref("legStep"), 0.5, 2);
+        }
         if (p.legMode === "Two Bots") pick(ui, "Stands##leg", "botMode", NAMES_FORM);
         if (p.legMode !== "Off") act(ui, "Spawn " + (p.legMode === "Two Bots" ? "2 Bots" : "1 Bot") + "##leg", function () { p.botCount = p.legMode === "Two Bots" ? 2 : 1; spawn(); });
         ui.textDisabled(p.legMode === "Me + Bot" ? "the first normal bot is your legs" : p.legMode === "Two Bots" ? "first normal bot = the top (copies you), second = its legs" + (p.legMove === "Joystick" ? ". left stick walks it" : "") : "pick a mode");
@@ -1276,4 +1609,4 @@ tab(function (ui) {
     }
     if (L.logs.length && ui.collapsingHeader("Log", false)) L.logs.forEach(function (l) { ui.textDisabled(l.slice(0, 110)); });
 });
-log("gtag pc bots plugin v1.1 loaded");
+log("gtag pc bots plugin v1.2 loaded");
