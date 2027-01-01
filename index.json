@@ -1,6 +1,6 @@
 {
  "v": 1,
- "generated": "2027-01-01T20:45:13Z",
+ "generated": "2027-01-01T20:45:16Z",
  "plugins": [
   {
    "id": "buddy-beatdown",
@@ -751,6 +751,31 @@
     "high": 0,
     "medium": 0,
     "low": 1
+   }
+  },
+  {
+   "id": "menu",
+   "name": "menu",
+   "trusted": false,
+   "author": "me",
+   "desc": "menu with a fly toggle",
+   "game": [
+    "com.Tdiz.ClaudePlan"
+   ],
+   "version": "25364f8d1106",
+   "updated": "2027-01-01",
+   "files": [
+    {
+     "name": "c-menu.js",
+     "path": "community/menu/c-menu.js",
+     "sha256": "812e9220adcea3bb1ab4556efc0e9d1ce01a12bc3ffd5bdf3896c6924390c773",
+     "size": 1203
+    }
+   ],
+   "scan": {
+    "high": 0,
+    "medium": 0,
+    "low": 0
    }
   },
   {
