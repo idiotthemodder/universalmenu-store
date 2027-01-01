@@ -2074,6 +2074,74 @@
    ]
   },
   {
+   "id": "my-stuff",
+   "name": "my stuff",
+   "author": "Ernestovr123",
+   "desc": "for gunmen",
+   "sounds": [
+    {
+     "name": "com.vrmonke.animator-20261229-222929-0",
+     "path": "sounds/my-stuff/1.mp3",
+     "sha256": "456a9eb0e50199ece0c015b72cfceee538986329d8377f989c00d7a2dd89d5d7",
+     "size": 142605
+    },
+    {
+     "name": "com.peak.vrshell-20261229-202415-0",
+     "path": "sounds/my-stuff/2.mp3",
+     "sha256": "03e638e45b8393e9032862c696692b279daf5f06518f870a714f2317664a6fd7",
+     "size": 300765
+    },
+    {
+     "name": "ghost",
+     "path": "sounds/my-stuff/3.mp3",
+     "sha256": "12c048b35c5059c654e39a66f6595f4000d3d6d79edf69e6359aa6d106d35aca",
+     "size": 300765
+    },
+    {
+     "name": "Meet the Griffins",
+     "path": "sounds/my-stuff/4.mp3",
+     "sha256": "756970aeaa72f01ce26e72de41337f31c7f0e99c31683d3ec7b72ed39a9dfc49",
+     "size": 83325
+    },
+    {
+     "name": "NO NO NO NOOO",
+     "path": "sounds/my-stuff/5.mp3",
+     "sha256": "2836687c1b6cda4bd640096772ca1907b19f35473a91ab2622fb5a1aaba71d6c",
+     "size": 122205
+    },
+    {
+     "name": "Peak",
+     "path": "sounds/my-stuff/6.mp3",
+     "sha256": "893feb551db608d57e5d209f47896da0b7230b3d8976ce204b35d406fde7241d",
+     "size": 300765
+    },
+    {
+     "name": "PLAY Capuchin",
+     "path": "sounds/my-stuff/7.mp3",
+     "sha256": "2a5555018f425c31ba39a2951880a35289ad224b3228066257cb7a71c5a935b4",
+     "size": 161325
+    },
+    {
+     "name": "Samsung",
+     "path": "sounds/my-stuff/8.mp3",
+     "sha256": "b15cb7077f133f14b33cfbf64f1943e25d1eab57fbc38b153b4c52f2f03badb4",
+     "size": 57885
+    },
+    {
+     "name": "Shi idk",
+     "path": "sounds/my-stuff/9.mp3",
+     "sha256": "6a62b07a4ac4022e6a5457e1fa57761e78d5237a1627820dd270168f5566780b",
+     "size": 57165
+    },
+    {
+     "name": "Sonic",
+     "path": "sounds/my-stuff/10.mp3",
+     "sha256": "29a1a4e4b4f06f3289fd17640999edce29cd91cc0a3d04bae9e5b9610c3f97a1",
+     "size": 300765
+    }
+   ]
+  },
+  {
    "id": "nn",
    "name": "nn",
    "author": "k",
