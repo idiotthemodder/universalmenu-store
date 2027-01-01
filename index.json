@@ -1,6 +1,6 @@
 {
  "v": 1,
- "generated": "2027-01-01T20:45:23Z",
+ "generated": "2027-01-01T20:45:32Z",
  "plugins": [
   {
    "id": "buddy-beatdown",
@@ -776,6 +776,31 @@
     "high": 0,
     "medium": 0,
     "low": 1
+   }
+  },
+  {
+   "id": "gossip-lolz-menu",
+   "name": "gossip lolz menu",
+   "trusted": false,
+   "author": "gossip - @com.cmdmodding on dc",
+   "desc": "A menu to use in Prism Tagg \"com.prismtagv2\" have fun!",
+   "game": [
+    "com.prismtagv2"
+   ],
+   "version": "2760113808c6",
+   "updated": "2027-01-01",
+   "files": [
+    {
+     "name": "c-gossip-lolz-menu.js",
+     "path": "community/gossip-lolz-menu/c-gossip-lolz-menu.js",
+     "sha256": "6864650e4503bd36c52759fb29d26b3e4581fbe96f6ec9abae6a89da663a5eb1",
+     "size": 61443
+    }
+   ],
+   "scan": {
+    "high": 0,
+    "medium": 0,
+    "low": 0
    }
   },
   {

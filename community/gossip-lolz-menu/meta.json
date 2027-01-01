@@ -1,0 +1,10 @@
+{
+ "name": "gossip lolz menu",
+ "author": "gossip - @com.cmdmodding on dc",
+ "desc": "A menu to use in Prism Tagg \"com.prismtagv2\" have fun!",
+ "files": [
+  "c-gossip-lolz-menu.js"
+ ],
+ "submission": "cb1e73d36b545db9",
+ "approved": "2027-01-01"
+}
