@@ -39,3 +39,13 @@ in its first lines), add a name and description, and submit. Low danger ones are
     python tools/store.py reject <id>
 
 `show`, `approve` and `reject` take sound packs too: `show` saves the sounds to `review/<id>/` to listen to.
+
+## License
+
+[MIT](LICENSE) for the store tool, the scan rules and idiotthemodder's own plugin code in `official/`: use it, change it, share it, but keep the copyright notice.
+
+Not covered by it:
+
+- `community/` and `sounds/`: these belong to whoever made them, ask them.
+- `shirts/`: GPL-3.0, see [shirts/LICENSE](shirts/LICENSE).
+- Code, icons and logos in `official/` that come from other people's mods and menus (the comments in each plugin name them): those keep their original terms.
