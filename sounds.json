@@ -1802,6 +1802,44 @@
    ]
   },
   {
+   "id": "racist-pack",
+   "name": "Racist pack",
+   "author": "G90",
+   "desc": "audios",
+   "sounds": [
+    {
+     "name": "miguel-phonk-c75ddf45",
+     "path": "sounds/racist-pack/1.mp3",
+     "sha256": "b728b23f039f18ca2a8fd29da7f6d17e7858a2437e17e5a5b7f03b255f9032db",
+     "size": 206205
+    },
+    {
+     "name": "efn-metal-af-version",
+     "path": "sounds/racist-pack/2.mp3",
+     "sha256": "6c5e25e65ca7febde832e76e6c43b7c762129f249cbbbe2e056a68a425b1e768",
+     "size": 300765
+    },
+    {
+     "name": "Allahu Akbar Sound Effect_2",
+     "path": "sounds/racist-pack/3.mp3",
+     "sha256": "257eff63ae0055308d177c09cd76c8f563f8efa4687d702e7926dd9317c2294f",
+     "size": 46845
+    },
+    {
+     "name": "All I Want for Christmas Is You (Indian Chri",
+     "path": "sounds/racist-pack/4.mp3",
+     "sha256": "7d4c98488c5721f53730117de2c413f4318db2dee0c927806ed4cd8b759cebc4",
+     "size": 300765
+    },
+    {
+     "name": "boi play como se dice _roblox _games _gaming",
+     "path": "sounds/racist-pack/5.mp3",
+     "sha256": "e292130c5f045210dcf7bf3bb4a77cde1cd4baf5df508fb26122305458881843",
+     "size": 300765
+    }
+   ]
+  },
+  {
    "id": "random",
    "name": "random",
    "author": "skibidibumbum",
