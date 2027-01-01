@@ -1714,6 +1714,80 @@
    ]
   },
   {
+   "id": "my-sounds",
+   "name": "my sounds",
+   "author": "yes",
+   "desc": "idk",
+   "sounds": [
+    {
+     "name": "ah-ah-ah",
+     "path": "sounds/my-sounds/1.mp3",
+     "sha256": "269c493ffdc11cf83e606aaab44fb9b8c1f9f309e74c14554a41b18681f045c9",
+     "size": 166125
+    },
+    {
+     "name": "boi play como se dice _roblox _games _gaming",
+     "path": "sounds/my-sounds/2.mp3",
+     "sha256": "e292130c5f045210dcf7bf3bb4a77cde1cd4baf5df508fb26122305458881843",
+     "size": 300765
+    },
+    {
+     "name": "CLAUDES PLAN _____GillaVR _BePreparedVR _gil",
+     "path": "sounds/my-sounds/3.mp3",
+     "sha256": "6fa72a878c03947c8fe7f4fd6decf81055b03d261c2224d8e44c55e9b5faff01",
+     "size": 99405
+    },
+    {
+     "name": "claudesplan",
+     "path": "sounds/my-sounds/4.mp3",
+     "sha256": "c6a70bde0529ba3927e24962d3addc56e22ae389afa2ae77aa4294adf22e6f7d",
+     "size": 300765
+    },
+    {
+     "name": "dANCE_2",
+     "path": "sounds/my-sounds/5.mp3",
+     "sha256": "5b5224295e1c68097f16c2f6bd99e793accf4bba29b86fe7288bd527724a8e6c",
+     "size": 141645
+    },
+    {
+     "name": "gorillagang",
+     "path": "sounds/my-sounds/6.mp3",
+     "sha256": "907a88f163ebb978a7222eb8f7aec7a56d6371cdf90aa4aee473385405f68021",
+     "size": 297165
+    },
+    {
+     "name": "kaidence",
+     "path": "sounds/my-sounds/7.mp3",
+     "sha256": "f045069e693b4359ec02fca52e2eb920486201bb98cc276ecc163350564c43f2",
+     "size": 186045
+    },
+    {
+     "name": "minegorilla",
+     "path": "sounds/my-sounds/8.mp3",
+     "sha256": "aea43187e81c4493a2c34c92f6ba8be09f4faa8c7f2ec9754e299f1a977322e8",
+     "size": 229245
+    },
+    {
+     "name": "ooooooo",
+     "path": "sounds/my-sounds/9.mp3",
+     "sha256": "e8571402fbaea904db4871b186f87a8c02f6ab5ff2f840b81c6e48f8b9f8842d",
+     "size": 300765
+    },
+    {
+     "name": "shartfart",
+     "path": "sounds/my-sounds/10.mp3",
+     "sha256": "413ae367599f0c8e4aebe5a77bb1c87866db60a581232400bec57db5655a16f5",
+     "size": 129165
+    },
+    {
+     "name": "sinister",
+     "path": "sounds/my-sounds/11.mp3",
+     "sha256": "2ca93dfede05f7c06d42f4cf654add4390581588a0346b1998234adcd7278f33",
+     "size": 181245
+    }
+   ]
+  },
+  {
    "id": "nn",
    "name": "nn",
    "author": "k",
