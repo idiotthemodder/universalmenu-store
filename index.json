@@ -1,6 +1,6 @@
 {
  "v": 1,
- "generated": "2027-01-01T20:45:19Z",
+ "generated": "2027-01-01T20:45:23Z",
  "plugins": [
   {
    "id": "buddy-beatdown",
@@ -770,6 +770,31 @@
      "path": "community/gorillatag/c-gorillatag.js",
      "sha256": "92176e253c597c7e2c0f63d31ce0a28a372ef36891fc9a0cd76988d2bb5df9f0",
      "size": 245761
+    }
+   ],
+   "scan": {
+    "high": 0,
+    "medium": 0,
+    "low": 1
+   }
+  },
+  {
+   "id": "herophoiba",
+   "name": "herophoiba",
+   "trusted": false,
+   "author": "gghhg",
+   "desc": "herophoiba.js - com.smartmelon.herophoiba plugin for the universal menu.",
+   "game": [
+    "com.smartmelon.herophoiba"
+   ],
+   "version": "590bbd8af292",
+   "updated": "2027-01-01",
+   "files": [
+    {
+     "name": "c-herophoiba.js",
+     "path": "community/herophoiba/c-herophoiba.js",
+     "sha256": "7e67ec75c27ea2f99db35f4bfa2ca701da1bbc4138bf8a1758e0f74fc416830e",
+     "size": 37961
     }
    ],
    "scan": {
