@@ -1,0 +1,10 @@
+{
+ "name": "nds mods plugin",
+ "author": "thoom",
+ "desc": "nds_mods_plugin.js - Natural Disaster Survival plugin for the universal menu.",
+ "files": [
+  "c-nds-mods-plugin.js"
+ ],
+ "submission": "437c52f92ba022eb",
+ "approved": "2027-01-01"
+}
