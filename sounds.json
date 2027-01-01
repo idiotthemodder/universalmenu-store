@@ -1472,6 +1472,20 @@
    ]
   },
   {
+   "id": "kj",
+   "name": "kj",
+   "author": "k",
+   "desc": "mj",
+   "sounds": [
+    {
+     "name": "try me - Chopz x 24 Juice x 24 Lik( unreleas",
+     "path": "sounds/kj/1.mp3",
+     "sha256": "55a0767f5bfdd39539513537096f8500b360532979769ce135a89b6cf9bbd551",
+     "size": 300765
+    }
+   ]
+  },
+  {
    "id": "km",
    "name": "km",
    "author": "nojm",
