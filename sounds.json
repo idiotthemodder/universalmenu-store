@@ -1982,6 +1982,56 @@
    ]
   },
   {
+   "id": "odaz-pack",
+   "name": "odaz pack",
+   "author": "odaz",
+   "desc": "follow me on TT @foiddisliker",
+   "sounds": [
+    {
+     "name": "Some peak shit idk.m4a",
+     "path": "sounds/odaz-pack/1.mp3",
+     "sha256": "4d2ef41d7fe1c9328f2cdd5f236906ccdf8900b7c56508fca1cd34d4d7b98f4a",
+     "size": 150285
+    },
+    {
+     "name": "sentry-edit-made-with-Voicemod",
+     "path": "sounds/odaz-pack/2.mp3",
+     "sha256": "f5b0ec0105ed4fc0f0c7d759022c33c3ad611be5c19796886470f58a29a2ac88",
+     "size": 261885
+    },
+    {
+     "name": "natsuki-meme",
+     "path": "sounds/odaz-pack/3.mp3",
+     "sha256": "e69c46b73a3e3d2239da5ff81999a1f51b410d7d718cc50b4d133a3eeb7f4b9f",
+     "size": 79005
+    },
+    {
+     "name": "keys-keys-keys",
+     "path": "sounds/odaz-pack/4.mp3",
+     "sha256": "d410c0602352dd729c18a08ea57b04e1e5956223612e695e53348011769cd514",
+     "size": 66285
+    },
+    {
+     "name": "holy-tom-pearl",
+     "path": "sounds/odaz-pack/5.mp3",
+     "sha256": "eb7d6cf295985f1a9f2d9fb2925404e5ee2da00f56d62c8e9dd95aa291e6908b",
+     "size": 43005
+    },
+    {
+     "name": "eugh skeleton (converted by happyscribe.com)",
+     "path": "sounds/odaz-pack/6.mp3",
+     "sha256": "03ea30f50c069bf900f5e9adedfbb7800e6c987cc58b389c3a040a492dcbc88d",
+     "size": 94605
+    },
+    {
+     "name": "arab-music",
+     "path": "sounds/odaz-pack/7.mp3",
+     "sha256": "01734440187f5e2a522cc8a4f933a656c6e547b42a27070cbb502a011dcde896",
+     "size": 82125
+    }
+   ]
+  },
+  {
    "id": "racist-pack",
    "name": "Racist pack",
    "author": "G90",
