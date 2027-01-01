@@ -1,6 +1,6 @@
 {
  "v": 1,
- "generated": "2027-01-01T20:45:02Z",
+ "generated": "2027-01-01T20:45:06Z",
  "plugins": [
   {
    "id": "buddy-beatdown",
@@ -700,6 +700,32 @@
     "high": 0,
     "medium": 0,
     "low": 0
+   }
+  },
+  {
+   "id": "gorillatag",
+   "name": "gorillatag",
+   "trusted": false,
+   "author": "No author",
+   "desc": "I MADE THIS JUST BECAUSE THE OG WAS BUGGED FOR ME",
+   "game": [
+    "com.AnotherAxiom.GorillaTag",
+    "com.tacticalV28"
+   ],
+   "version": "8d5726dea3e1",
+   "updated": "2027-01-01",
+   "files": [
+    {
+     "name": "c-gorillatag.js",
+     "path": "community/gorillatag/c-gorillatag.js",
+     "sha256": "92176e253c597c7e2c0f63d31ce0a28a372ef36891fc9a0cd76988d2bb5df9f0",
+     "size": 245761
+    }
+   ],
+   "scan": {
+    "high": 0,
+    "medium": 0,
+    "low": 1
    }
   },
   {
