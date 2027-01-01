@@ -42,7 +42,9 @@ in its first lines), add a name and description, and submit. Low danger ones are
 
 ## License
 
-[MIT](LICENSE) for the store tool, the scan rules and idiotthemodder's own plugin code in `official/`: use it, change it, share it, but keep the copyright notice.
+Copyright (C) 2026 idiotthemodder. The store tool, the scan rules and idiotthemodder's own plugin code in `official/` are licensed under
+[GPL-3.0](LICENSE): use it, change it and share it, but keep this copyright notice, and if you share a fork or anything built on this code,
+it has to be open source under GPL-3.0 too.
 
 Not covered by it:
 
