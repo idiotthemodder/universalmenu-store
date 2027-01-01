@@ -2888,6 +2888,56 @@
    ]
   },
   {
+   "id": "tgv",
+   "name": "tgv",
+   "author": ";((!'9",
+   "desc": "1",
+   "sounds": [
+    {
+     "name": "kar! brass demon mel 220 bpm",
+     "path": "sounds/tgv/1.mp3",
+     "sha256": "bb76c850bd01296c587d0f19e9e9350dd381f4ea3691cd8a8668e51296d34662",
+     "size": 175485
+    },
+    {
+     "name": "kar! brass demon mel 220 bpm_2",
+     "path": "sounds/tgv/2.mp3",
+     "sha256": "bb76c850bd01296c587d0f19e9e9350dd381f4ea3691cd8a8668e51296d34662",
+     "size": 175485
+    },
+    {
+     "name": "kar! brass demon mel 220 bpm_3",
+     "path": "sounds/tgv/3.mp3",
+     "sha256": "bb76c850bd01296c587d0f19e9e9350dd381f4ea3691cd8a8668e51296d34662",
+     "size": 175485
+    },
+    {
+     "name": "baby_Rich",
+     "path": "sounds/tgv/4.mp3",
+     "sha256": "5626c07d812045b2d5c48ae4804db14a154b767a3465019c6928b51a885a4255",
+     "size": 300765
+    },
+    {
+     "name": "glick_2",
+     "path": "sounds/tgv/5.mp3",
+     "sha256": "25c19c1f7f84e362fdab4f531a0a180ced2cd0adca3d143ce195e7263463ef86",
+     "size": 4125
+    },
+    {
+     "name": "glick",
+     "path": "sounds/tgv/6.mp3",
+     "sha256": "25c19c1f7f84e362fdab4f531a0a180ced2cd0adca3d143ce195e7263463ef86",
+     "size": 4125
+    },
+    {
+     "name": "baby_Rich_2",
+     "path": "sounds/tgv/7.mp3",
+     "sha256": "5626c07d812045b2d5c48ae4804db14a154b767a3465019c6928b51a885a4255",
+     "size": 300765
+    }
+   ]
+  },
+  {
    "id": "the-sg",
    "name": "the sg",
    "author": "jayso",
