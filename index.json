@@ -1,6 +1,6 @@
 {
  "v": 1,
- "generated": "2027-01-01T20:45:32Z",
+ "generated": "2027-01-01T20:45:36Z",
  "plugins": [
   {
    "id": "buddy-beatdown",
@@ -795,6 +795,31 @@
      "path": "community/gossip-lolz-menu/c-gossip-lolz-menu.js",
      "sha256": "6864650e4503bd36c52759fb29d26b3e4581fbe96f6ec9abae6a89da663a5eb1",
      "size": 61443
+    }
+   ],
+   "scan": {
+    "high": 0,
+    "medium": 0,
+    "low": 0
+   }
+  },
+  {
+   "id": "gossip-lolz-menu-2",
+   "name": "gossip lolz menu",
+   "trusted": false,
+   "author": "gossip - @com.cmdmodding on dc",
+   "desc": "uh ya",
+   "game": [
+    "com.prismtagv2"
+   ],
+   "version": "bc087b855422",
+   "updated": "2027-01-01",
+   "files": [
+    {
+     "name": "c-gossip-lolz-menu-2.js",
+     "path": "community/gossip-lolz-menu-2/c-gossip-lolz-menu-2.js",
+     "sha256": "dec2010dee27c9e5dbd60a4332b9ee055662f3ae37d97ffd7da64785b36c3570",
+     "size": 61442
     }
    ],
    "scan": {
