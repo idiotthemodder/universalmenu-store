@@ -1386,6 +1386,116 @@
    ]
   },
   {
+   "id": "loud",
+   "name": "loud",
+   "author": "kirby",
+   "desc": "loud",
+   "sounds": [
+    {
+     "name": "hoodtrap 1",
+     "path": "sounds/loud/1.mp3",
+     "sha256": "957753e0b3ba2d4e9d48df673b8c9430d474ec2dbcd30be408a405a6e85db041",
+     "size": 276285
+    },
+    {
+     "name": "hoodtrap 11",
+     "path": "sounds/loud/2.mp3",
+     "sha256": "749bdebb59bdf8504a08cc18a5260eb29030bf1f905a1c38174d738f47bb39e7",
+     "size": 300765
+    },
+    {
+     "name": "hoodtrap 3",
+     "path": "sounds/loud/3.mp3",
+     "sha256": "60f90c50815de263dfecc5874672c5c40f422a90b023ad5f812db22285037782",
+     "size": 294285
+    },
+    {
+     "name": "hoodtrap 5",
+     "path": "sounds/loud/4.mp3",
+     "sha256": "f2f8dac1799bde67a2279c25401d823dbc9bd32483a81f1d67aaca06ad00413c",
+     "size": 291165
+    },
+    {
+     "name": "hoodtrap 7",
+     "path": "sounds/loud/5.mp3",
+     "sha256": "f058733ff1c35bb527ee45da54470a7f78d4842d5d8659bb4b475ffe3c4f73ed",
+     "size": 190365
+    },
+    {
+     "name": "hoodtrap 8",
+     "path": "sounds/loud/6.mp3",
+     "sha256": "e4937aa4bbf42310b1a5c9d83877f1fa9836ee6e39ab2787893d5277b7ec78d3",
+     "size": 265965
+    },
+    {
+     "name": "Imma make you pump like that",
+     "path": "sounds/loud/7.mp3",
+     "sha256": "a4d9be03244bdab4526d125ccc1eed2445cf117124b8a12c284f23e831f21159",
+     "size": 95805
+    },
+    {
+     "name": "Lebron BOOM",
+     "path": "sounds/loud/8.mp3",
+     "sha256": "1417bb1eb9448a34fcb14b23627142603c93312b78efd628c22181bbc7368a4f",
+     "size": 277725
+    },
+    {
+     "name": "Masha Ultrafunk bass boost+",
+     "path": "sounds/loud/9.mp3",
+     "sha256": "4a4599a5bf68ef1929ac6ac53ae8e0eff2b4467214d028d2a7f534d3875578d7",
+     "size": 300765
+    },
+    {
+     "name": "NLE Choppa Shotta Flow (BASS BOOSTED EARRAPE",
+     "path": "sounds/loud/10.mp3",
+     "sha256": "b527e29da530b7185962e7e915c9fd54947f2ce817041f8c8cd2fac633fd4df5",
+     "size": 300765
+    },
+    {
+     "name": "TIPO EH TIPO AH TIPO NADA A VER ( DJ VINICIU",
+     "path": "sounds/loud/11.mp3",
+     "sha256": "9fc0326317e1b21a3bff8a0d95460a5c144f996b5ef7118bf9a4c2dda68bfb0b",
+     "size": 300765
+    },
+    {
+     "name": "SKEEYEE(extreme Bass Boosted)",
+     "path": "sounds/loud/12.mp3",
+     "sha256": "244d39795408b3527f0b3c1e41a4f5da745c1a4a20be0226cc7a315e9e1b1a69",
+     "size": 300765
+    },
+    {
+     "name": "FORTNITE POPULAR VIBE DANCE EMOTE BASS BOOST",
+     "path": "sounds/loud/13.mp3",
+     "sha256": "79ab9d8b1cdedba0b0720d14f0b5d08b449f55f36be3359a1020a107ca058621",
+     "size": 213405
+    },
+    {
+     "name": "Big D Randy Christmas 2_2",
+     "path": "sounds/loud/14.mp3",
+     "sha256": "79e93789e5a77c738638444375925eeef349b5249607d0fed0e6c029b33c79ca",
+     "size": 300765
+    },
+    {
+     "name": "Barbie Girl Bass Boosted",
+     "path": "sounds/loud/15.mp3",
+     "sha256": "6667c54c136b7bb4b67319d06e7864480024ddb279cfbe6a3a5b77fdb8b380b5",
+     "size": 300765
+    },
+    {
+     "name": "Bass boosted yeat",
+     "path": "sounds/loud/16.mp3",
+     "sha256": "92c8b8ad794dbba498b7d7256edf27848e45be3b94af3363aae91511ae901dac",
+     "size": 300765
+    },
+    {
+     "name": "Feliz Navidad (EARRAPE EXTREMELY LOUD BASS B",
+     "path": "sounds/loud/17.mp3",
+     "sha256": "edb4c68a3face1f529179b4a189e29657958a8e92c78f9ea78bbc7f4d75486d4",
+     "size": 300765
+    }
+   ]
+  },
+  {
    "id": "loud-frick-idk",
    "name": "loud Frick (idk)",
    "author": "idk",
