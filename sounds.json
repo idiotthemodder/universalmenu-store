@@ -1282,6 +1282,98 @@
    ]
   },
   {
+   "id": "idk-2",
+   "name": "idk",
+   "author": "water",
+   "desc": "idk",
+   "sounds": [
+    {
+     "name": "super-loud-ahh-alarm-165805-made-with-Voicem",
+     "path": "sounds/idk-2/1.mp3",
+     "sha256": "55c6c32dd5c74aacd5c53b8c1daf1078e5d2d7fdbcfb1075663243ee18ff5500",
+     "size": 201405
+    },
+    {
+     "name": "play-gorilla-tag-now!-(phonk)-made-with-Voic",
+     "path": "sounds/idk-2/2.mp3",
+     "sha256": "63ba04204f64409fae15ea5eb831f175f1a63f1cd0c8f98b0b1786f3bc85e6cc",
+     "size": 145245
+    },
+    {
+     "name": "play-gilla-now-funk-made-with-Voicemod",
+     "path": "sounds/idk-2/3.mp3",
+     "sha256": "a307fc95ebf60bdb0e85d7206ff13484faf1d3824017de4c08c28a9f84130bcc",
+     "size": 164685
+    },
+    {
+     "name": "pixel-paisagem-made-with-Voicemod",
+     "path": "sounds/idk-2/4.mp3",
+     "sha256": "e66755d51b6e214db8e8a75e20b14d3d98ca58f39c7d5ef7f54cf3d0e51a029d",
+     "size": 300765
+    },
+    {
+     "name": "n-spam-(anti-life-matter)-made-with-Voicemod",
+     "path": "sounds/idk-2/5.mp3",
+     "sha256": "fc3078033cf7532759a9eb80c51fed506cf589ebc772c420da4a159ca5603368",
+     "size": 94125
+    },
+    {
+     "name": "mic-check-gilla-funk-made-with-Voicemod",
+     "path": "sounds/idk-2/6.mp3",
+     "sha256": "676849d40e47ef747a9a0d4993ab6eb79f7219c91b81b6e128a2f1f3715f17fd",
+     "size": 259965
+    },
+    {
+     "name": "kord-sad-satan-event-made-with-Voicemod",
+     "path": "sounds/idk-2/7.mp3",
+     "sha256": "9959cf4156c222d7513368f30356488e7b663085ba38d3a05bd80b01516c1804",
+     "size": 131325
+    },
+    {
+     "name": "mfc-song-made-with-Voicemod",
+     "path": "sounds/idk-2/8.mp3",
+     "sha256": "5aee099664e5170b6f6ce8a81dd0c3bbd5746bcb8485f4966660016e7c9b26bb",
+     "size": 300765
+    },
+    {
+     "name": "get-out-of-my-house-you-are-not-allowed-in-m",
+     "path": "sounds/idk-2/9.mp3",
+     "sha256": "32d39c14c40a761e7a94874bc83eccbd88e9e1dd79645238ec1916f622c412d9",
+     "size": 141885
+    },
+    {
+     "name": "german-anthem-made-with-Voicemod",
+     "path": "sounds/idk-2/10.mp3",
+     "sha256": "49bc9e648006f2d34d4681f2ce6ada17e89478d3334cfde260d8227610da01e7",
+     "size": 139485
+    },
+    {
+     "name": "comfort-funk-_)-made-with-Voicemod",
+     "path": "sounds/idk-2/11.mp3",
+     "sha256": "f291272bf551971368861813571c886c61de099dcd8bf3fb2481656a62708ed0",
+     "size": 300765
+    },
+    {
+     "name": "claudes-plan-ft.-gilla-made-with-Voicemod",
+     "path": "sounds/idk-2/12.mp3",
+     "sha256": "d04ee6831d5d4f1777804cc5c669c26ce73b52e1be25b85d5d93aeff0a29411d",
+     "size": 101805
+    },
+    {
+     "name": "cat-laugh-(loud)-made-with-Voicemod",
+     "path": "sounds/idk-2/13.mp3",
+     "sha256": "dcd98a25f831986b04d82012b37cfb185ea3617522bfc7cb6ca08c8a0c1559ef",
+     "size": 37485
+    },
+    {
+     "name": "Alex G - Harvey",
+     "path": "sounds/idk-2/14.mp3",
+     "sha256": "0921edbe7b4bb607214119f07e7f8833c51e123faa0e84fefa248d36943f962e",
+     "size": 300765
+    }
+   ]
+  },
+  {
    "id": "is-this-w-larps",
    "name": "is this w larps??",
    "author": "evil",
