@@ -1,10 +1,10 @@
 {
- "name": "store test plugin",
- "author": "idiot",
- "desc": "Store upload test: does nothing except show a label and one toggle. Safe to delete.",
+ "name": "code",
+ "author": "me",
+ "desc": "fly module for a Gorilla Tag fan game",
  "files": [
   "c-store-test-plugin.js"
  ],
- "submission": "6abcc12dd131d51a",
- "approved": "2026-11-22"
+ "submission": "2bddd7a2ff39b665",
+ "approved": "2027-01-01"
 }

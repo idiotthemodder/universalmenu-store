@@ -1,6 +1,6 @@
 {
  "v": 1,
- "generated": "2027-01-01T20:45:36Z",
+ "generated": "2027-01-01T21:07:50Z",
  "plugins": [
   {
    "id": "buddy-beatdown",
@@ -930,21 +930,21 @@
   },
   {
    "id": "store-test-plugin",
-   "name": "store test plugin",
+   "name": "code",
    "trusted": false,
-   "author": "idiot",
-   "desc": "Store upload test: does nothing except show a label and one toggle. Safe to delete.",
+   "author": "me",
+   "desc": "fly module for a Gorilla Tag fan game",
    "game": [
-    "com.JusTeam.Stuff"
+    "com.Tdiz.ClaudePlan"
    ],
-   "version": "919b73d4e10b",
-   "updated": "2026-11-22",
+   "version": "25364f8d1106",
+   "updated": "2027-01-01",
    "files": [
     {
      "name": "c-store-test-plugin.js",
      "path": "community/store-test-plugin/c-store-test-plugin.js",
-     "sha256": "84c91f0388bee5dcb1b70380adf797e408d5398dd917b8f9ed13e4b21c489875",
-     "size": 488
+     "sha256": "812e9220adcea3bb1ab4556efc0e9d1ce01a12bc3ffd5bdf3896c6924390c773",
+     "size": 1203
     }
    ],
    "scan": {
