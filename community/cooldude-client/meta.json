@@ -1,0 +1,10 @@
+{
+ "name": "Cooldude Client",
+ "author": "cooldude",
+ "desc": "CooldudeClient.js — vrfrida plugin for Stay Quiet",
+ "files": [
+  "c-cooldude-client.js"
+ ],
+ "submission": "98279d0419636c6b",
+ "approved": "2027-01-01"
+}
