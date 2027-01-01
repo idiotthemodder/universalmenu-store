@@ -598,6 +598,20 @@
    ]
   },
   {
+   "id": "earrings",
+   "name": "earrings",
+   "author": "2@m",
+   "desc": "song",
+   "sounds": [
+    {
+     "name": "earrings--malcom-todd-(copy)-made-with-Voice",
+     "path": "sounds/earrings/1.mp3",
+     "sha256": "0359fa2ca3bba6a47da1e49383e05a59ef41baaac2de6dc6d6463ba19e5fad74",
+     "size": 289245
+    }
+   ]
+  },
+  {
    "id": "fart-pack",
    "name": "fart pack",
    "author": "oudainou",
