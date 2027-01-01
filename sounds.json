@@ -1872,6 +1872,50 @@
    ]
   },
   {
+   "id": "music-pack",
+   "name": "music pack",
+   "author": "whoosh",
+   "desc": "allahu akbar",
+   "sounds": [
+    {
+     "name": "I Just Threw Out The Love Of My Dreams - Wee",
+     "path": "sounds/music-pack/1.mp3",
+     "sha256": "37755ffff058a8bbbdf76493e0efaa6cdaf41249215512168ee38b1fce242a27",
+     "size": 300765
+    },
+    {
+     "name": "Lida - _ (speed up + bass boosted) (audio-ex",
+     "path": "sounds/music-pack/2.mp3",
+     "sha256": "00c824121b95dd16c32d9be127268719b6528442ca45c8bda24dbd91b34adc5d",
+     "size": 300765
+    },
+    {
+     "name": "Sylendanna_AH_AH (Official Audio - Free Down",
+     "path": "sounds/music-pack/3.mp3",
+     "sha256": "33c8b61747f2feca7f69344d3eb41e78c709160a0b83da5f6fbf424c26e48a94",
+     "size": 300765
+    },
+    {
+     "name": "t.A.T.u - All The Things She Said (sped up_",
+     "path": "sounds/music-pack/4.mp3",
+     "sha256": "8d0cbbc26059ef958ed00d007d75a89f9c96695e56065b1066a4751f465cc061",
+     "size": 300765
+    },
+    {
+     "name": "audio-extractor.net)",
+     "path": "sounds/music-pack/5.mp3",
+     "sha256": "3cff469435fb0310f2aa13118b3f405e26bbfd256dea2f49b64d978be34b014a",
+     "size": 300765
+    },
+    {
+     "name": "ajesbeedle (bass boosted) (audio-extractor.n",
+     "path": "sounds/music-pack/6.mp3",
+     "sha256": "d71fc82084acb4376cee72cb0f570b290255a53600776d0ed045f3acbbde1a07",
+     "size": 300765
+    }
+   ]
+  },
+  {
    "id": "my-graveyard-soundboard-for-ac",
    "name": "my (graveyard. ) soundboard for AC",
    "author": "graveyard.",
