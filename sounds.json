@@ -730,6 +730,62 @@
    ]
   },
   {
+   "id": "free-mic-arab",
+   "name": "free mic arab",
+   "author": "زعبلاوي",
+   "desc": "",
+   "sounds": [
+    {
+     "name": "free-mic-made-with-Voicemod (1)",
+     "path": "sounds/free-mic-arab/1.mp3",
+     "sha256": "7be1a507e031e8d3c1fab33f678b511d3cd8519ca10fdd2cdd6de66e0b350bb0",
+     "size": 300765
+    },
+    {
+     "name": "free-mic-made-with-Voicemod (3)",
+     "path": "sounds/free-mic-arab/2.mp3",
+     "sha256": "a94f30686684ed0d313c5c1d69d2a9aa56c76ef69bf24977eb7972b90b11b9e9",
+     "size": 300765
+    },
+    {
+     "name": "free-mic-made-with-Voicemod (2)",
+     "path": "sounds/free-mic-arab/3.mp3",
+     "sha256": "6b2c769c00e2806459143a263282bc0a8cfd476150e19de7662eeca2644dc25d",
+     "size": 300765
+    },
+    {
+     "name": "free-mic-made-with-Voicemod (4)",
+     "path": "sounds/free-mic-arab/4.mp3",
+     "sha256": "09107bbe925cf51f1404ed752fb99bbfce098d292a0f788e05423194ae4e8115",
+     "size": 300765
+    },
+    {
+     "name": "free-mic-made-with-Voicemod",
+     "path": "sounds/free-mic-arab/5.mp3",
+     "sha256": "675c3a3d8f3c8f6ec667789919d2b18f752d5e8a70846e55337b10536eef938d",
+     "size": 300765
+    },
+    {
+     "name": "free-mic-(copy)-made-with-Voicemod",
+     "path": "sounds/free-mic-arab/6.mp3",
+     "sha256": "1648261198bc2776f83b747917578d6950e730a84febc5c9890dad4970f22f9a",
+     "size": 265965
+    },
+    {
+     "name": "ishowspeed-arab-cursing-made-with-Voicemod",
+     "path": "sounds/free-mic-arab/7.mp3",
+     "sha256": "e78d02189570da7589144f3d4884ccb038ac86fb18334c710bee0282d3a808d1",
+     "size": 72285
+    },
+    {
+     "name": "free-mic-(copy)-made-with-Voicemod 2",
+     "path": "sounds/free-mic-arab/8.mp3",
+     "sha256": "ce6a425bb5592cb6c339666848371bf33cdbd4bf2a6d4abb7d5d004fa74dfd38",
+     "size": 228045
+    }
+   ]
+  },
+  {
    "id": "gagataroll-sounds",
    "name": "gagataroll sounds",
    "author": "iseesululz",
