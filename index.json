@@ -1,6 +1,6 @@
 {
  "v": 1,
- "generated": "2027-01-01T20:45:06Z",
+ "generated": "2027-01-01T20:45:09Z",
  "plugins": [
   {
    "id": "buddy-beatdown",
@@ -700,6 +700,31 @@
     "high": 0,
     "medium": 0,
     "low": 0
+   }
+  },
+  {
+   "id": "fx-dayitbegan",
+   "name": "fx dayitbegan",
+   "trusted": false,
+   "author": "F-X",
+   "desc": "fx_dayitbegan.js - F-X MODDING for The Day It Began (com.jittles.thedayitbegan)",
+   "game": [
+    "com.jittles.thedayitbegan"
+   ],
+   "version": "6e839f40a3f9",
+   "updated": "2027-01-01",
+   "files": [
+    {
+     "name": "c-fx-dayitbegan.js",
+     "path": "community/fx-dayitbegan/c-fx-dayitbegan.js",
+     "sha256": "ec19ac1eaab643b4664512f6a6ad397f0b2883d10c67834888e7e840c0ce17f3",
+     "size": 17807
+    }
+   ],
+   "scan": {
+    "high": 0,
+    "medium": 0,
+    "low": 1
    }
   },
   {
