@@ -1018,6 +1018,32 @@
    ]
   },
   {
+   "id": "gtag-ghost-sounds",
+   "name": "gtag ghost sounds",
+   "author": "NoxideGT",
+   "desc": "FAKE IPS",
+   "sounds": [
+    {
+     "name": "daisy-bell-for-gtag",
+     "path": "sounds/gtag-ghost-sounds/1.mp3",
+     "sha256": "0fbcc355aada7487748679836c960e14c3fd8c2215b013d1c2a08031a2d901f2",
+     "size": 300765
+    },
+    {
+     "name": "noise-mp3",
+     "path": "sounds/gtag-ghost-sounds/2.mp3",
+     "sha256": "d3536c56b30e1485ed37c881347fe479e224422e0e8b215604a082d3f7efaad6",
+     "size": 25485
+    },
+    {
+     "name": "sam",
+     "path": "sounds/gtag-ghost-sounds/3.mp3",
+     "sha256": "1f7764f11ddd69779d2468208449a37fa906667da3f650dda08b2a733b8ab3f6",
+     "size": 71085
+    }
+   ]
+  },
+  {
    "id": "hi",
    "name": "hi",
    "author": "jii",
