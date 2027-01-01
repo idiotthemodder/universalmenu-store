@@ -28,6 +28,7 @@ GAME_LINE = re.compile(r"^[ \t/*#@]*games?\s*[:=]\s*(.+)$", re.I | re.M)
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,39}$")
 FILE_RE = re.compile(r"^[A-Za-z0-9_.-]{1,80}\.(js|txt|png)$")
 HOLD_RE = re.compile(r"\bn[\W_]*word|nigg|fagg|\bkkk\b|hitler|porn", re.I)   # auto leaves an upload with this in its text for approve / reject
+API_RE = re.compile(r"\b(?:Il2Cpp|Interceptor|Module|Process)\s*\.|\b(?:tab|onFrame|props)\s*\(")   # a plugin with none of these can't do anything in a game
 SEV_ORDER = {"high": 0, "medium": 1, "low": 2}
 
 
@@ -409,7 +410,11 @@ def hold_reason(s, rules):
     h = hashlib.sha256(s["code"].encode()).hexdigest()
     with open(os.path.join(HERE, "index.json"), encoding="utf-8") as f:
         same = next((p["name"] for p in json.load(f)["plugins"] if any(x["sha256"] == h for x in p["files"])), "")
-    return "it's an exact copy of %s" % same if same else ""
+    if same:
+        return "it's an exact copy of %s" % same
+    if not API_RE.search(re.sub(r"/\*.*?\*/|//[^\n]*", "", s["code"], flags=re.S)):
+        return "it never uses Il2Cpp or the plugin api, so it can't do anything (a web page script?)"
+    return ""
 
 
 def auto():
