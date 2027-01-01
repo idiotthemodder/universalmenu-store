@@ -319,7 +319,7 @@ var DEFS = [
     { type: "float", needs: "voiceCtl", key: "vol8", label: "Vol 8: (empty)", min: 0, max: 3, default: 1, decimals: 2 },
 
     { type: "label", label: "My Gorilla", section: true },
-    { type: "bool", key: "longArms", label: "Long Arms", default: false, desc: "scales the player" },
+    { type: "bool", key: "longArms", label: "Long Arms", default: false, desc: "scales the player. arm changes kick in when you close the menu" },
     { type: "select", key: "armStyle", label: "Arm Style", options: ["Normal", "Vertical", "Horizontal", "Velocity"], default: "Normal", desc: "other long arm flavours. vertical and horizontal use the Long Arm Size slider, velocity stretches your arms the faster you swing them" },
     { type: "float", needs: ["longArms", "armStyle"], key: "longArmSize", label: "Long Arm Size", min: 0.5, max: 20, default: 1.5, decimals: 1 },
     { type: "float", needs: "armStyle=Velocity", key: "velArmPow", label: "Velocity Arm Power", min: 0.02, max: 0.5, default: 0.15, decimals: 2 },
@@ -407,6 +407,12 @@ var DEFS = [
     { type: "bool", needs: "shOn", key: "shShare", label: "Show Mine To Them", default: true },
     { type: "text", needs: "shOn=never", key: "shWorn", label: "Worn shirts", default: "" },   // only here to be saved
     { type: "text", needs: "shOn=never", key: "shSlots", label: "Saved shirt outfits", default: "" },
+    { type: "label", label: "Holdables (HoldablePad, the PC mod)" },
+    { type: "bool", key: "hpOn", label: "Holdables", default: true, desc: "pick something for each hand under Holdables at the bottom of this page. guns shoot with that hand's trigger, only for looks" },
+    { type: "bool", needs: "hpOn", key: "hpOthers", label: "See Other Players' Holdables", default: true, desc: "from players on PC with HoldablePad, and players who run this plugin" },
+    { type: "bool", needs: "hpOn", key: "hpShare", label: "Show My Holdables", default: true, desc: "to those players" },
+    { type: "text", needs: "hpOn=never", key: "hpL", label: "Holdable, left hand", default: "" },   // only here to be saved
+    { type: "text", needs: "hpOn=never", key: "hpR", label: "Holdable, right hand", default: "" },
     { type: "label", label: "Shop" },
     { type: "button", label: "Buy All Free Items", desc: "buys every cosmetic the shop lists at 0 shiny rocks that you don't own yet", onClick: function () { run(buyAllFree); } },
     { type: "button", label: "Unlimited Shiny Rocks (display)", desc: "only changes the number on the boards, nothing is really added", onClick: function () { run(unlimitedRocks); } },
@@ -451,7 +457,7 @@ var DEFS = [
     { type: "bool", key: "antiAfk", label: "Anti AFK Kick", default: false },
     { type: "bool", key: "autoClick", label: "Auto Clicker [T]", default: false, desc: "hold a trigger to spam that trigger" },
     { type: "label", label: "Computer" },
-    { type: "bool", key: "compOn", label: "Computer Mods", default: false, desc: "a better computer like the PCVR mod GorillaComputer: up / down switches pages, plus a Friends page and a Mods page" },
+    { type: "bool", key: "compOn", label: "Computer Mods", default: false, desc: "a better computer like the PCVR mod GorillaComputer: up / down switches pages, plus pages for friends, mods and games" },
     { type: "select", needs: "compOn", key: "compWall", label: "Wallpaper", options: COMP_WALL_NAMES, default: "Night" },
     { type: "select", needs: "compOn", key: "compColor", label: "Screen Color", options: COMP_COLOR_NAMES, default: "Purple", desc: "for the values and the bar behind the open page" },
     { type: "select", needs: "compOn", key: "compCase", label: "Case Color", options: ["Original", "Match Text", "Custom", "Black"].concat(ESP_PAL_NAMES), default: "Match Text", desc: "the computer's box and keyboard, only you see it" },
@@ -839,7 +845,7 @@ function needsReapply() {
 // movement
 // ------------------------------------------------------------------------------------------
 var clipped = false, prevClipTrig = false;
-var speedOn = false, velOn = false, armsOn = false, lastSize = 1, tapsOn = false, walkPos = null, walkNormal = null, frames = 0;
+var speedOn = false, velOn = false, lastSize = 1, tapsOn = false, walkPos = null, walkNormal = null, frames = 0;
 var PCOLORS = { Black: [0, 0, 0, 1], White: [1, 1, 1, 1], Red: [1, 0, 0, 1], Green: [0, 1, 0, 1], Blue: [0, 0, 1, 1], Yellow: [1, 1, 0, 1], Magenta: [1, 0, 1, 1] };
 
 // a hand sized slab with an edge in another color, so it shows up against anything. made once per hand, then hidden and shown
@@ -922,6 +928,22 @@ function setColliders(on) {
 }
 
 var handClip = false;
+// arm settings wait for the menu to close, so dragging the slider can't shove your hands into something
+var arms = { on: false, style: "Normal", size: 1, now: 1 };
+function menuUp() { return !!(globalThis.__imguiOpen && globalThis.__imguiOpen()); }
+function armsStep(dt) {
+    if (!menuUp()) { arms.on = p.longArms; arms.style = p.armStyle; arms.size = p.longArmSize; }
+    var goal = arms.on ? arms.size : 1, left = goal - arms.now;
+    if (left) armsTo(Math.abs(left) < 0.02 ? goal : arms.now + left * Math.min(1, dt * 8));   // eased: a jump in one frame launches you
+    else if (goal !== 1) tr(G.player).method("set_localScale").invoke([goal, goal, goal]);
+}
+// keeps your head where it is: plain scaling starts at the playspace floor and puts you in the ground or a ceiling
+function armsTo(s) {
+    var head = getP(headT()), t = tr(G.player);
+    t.method("set_localScale").invoke([s, s, s]);
+    setP(t, add3(getP(t), sub3(head, getP(headT()))));
+    arms.now = s;
+}
 function movementStep(dt) {
     var pl = G.player;
     var spd = p.speed && (!p.gripSpeed || input.grip(1));
@@ -966,8 +988,7 @@ function movementStep(dt) {
             G.rb.method("AddForce", 2).invoke(mul3(l, -15), 1);
         }
     }
-    if (p.longArms) { var s = p.longArmSize; tr(pl).method("set_localScale").invoke([s, s, s]); armsOn = true; }
-    else if (armsOn) { tr(pl).method("set_localScale").invoke([1, 1, 1]); armsOn = false; }
+    armsStep(dt);
 
     if (p.platforms) {
         var pt = p.platTrigger;
@@ -1826,8 +1847,8 @@ function miscStep() {
 // Every computer gets its own text on top of the game's, so the two never overwrite each other.
 // Keys go to the game's own page code, which does the typing, joining and saving. Only the look is ours.
 // ---------------------------------------------------------------------------
-var CK = { up: 10, down: 11, enter: 13, o1: 14, o2: 15, A: 17, D: 20, S: 35, W: 39 };   // GorillaKeyboardBindings: 0-9 are the digits
-var comp = { on: false, own: false, keys: [], terms: [], scenes: -1, scan: 0, scanAt: 0, at: 0, drawn: 0, pressed: 0, i: null, off: null, tint: null, st: -1, page: -1, sel: 0, shown: [], join: null, hook: null, writes: 0 };
+var CK = { up: 10, down: 11, del: 12, enter: 13, o1: 14, o2: 15, A: 17, D: 20, S: 35, W: 39 };   // GorillaKeyboardBindings: 0-9 are the digits
+var comp = { on: false, own: false, keys: [], terms: [], scenes: -1, scan: 0, scanAt: 0, at: 0, drawn: 0, pressed: 0, i: null, off: null, tint: null, st: -1, page: -1, sel: 0, shown: [], join: null, hook: null, writes: 0, game: null, pick: 0 };
 
 function cstr(v) { try { if (v === null || v === undefined) return ""; if (v.isNull && v.isNull()) return ""; return v.content !== undefined ? String(v.content) : String(v); } catch (e) { return ""; } }
 function compInst() { var i = cs().class("GorillaNetworking.GorillaComputer").field("instance").value; return (i && !i.isNull()) ? i : null; }
@@ -1890,6 +1911,277 @@ function compFriend(l, j) {
     o.room = here ? "This room" : o.raw.replace("@", "").replace(/[<>]/g, "").toUpperCase();
     o.join = !here && !stump && pub.readU8() === 1 && pub.add(1).readU8() === 1;
     return o;
+}
+
+// ---------------------------------------------------------------------------
+// Games on the computer. Snake and Banana Wars are the game's own (its secret code: OPTION 3 or OPTION 4 three times on the room page).
+// The rest is ours: coloured boxes in one mesh per screen, on a board of 140 x 124 units with 0, 0 at the top left.
+// start: a new round, key: a key was pressed, step: time passed (true = draw again), draw: all boxes, cap: the most boxes it needs
+// ---------------------------------------------------------------------------
+var CG_FONT = { "0": "75557", "1": "26227", "2": "71747", "3": "71717", "4": "55711", "5": "74717", "6": "74757", "7": "71111", "8": "75757", "9": "75717",   // 3 x 5 pixels, one digit per row
+    A: "75755", B: "75657", C: "34443", D: "65556", E: "74647", F: "74644", G: "74557", H: "55755", I: "72227", J: "72226", K: "55655", L: "44447", M: "77555", N: "65555", O: "75557", P: "75744", Q: "25563", R: "75655", S: "34716", T: "72222", U: "55557", V: "55572", W: "55577", X: "55255", Y: "55222", Z: "71247" };
+var CG_RUNS = [[], [[2, 1]], [[1, 1]], [[1, 2]], [[0, 1]], [[0, 1], [2, 1]], [[0, 2]], [[0, 3]]];   // where the pixels of such a row start, and how many
+var cgb = { n: 0, cap: 0 }, cgLins = {};
+function cgLin(c) {   // the game draws in linear light and mesh colours go in as they are
+    return cgLins[c] || (cgLins[c] = [c >> 16 & 255, c >> 8 & 255, c & 255].reduce(function (a, n, j) { return a + Math.round(Math.pow(n / 255, 2.2) * 255) * Math.pow(256, j); }, 0xff000000));
+}
+function cgBox(x, y, w, h, c) {
+    if (cgb.n >= cgb.cap) return;
+    var o = cgb.n * 12, v = cgb.v;
+    x -= 118; y = 62 - y;
+    v[o] = v[o + 9] = x; v[o + 3] = v[o + 6] = x + w; v[o + 1] = v[o + 4] = y; v[o + 7] = v[o + 10] = y - h;
+    cgb.c.fill(cgLin(c), cgb.n * 4, cgb.n * 4 + 4);
+    cgb.n++;
+}
+function cgText(txt, x, y, px, c) {   // x is its middle, y its top
+    x -= (txt.length * 4 - 1) * px / 2;
+    txt.split("").forEach(function (ch, j) { CG_FONT[ch].split("").forEach(function (row, r) { CG_RUNS[row].forEach(function (q) { cgBox(x + (j * 4 + q[0]) * px, y + r * px, q[1] * px, px, c); }); }); });
+}
+function cgRand(n) { return Math.floor(Math.random() * n); }
+
+// ---- Blocks ----
+var BL_SHAPES = [[0x4dd0e1, [[-1, 0], [0, 0], [1, 0], [2, 0]]], [0xffd54f, [[0, 0], [1, 0], [0, 1], [1, 1]]], [0xba68c8, [[-1, 0], [0, 0], [1, 0], [0, -1]]], [0x81c784, [[0, 0], [1, 0], [-1, 1], [0, 1]]],
+    [0xe57373, [[-1, 0], [0, 0], [0, 1], [1, 1]]], [0x64b5f6, [[-1, -1], [-1, 0], [0, 0], [1, 0]]], [0xffb74d, [[1, -1], [-1, 0], [0, 0], [1, 0]]]];
+function blFits(s, q, x, y) { return q.every(function (c) { var a = x + c[0], b = y + c[1]; return a >= 0 && a < 10 && b < 20 && (b < 0 || !s.grid[b * 10 + a]); }); }
+function blNext(s) {
+    if (s.bag.length < 2) {   // every shape once, in a new order each time
+        var b = [0, 1, 2, 3, 4, 5, 6];
+        for (var j = 6; j; j--) { var k = cgRand(j + 1), x = b[j]; b[j] = b[k]; b[k] = x; }
+        s.bag = b.concat(s.bag);
+    }
+    s.now = s.bag.pop(); s.q = BL_SHAPES[s.now][1]; s.x = 4; s.y = 1; s.t = 0;
+    s.over = !blFits(s, s.q, s.x, s.y);
+}
+function blLand(s) { var y = s.y; while (blFits(s, s.q, s.x, y + 1)) y++; return y; }
+function blDown(s) {
+    if (blFits(s, s.q, s.x, s.y + 1)) { s.y++; s.t = 0; return; }
+    s.q.forEach(function (c) { if (s.y + c[1] >= 0) s.grid[(s.y + c[1]) * 10 + s.x + c[0]] = BL_SHAPES[s.now][0]; });
+    var n = 0;
+    for (var r = 19; r >= 0; r--) if (s.grid.slice(r * 10, r * 10 + 10).every(Boolean)) { s.grid.splice(r * 10, 10); n++; }
+    while (s.grid.length < 200) s.grid.unshift(0);
+    s.score += [0, 100, 300, 500, 800][n] * s.level; s.lines += n; s.level = 1 + Math.floor(s.lines / 10);
+    blNext(s);
+}
+function blKey(s, k) {
+    if (k === CK.A && blFits(s, s.q, s.x - 1, s.y)) s.x--;
+    else if (k === CK.D && blFits(s, s.q, s.x + 1, s.y)) s.x++;
+    else if (k === CK.S) blDown(s);
+    else if (k === CK.enter) { s.y = blLand(s); blDown(s); }
+    else if (k === CK.W && s.now !== 1) {
+        var q = s.q.map(function (c) { return [-c[1], c[0]]; }), by = [0, -1, 1, -2, 2].filter(function (d) { return blFits(s, q, s.x + d, s.y); });   // next to a wall it moves over
+        if (by.length) { s.q = q; s.x += by[0]; }
+    }
+}
+function blDraw(s) {
+    cgBox(9, 1, 62, 122, 0x4a4d63); cgBox(10, 2, 60, 120, 0x10121c);
+    var cell = function (x, y, c) { if (y >= 0) cgBox(10 + x * 6 + 0.3, 2 + y * 6 + 0.3, 5.4, 5.4, c); }, land = blLand(s), nx = BL_SHAPES[s.bag[s.bag.length - 1]];
+    s.grid.forEach(function (c, j) { if (c) cell(j % 10, Math.floor(j / 10), c); });
+    s.q.forEach(function (c) { cell(s.x + c[0], land + c[1], 0x33364a); });
+    s.q.forEach(function (c) { cell(s.x + c[0], s.y + c[1], BL_SHAPES[s.now][0]); });
+    cgText("NEXT", 102, 4, 2, 0xa6aac0);
+    nx[1].forEach(function (c) { cgBox(96 + c[0] * 6, 28 + c[1] * 6, 5.4, 5.4, nx[0]); });
+}
+
+// ---- 2048 ----
+var TW_COLS = [0xeee4da, 0xede0c8, 0xf2b179, 0xf59563, 0xf67c5f, 0xf65e3b, 0xedcf72, 0xedcc61, 0xedc850, 0xedc53f, 0xedc22e];   // 2, 4, 8 ...
+function twAdd(s) { var e = []; s.g.forEach(function (n, j) { if (!n) e.push(j); }); s.g[e[cgRand(e.length)]] = Math.random() < 0.9 ? 2 : 4; }
+function twKey(s, k) {
+    var w = k === CK.A ? [0, 4, 1] : k === CK.D ? [3, 4, -1] : k === CK.W ? [0, 1, 4] : k === CK.S ? [12, 1, -4] : null, moved = false;   // first tile, to the next line, along the line
+    if (!w) return;
+    for (var l = 0; l < 4; l++) {
+        var at = [0, 1, 2, 3].map(function (j) { return w[0] + l * w[1] + j * w[2]; }), v = at.map(function (j) { return s.g[j]; }).filter(Boolean), out = [];
+        while (v.length) { var a = v.shift(); if (v[0] === a) { v.shift(); a *= 2; s.score += a; } out.push(a); }
+        at.forEach(function (j, n) { var x = out[n] || 0; if (s.g[j] !== x) moved = true; s.g[j] = x; });
+    }
+    if (!moved) return;
+    twAdd(s);
+    s.won = s.g.some(function (n) { return n >= 2048; });
+    s.over = s.g.every(function (n, j) { return n && (j % 4 === 3 || s.g[j + 1] !== n) && (j > 11 || s.g[j + 4] !== n); });
+}
+function twDraw(s) {
+    cgBox(8, 0, 124, 124, 0x4a4038);
+    s.g.forEach(function (n, j) {
+        var x = 10 + j % 4 * 30.5, y = 2 + Math.floor(j / 4) * 30.5, px = n < 100 ? 3 : n < 1000 ? 2.2 : n < 10000 ? 1.7 : 1.3;
+        cgBox(x, y, 28.5, 28.5, n ? TW_COLS[Math.min(10, Math.round(Math.log(n) / Math.LN2) - 1)] : 0x5f5449);
+        if (n) cgText(String(n), x + 14.25, y + 14.25 - px * 2.5, px, n < 8 ? 0x776e65 : 0xffffff);
+    });
+}
+
+// ---- Mines ----
+var MI_COLS = [0, 0x64b5f6, 0x81c784, 0xe57373, 0xba68c8, 0xffb74d, 0x4dd0e1, 0xffffff, 0xa6aac0];
+function miNear(j) {
+    var o = [], x = j % 10, y = Math.floor(j / 10);
+    for (var b = Math.max(0, y - 1); b <= Math.min(7, y + 1); b++) for (var a = Math.max(0, x - 1); a <= Math.min(9, x + 1); a++) if (b * 10 + a !== j) o.push(b * 10 + a);
+    return o;
+}
+function miKey(s, k) {
+    var x = s.at % 10;
+    if (k === CK.A) s.at += x ? -1 : 9;
+    else if (k === CK.D) s.at += x < 9 ? 1 : -9;
+    else if (k === CK.W) s.at = (s.at + 70) % 80;
+    else if (k === CK.S) s.at = (s.at + 10) % 80;
+    else if (k === CK.o1 && !s.open[s.at]) s.flag[s.at] = !s.flag[s.at];
+    else if (k === CK.enter && !s.flag[s.at]) {
+        if (!s.mine) {   // the first one and everything around it is always free
+            s.mine = []; s.from = Date.now();
+            for (var n = 0, free = miNear(s.at).concat(s.at); n < 12;) { var m = cgRand(80); if (!s.mine[m] && free.indexOf(m) < 0) { s.mine[m] = true; n++; } }
+        }
+        if (s.mine[s.at]) { s.over = true; return; }
+        for (var todo = [s.at]; todo.length;) {
+            var j = todo.pop();
+            if (s.open[j] || s.flag[j]) continue;
+            s.open[j] = true; s.left--;
+            if (!miCount(s, j)) todo = todo.concat(miNear(j));
+        }
+        if (!s.left) { s.over = s.won = true; s.score = Math.max(1, Math.round((Date.now() - s.from) / 1000)); }
+    }
+}
+function miCount(s, j) { return miNear(j).filter(function (a) { return s.mine[a]; }).length; }
+function miDraw(s) {
+    cgBox(0, 5, 140, 114, 0x10121c);
+    for (var j = 0; j < 80; j++) {
+        var x = j % 10 * 14, y = 6 + Math.floor(j / 10) * 14, boom = s.over && s.mine && s.mine[j], n = s.open[j] ? miCount(s, j) : 0;
+        if (j === s.at) cgBox(x, y, 14, 14, 0xffffff);
+        cgBox(x + 1, y + 1, 12, 12, boom ? (s.won ? 0x3f8f5a : 0xc0392b) : s.open[j] ? 0x23263a : 0x565b7a);
+        if (boom) cgBox(x + 4.5, y + 4.5, 5, 5, 0x10121c);
+        else if (n) cgText(String(n), x + 7, y + 3, 1.6, MI_COLS[n]);
+        else if (s.flag[j]) { cgBox(x + 4, y + 3, 1.2, 8, 0xffffff); cgBox(x + 5.2, y + 3, 5, 4, 0xff6b6b); }
+    }
+}
+
+// ---- Flappy Monke ----
+function flStep(s, dt) {
+    if (!s.go) return false;
+    s.v += 220 * dt; s.y = Math.max(5, s.y + s.v * dt);
+    s.pipes.forEach(function (q) {
+        q.x -= 40 * dt;
+        if (q.x < -14) { q.x += 192; q.y = 30 + cgRand(56); q.done = false; }
+        if (!q.done && q.x + 14 < 30) { q.done = true; s.score++; }
+        if (q.x < 39 && q.x + 14 > 31 && Math.abs(s.y - q.y) > 18) s.over = true;   // the gap is 44 high, the monke 8
+    });
+    if (s.y > 112) s.over = true;
+    return true;
+}
+function flDraw(s) {
+    cgBox(0, 0, 140, 124, 0x4aa3d8);
+    s.pipes.forEach(function (q) {
+        var a = Math.max(0, q.x), w = Math.min(140, q.x + 14) - a;
+        if (w <= 0) return;
+        cgBox(a, 0, w, q.y - 22, 0x3f8f3a); cgBox(a, q.y + 22, w, 94 - q.y, 0x3f8f3a);
+        cgBox(a, q.y - 26, w, 4, 0x6fcf5f); cgBox(a, q.y + 22, w, 4, 0x6fcf5f);
+    });
+    cgBox(0, 116, 140, 8, 0x8a6a43); cgBox(0, 116, 140, 1.5, 0x6fcf5f);
+    cgBox(30, s.y - 5, 10, 10, 0x4b3326); cgBox(33, s.y - 3, 7, 7, 0xc9a07c); cgBox(34, s.y - 2, 1.5, 2, 0x10121c); cgBox(37.5, s.y - 2, 1.5, 2, 0x10121c);
+    cgText(String(s.score), 70, 6, 3, 0xffffff);
+}
+
+// ---- Word: shortcut: any five letters count as a guess, add a dictionary check if that ever bothers anyone ----
+var WO_LIST = ("ANGEL APPLE BEACH BERRY BLACK BLOCK BOARD BRAIN BREAD BRICK BRUSH CABLE CANDY CHAIR CHASE CHEST CHILL CLIMB CLOCK CLOUD COAST CRANE CROWN DANCE DREAM DRINK DRIVE EAGLE EARTH EMOTE FENCE FLAME FLOAT FLOOR FLUTE FRESH FRUIT GHOST GIANT GLASS GLIDE GLOBE GRAPE GRASS GREEN " +
+    "HAPPY HEART HORSE HOUSE HUMAN JELLY JUICE JOKER KNIFE LAUGH LASER LEMON LIGHT LUCKY MAGIC MANGO METAL MONEY MONKE MOUSE MUSIC NIGHT NINJA OCEAN PAINT PAPER PARTY PEACH PHONE PIANO PILOT PIZZA PLANT PLATE QUEEN QUEST QUICK RADIO RIVER ROBOT ROUND SCARE SHARK SHELL SHIRT SKATE SLEEP SLIDE SMILE " +
+    "SNAKE SNOWY SOLID SPACE SPARK SPEED SPOON STAGE STEAM STICK STONE STORM STUMP SUGAR SWEET SWING SWORD TABLE TIGER TOAST TOWER TRAIN TREES TRUCK VINES VOICE WAGON WATCH WATER WHALE WHEEL WHITE WITCH WORLD YOUNG ZEBRA").split(" ");
+function woMarks(w, t) {   // 2: right place, 1: somewhere else, 0: not in it
+    var left = w.split(""), m = t.split("").map(function (c, j) { if (c !== w[j]) return 0; left[j] = ""; return 2; });
+    return m.map(function (n, j) { var at = n ? -1 : left.indexOf(t[j]); if (at < 0) return n; left[at] = ""; return 1; });
+}
+function woKey(s, k) {
+    if (k === CK.del) s.typed = s.typed.slice(0, -1);
+    else if (k >= CK.A && k <= 42 && s.typed.length < 5) s.typed += String.fromCharCode(48 + k);
+    else if (k === CK.enter && s.typed.length === 5) {
+        var t = s.typed, m = woMarks(s.word, t);
+        s.rows.push([t, m]); s.typed = "";
+        m.forEach(function (n, j) { s.seen[t[j]] = Math.max(n, s.seen[t[j]] || 0); });
+        if (t === s.word) { s.over = s.won = true; s.score++; } else if (s.rows.length === 6) { s.over = true; s.score = 0; }
+    }
+}
+function woDraw(s) {
+    var cols = [0x3a3d50, 0xc9a93a, 0x4f9d55];
+    for (var r = 0; r < 6; r++) for (var j = 0; j < 5; j++) {
+        var row = s.rows[r], c = row ? row[0][j] : r === s.rows.length ? s.typed[j] : "", x = j * 16, y = 14 + r * 16;
+        cgBox(x, y, 15, 15, row ? cols[row[1][j]] : 0x6b6f88);
+        if (!row) cgBox(x + 0.7, y + 0.7, 13.6, 13.6, 0x10121c);
+        if (c) cgText(c, x + 7.5, y + 2.5, 2, 0xffffff);
+    }
+    for (var n = 0; n < 26; n++) {
+        var l = String.fromCharCode(65 + n), at = s.seen[l], a = 86 + n % 5 * 11, b = 27 + Math.floor(n / 5) * 11;
+        cgBox(a, b, 10, 10, at === undefined ? 0x6b6f88 : cols[at]);
+        cgText(l, a + 5, b + 1.75, 1.3, at === 0 ? 0x7c8098 : 0xffffff);
+    }
+}
+
+var COMP_GAMES = [
+    { n: "Snake", best: "snakeBestScore", own: "OpenSnake" },
+    { n: "Banana Wars", best: "bananaWarsBestScore", own: "OpenBananaWars" },
+    { n: "Blocks", best: "vrfridaBlocks", cap: 320, tip: "A / D moves\nW turns, S down\nENTER drops", start: function () { var s = { grid: [], bag: [], score: 0, lines: 0, level: 1 }; while (s.grid.length < 200) s.grid.push(0); blNext(s); return s; },
+        info: function (s) { return "Level: " + cHi(s.level); }, key: blKey, draw: blDraw, step: function (s, dt) { s.t += dt; if (s.t < Math.max(0.12, 0.8 * Math.pow(0.82, s.level - 1))) return false; blDown(s); return true; } },
+    { n: "2048", best: "vrfrida2048", cap: 720, tip: "W A S D slides\nthe tiles", start: function () { var s = { g: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], score: 0 }; twAdd(s); twAdd(s); return s; }, key: twKey, draw: twDraw },
+    { n: "Mines", best: "vrfridaMines", cap: 800, low: true, tip: "W A S D moves\nENTER digs\nOPTION 1 flags", start: function () { return { at: 34, open: [], flag: [], mine: null, left: 68, score: 0 }; },
+        info: function (s) { return "Mines: " + cHi(12 - s.flag.filter(Boolean).length); }, key: miKey, draw: miDraw },
+    { n: "Flappy Monke", best: "vrfridaFlappy", cap: 70, tip: "Any key flaps", start: function () { return { y: 55, v: 0, score: 0, pipes: [150, 214, 278].map(function (x) { return { x: x, y: 30 + cgRand(56) }; }) }; },
+        key: function (s) { s.go = true; s.v = -75; }, step: flStep, draw: flDraw },
+    { n: "Word", best: "vrfridaWord", cap: 620, what: "Streak", tip: "Guess the word\nin 6 tries", start: function (old) { return { word: WO_LIST[cgRand(WO_LIST.length)], rows: [], typed: "", seen: {}, score: old ? old.score : 0 }; },
+        info: function (s) { return s.over && !s.won ? "It was " + cHi(s.word) : ""; }, key: woKey, draw: woDraw },
+];
+function cgPrefs() { return core().class("UnityEngine.PlayerPrefs"); }   // next to the game's own scores
+function cgBest(g) { return opt(function () { return Number(cgPrefs().method("GetInt", 2).invoke(Il2Cpp.string(g.best), 0)); }, 0); }
+function cgScore(g, n) { return n ? cHi(cBig(n)) + (g.low ? " s" : "") : cGrey("-"); }
+function cgSound(clip) { opt(function () { comp.i.method("PlaySnakeSound").invoke(comp.i.field(clip).value); }, 0); }
+function cgStart(g, old) { comp.game = { g: g, s: g.start(old), best: cgBest(g), was: 0, dirty: true, wake: 0, end: 0 }; comp.game.was = comp.game.s.score; }
+function cgKey(k) {
+    var c = comp.game;
+    if (k === CK.del && !c.s.typed) { comp.game = null; return; }   // the word game needs it while there's something to erase
+    if (c.s.over) { if (k === CK.enter && Date.now() - c.end > 500) cgStart(c.g, c.s); return; }
+    c.g.key(c.s, k); c.dirty = true;
+}
+function cgInfo() {
+    var c = comp.game, s = c.s, what = c.g.low ? "Time" : c.g.what || "Score";
+    return [cHi(c.g.n), "", what + ": " + cgScore(c.g, s.score), "Best: " + cgScore(c.g, c.best), c.g.info ? c.g.info(s) : "", "",
+        s.over ? (s.won ? cGreen("You win!") : cRed("Game over")) + (c.top ? "\n" + cGreen("New best!") : "") + "\n" + cGrey("ENTER plays again") : cGrey(c.g.tip), "", cGrey("DELETE leaves")].join("\n");
+}
+function cgEnd(c) {
+    var n = c.s.score;
+    c.end = Date.now();
+    c.top = n > 0 && (!c.best || (c.g.low ? n < c.best : n > c.best));
+    if (c.top) { c.best = n; opt(function () { cgPrefs().method("SetInt").invoke(Il2Cpp.string(c.g.best), n); cgPrefs().method("Save").invoke(); }, 0); }
+    cgSound(c.top ? "SnakeNewBestClip" : c.s.won ? "SnakeEatClip" : "SnakeGameOverClip");
+}
+function cgArrays(cap) {
+    if (cgb.cap === cap) return;
+    if (cgb.hold) cgb.hold.forEach(gcFree);
+    cgb = { n: 0, cap: cap, v: new Float32Array(cap * 12), c: new Uint32Array(cap * 4), hold: [] };
+    ["vs", "cs"].forEach(function (k, j) { cgb[k] = Il2Cpp.array(j ? core().class("UnityEngine.Color32") : G.Vector3, cap * 4); cgb.hold.push(gcHold(cgb[k])); });
+}
+function cgDraw(c, skins) {
+    cgArrays(c.g.cap);
+    cgb.n = 0; c.g.draw(c.s);
+    cgb.v.fill(0, cgb.n * 12);   // the boxes left over have no size
+    cgb.vs.elements.handle.writeByteArray(cgb.v.buffer); cgb.cs.elements.handle.writeByteArray(cgb.c.buffer);
+    skins.forEach(function (s) {
+        var b = s.board || compPart(s, "board", 3), fresh = b.cap !== cgb.cap;
+        if (fresh) b.mesh.method("Clear", 0).invoke();
+        b.mesh.method("set_vertices").invoke(cgb.vs); b.mesh.method("set_colors32").invoke(cgb.cs);
+        if (fresh) {
+            var ti = Il2Cpp.array(Il2Cpp.corlib.class("System.Int32"), cgb.cap * 6), th = ti.elements.handle, idx = new Int32Array(cgb.cap * 6);
+            for (var j = 0; j < cgb.cap; j++) idx.set([j * 4, j * 4 + 1, j * 4 + 2, j * 4, j * 4 + 2, j * 4 + 3], j * 6);
+            th.writeByteArray(idx.buffer);
+            b.mesh.method("set_triangles").invoke(ti);
+            b.cap = cgb.cap;
+        }
+        setActive(b, true);
+    });
+}
+function cgStep(dt, now) {
+    var c = comp.game, s = c.s, skins = comp.terms.filter(function (t) { return t.on === 1 && t.close && t.skin.mode === "game"; }).map(function (t) { return t.skin; });
+    if (!comp.own || !skins.length) return;   // nobody in front of it: the game waits
+    if (!s.over && now - c.wake > 5000) { c.wake = now; compAwake(comp.i); }
+    if (!s.over && c.g.step && c.g.step(s, Math.min(dt, 0.05))) c.dirty = true;
+    if (s.over && !c.end) { cgEnd(c); c.dirty = true; }
+    else if (s.score > c.was) cgSound("SnakeEatClip");
+    c.was = s.score;
+    if (!c.dirty) return;
+    c.dirty = false;
+    cgDraw(c, skins);
+    var txt = cgInfo();
+    skins.forEach(function (q) { compPut(q.body, txt); });
 }
 
 var COMP_REDEEM = ["", cRed("Invalid or expired code"), "Validating ...", cRed("Someone already claimed this code"), cRed("This code isn't active yet"), cRed("This code has run out"), cRed("You already have this"), cGreen("Code redeemed!")];
@@ -1977,6 +2269,16 @@ var COMP_PAGES = [
     }, t: function () {
         return [compList(compMods().length, function (j) { var d = compMods()[j]; return (p[d.key] ? cGreen("E ") : cRed("D ")) + d.label; })];
     } },
+    { n: "Games", st: 5, own: true, tip: "W / S picks a game, ENTER plays it\nDELETE leaves a game", open: function () { comp.sel = comp.pick; }, key: function (i, k) {
+        if (comp.game) { cgKey(k); return; }
+        compPick(COMP_GAMES.length, k, function (s) {
+            var g = COMP_GAMES[s];
+            comp.pick = s;
+            if (g.own) { i.method(g.own).invoke(); i.method("UpdateScreen").invoke(); } else cgStart(g);
+        });
+    }, t: function () {
+        return [comp.game ? cgInfo() : compList(COMP_GAMES.length, function (j) { var g = COMP_GAMES[j]; return g.n + "  " + cgScore(g, cgBest(g)); })];
+    } },
     { n: "Items", st: 11, f: "Visuals", tip: "ENTER shows or hides particles\n0-9 sets the instrument volume", key: function (i, k) {
         compSend(i, "Visuals", k === CK.enter ? (i.field("disableParticles").value ? CK.o1 : CK.o2) : k);
     }, t: function (i) {
@@ -1996,10 +2298,10 @@ var COMP_PAGES = [
 
 function compSend(i, f, k) { i.method("Process" + f + "State").invoke(k); i.method("UpdateScreen").invoke(); }
 function compAwake(i) { i.field("lastKeyPressTime").value = Number(core().class("UnityEngine.Time").method("get_time").invoke()); }   // or the game's screensaver takes over
-function compGo(i, st) { compAwake(i); i.method("SwitchState").invoke(st, true); i.method("UpdateScreen").invoke(); comp.st = st; }
+function compGo(i, st) { comp.game = null; compAwake(i); i.method("SwitchState").invoke(st, true); i.method("UpdateScreen").invoke(); comp.st = st; }
 function compShown(i) {   // parental controls can take pages away
     var f = i.field("_filteredStates").value, any = !f.isNull() && Number(f.method("get_Count").invoke()) > 0;
-    return COMP_PAGES.map(function (c, j) { return j; }).filter(function (j) { return COMP_PAGES[j].n === "Mods" || !any || !f.method("Contains").invoke(COMP_PAGES[j].st); });
+    return COMP_PAGES.map(function (c, j) { return j; }).filter(function (j) { return COMP_PAGES[j].n === "Mods" || COMP_PAGES[j].n === "Games" || !any || !f.method("Contains").invoke(COMP_PAGES[j].st); });
 }
 function compOpen(i, page) {
     comp.page = page; comp.sel = 0;
@@ -2046,9 +2348,14 @@ function compText(s, w, h, size, min) {
 }
 function compRect(o, x, y, w, h) { o.t.method("set_sizeDelta").invoke([w, h]); o.t.method("set_localPosition").invoke([x, y, -0.4]); }
 function compPut(o, txt) { if (o.txt === txt) return; o.txt = txt; comp.writes++; o.tmp.method("set_text").invoke(Il2Cpp.string(txt)); }
-function compBox(s, name, order, x, y, w, h, r, c, ring) {
+function compPart(s, name, order) {
     var o = tagPart(s, name, order);
     if (o.mat) { opt(function () { setMatInt(o.mat, core().class("UnityEngine.Material"), "_ZTest", 4); }, 0); o.mat.method("set_renderQueue").invoke(2980 + order); }   // behind walls like the real screen, under its text
+    o.t.method("set_localPosition").invoke([0, 0, 0]);
+    return o;
+}
+function compBox(s, name, order, x, y, w, h, r, c, ring) {
+    var o = compPart(s, name, order);
     tagShape(o, x, w, h, r, ring || 0); tagTint(o, c);
     o.t.method("set_localPosition").invoke([x, y, 0]);
     return o;
@@ -2137,12 +2444,15 @@ function compTint(now) {
     if (key !== comp.tintKey) { comp.tintKey = key; comp.tint.method("set_color").invoke(col.concat(1)); }
 }
 function compCasesOff() { comp.terms.forEach(function (c) { if (c.cased) { c.box.forEach(destroyNow); c.box = []; c.cased = false; } }); }
+var COMP_AREA = { start: [-112, 59, 224, 122], page: [-50, 36, 164, 100], game: [30, 59, 86, 118] };   // where the text goes
 function compDraw(s, v) {
     compWall(s); tagTint(s.bar, compRGB().concat(0.3));
-    if (s.start !== v.start) { s.start = v.start; if (v.start) compRect(s.body, -112, 59, 224, 122); else compRect(s.body, -50, 36, 164, 100); }
-    [s.list, s.tip, s.edge, s.bar].forEach(function (o) { setActive(o, !v.start); });
+    if (s.mode !== v.mode) { s.mode = v.mode; compRect.apply(null, [s.body].concat(COMP_AREA[v.mode])); if (comp.game) comp.game.dirty = true; }
+    [s.list, s.tip, s.edge, s.bar].forEach(function (o) { setActive(o, v.mode === "page"); });
+    setActive(s.body, true);
+    if (s.board) setActive(s.board, v.mode === "game");
     compPut(s.body, v.body);
-    if (v.start) { s.barY = null; return; }
+    if (v.mode !== "page") { s.barY = null; return; }
     compPut(s.list, v.list); compPut(s.tip, v.tip);
     s.to = 62 - s.first - (v.row + 2) * s.pitch;
 }
@@ -2157,14 +2467,14 @@ function compSlide(dt) {   // the bar glides to the page you opened, that only m
 function compView(i) {
     if (comp.page < 0) {
         var d = new Date(), h = d.getHours(), m = d.getMinutes();
-        return { start: true, body: "<align=center>" + [cHi(p.compTitle), "", "<size=170%>" + (h % 12 || 12) + ":" + (m < 10 ? "0" : "") + m + (h < 12 ? " AM" : " PM") + "</size>",
+        return { mode: "start", body: "<align=center>" + [cHi(p.compTitle), "", "<size=170%>" + (h % 12 || 12) + ":" + (m < 10 ? "0" : "") + m + (h < 12 ? " AM" : " PM") + "</size>",
             ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][d.getDay()] + ", " + ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"][d.getMonth()] + " " + d.getDate(), "",
             "Players Online: " + cHi(compOnline()) + " - Recent Bans: " + cHi(cBig(Number(i.field("usersBanned").value))), "", p.compMsg, "", cGrey("Press any key")].join("\n") };
     }
     var body = cRed("This page doesn't work in this game version");
     safe("computer page " + COMP_PAGES[comp.page].n, function () { body = COMP_PAGES[comp.page].t(i).join("\n"); });
     var c = COMP_PAGES[comp.page], at = Math.max(0, comp.shown.indexOf(comp.page)), a = Math.floor(at / 8) * 8;
-    return { start: false, row: at - a, tip: c.tip, body: body,
+    return { mode: comp.game ? "game" : "page", row: at - a, tip: c.tip, body: body,
         list: cGrey("Page " + (a / 8 + 1) + "/" + Math.ceil(comp.shown.length / 8)) + "\n\n" + comp.shown.slice(a, a + 8).map(function (j) { return j === comp.page ? "> " + COMP_PAGES[j].n : cGrey(COMP_PAGES[j].n); }).join("\n") };
 }
 
@@ -2189,21 +2499,22 @@ function compFind(now) {   // looking through the whole map takes a moment, so o
             var kb = box.method("get_parent").invoke().method("Find").invoke(Il2Cpp.string("keyboard"));
             if (alive(kb)) parts.push({ name: "keyboard", t: keep(kb) });
         }
-        comp.terms.push({ key: key, term: keep(t), ref: keep(ref), glass: keep(glass), at: pos3(ref), on: false, skin: null, parts: parts, box: [], cased: false, close: false,
+        comp.terms.push({ key: key, term: keep(t), ref: keep(ref), glass: keep(glass), at: pos3(ref), on: 0, skin: null, parts: parts, box: [], cased: false, close: false,
             game: [ref, fn].map(function (o) { return keep(getComp(o.method("get_gameObject").invoke(), G.Renderer)); }) });
     }
 }
-function compShow(c, on) {   // the game's text stays as it is, it just isn't drawn
+function compShow(c, on) {   // 0: the game's screen, 1: ours (the game's text stays as it is, it just isn't drawn), 2: the game's text on our wallpaper
     if (c.on === on) return;
     c.on = on;
-    c.game.forEach(function (r) { if (alive(r)) r.method("set_forceRenderingOff").invoke(on); });
-    setActive(c.skin, on);
+    c.game.forEach(function (r) { if (alive(r)) r.method("set_forceRenderingOff").invoke(on === 1); });
+    setActive(c.skin, on > 0);
+    if (on === 2) [c.skin.list, c.skin.tip, c.skin.edge, c.skin.bar, c.skin.body, c.skin.board].forEach(function (o) { if (o) setActive(o, false); });
 }
 function compRestore() {
-    comp.own = false; comp.on = false; comp.keys = [];
+    comp.own = false; comp.on = false; comp.keys = []; comp.game = null;
     if (comp.hook) { Interceptor.revert(comp.hook); comp.hook = null; }
     comp.terms = comp.terms.filter(function (c) { return alive(c.term); });
-    comp.terms.forEach(function (c) { if (c.skin) { compShow(c, false); tagKill(c.skin); } });
+    comp.terms.forEach(function (c) { if (c.skin) { compShow(c, 0); tagKill(c.skin); } });
     compCasesOff();
     if (comp.tint) { destroyNow(comp.tint); comp.tint = null; comp.tintKey = ""; }
     comp.terms = []; comp.scenes = -1; comp.scanAt = 0; comp.st = -1; comp.page = -1; comp.i = comp.shapes = null; comp.noTint = false;
@@ -2225,6 +2536,7 @@ function compPeek() {
 function computerStep(dt, now) {
     if (!p.compOn) { if (comp.on) compRestore(); return; }
     compSlide(dt);
+    if (comp.game) safe("computer game", function () { cgStep(dt, now); });
     if (comp.tint && p.compCase === "Rainbow" && now - comp.tintAt > 50) compTint(now);
     var job = comp.terms.filter(function (c) { return c.skin && c.skin.steps.length; })[0];
     if (job) { compBuild(job); comp.at = comp.drawn = 0; return; }
@@ -2238,9 +2550,11 @@ function computerStep(dt, now) {
     if (!comp.shown.length) comp.shown = compShown(i);
     // the game's own start screen redraws an animation all the time, so it waits on the room page under ours
     if (see.st === 0) { comp.page = -1; compGo(i, 5); }
-    else if (see.st !== comp.st) { comp.st = see.st; COMP_PAGES.forEach(function (c, j) { if (c.st === see.st && !c.own) comp.page = j; }); }
-    // ban and update messages, name warnings, snake and so on: the game's own screen
-    var ok = see.ok && COMP_PAGES.some(function (c) { return c.st === comp.st; });
+    // the game's own list of games, after its secret code or when you leave one of them: ours has those too
+    else if (see.st === 24 && comp.terms.some(function (c) { return c.on; })) compOpen(i, COMP_PAGES.map(function (c) { return c.n; }).indexOf("Games"));
+    else if (see.st !== comp.st) { comp.game = null; comp.st = see.st; COMP_PAGES.forEach(function (c, j) { if (c.st === see.st && !c.own) comp.page = j; }); }
+    // ban and update messages, name warnings and so on: the game's own screen. Snake and Banana Wars too, but on our wallpaper
+    var ok = see.ok && COMP_PAGES.some(function (c) { return c.st === comp.st; }), show = ok ? 1 : see.ok && (comp.st === 20 || comp.st === 22) ? 2 : 0;
     if (ok && keys.length) { keys.forEach(function (k) { compKey(i, k); }); comp.pressed = now; comp.drawn = 0; }
     if (comp.page !== was) comp.drawn = 0;
     var then = compPeek();
@@ -2252,8 +2566,8 @@ function computerStep(dt, now) {
         var d = len3(sub3(c.at, head)), close = ok && d < 8;
         if (ok && !job && !c.skin && !c.bad && d < 16 && c.term.method("get_isActiveAndEnabled").invoke()) { job = c; compBuild(c); }
         if (c.skin && !c.skin.steps.length) {
-            var blank = c.skin.body.txt === null;
-            compShow(c, ok);
+            var blank = c.skin.body.txt === null || (ok && c.on !== show);
+            compShow(c, show);
             if (close || (ok && blank)) near.push(c.skin);
             if (blank) comp.drawn = 0;
         }
@@ -2262,7 +2576,7 @@ function computerStep(dt, now) {
         return true;
     });
     compHookOn(i);
-    comp.own = ok && comp.terms.some(function (c) { return c.on; });
+    comp.own = ok && comp.terms.some(function (c) { return c.on === 1; });
     safe("computer case", function () { compCases(now); });
     // after a key things still come in from the server for a moment, else now and then is enough
     if (near.length && now - comp.drawn >= (now - comp.pressed < 3000 ? 400 : 4000)) { comp.drawn = now; var v = compView(i); near.forEach(function (s) { compDraw(s, v); }); }
@@ -2850,14 +3164,16 @@ function mcAdd(a, key, short, long, bad, quiet) {
 }
 function mcLogos() { return mc.logos || (mc.logos = Object.keys(MC_MENUS).concat(Object.keys(MC_CHECKS))); }
 function mcSort(g) { return Object.keys(g.f).map(function (k) { return g.f[k]; }).sort(function (x, y) { return y.bad - x.bad; }); }
-function mcProps(net) {   // names of the custom properties of a player
+function mcProps(net, vals) {   // names of the custom properties of a player. vals gets the ones that are text
     var h = net.field("<PlayerRef>k__BackingField").value.field("CustomProperties").value, arr = h && !h.isNull() ? h.field("_entries").value : null, out = [];
     if (!arr || arr.isNull()) return out;
     for (var i = 0, n = Math.min(h.field("_count").value, 64), sz = arr.elementSize; i < n; i++) {
         var e = arr.elements.handle.add(i * sz);   // hash, next, key, value. a free slot has a negative hash
         if (e.readS32() < 0) continue;
         var k = gStr(e.add(8).readPointer());
-        if (k) out.push(k);
+        if (!k) continue;
+        out.push(k);
+        if (vals) vals[k] = gStr(e.add(16).readPointer());
     }
     return out;
 }
@@ -3230,7 +3546,7 @@ function mkTag(sample) {
     return { go: go, tmp: tmp, txt: "", t: keep(go) && keep(tr(go)) };
 }
 function tagKill(t) {
-    [t.plate, t.edge, t.bar, t.logo, t.logoV, t.rows].concat(t.icons || []).forEach(function (m) { if (m) { destroyNow(m.mesh); if (m.mat) destroyNow(m.mat); } });
+    [t.plate, t.edge, t.bar, t.board, t.logo, t.logoV, t.rows].concat(t.icons || []).forEach(function (m) { if (m) { destroyNow(m.mesh); if (m.mat) destroyNow(m.mat); } });
     destroyNow(t.go);
 }
 function tagsClear() { for (var k in tagPool) tagKill(tagPool[k]); tagPool = {}; tagWant = {}; }
@@ -4584,13 +4900,13 @@ function axisFlyStep(dt) {
     }
 }
 function armStyleStep() {
-    if (p.armStyle === "Normal") return;
-    var fast = p.armStyle === "Velocity", hp = fast ? null : myHead(), s = p.longArmSize;
+    if (arms.style === "Normal") return;
+    var fast = arms.style === "Velocity", hp = fast ? null : myHead(), s = arms.size;
     [true, false].forEach(function (left) {
         var ct = ctrlT(left);
         if (fast) { setP(ct, add3(getP(ct), mul3(handVel(left), p.velArmPow))); return; }
         var d = sub3(hp, pos3(left ? G.leftHand : G.rightHand));
-        if (p.armStyle === "Vertical") d = [d[0], d[1] * s, d[2]];
+        if (arms.style === "Vertical") d = [d[0], d[1] * s, d[2]];
         else d = [d[0] * s, d[1], d[2] * s];
         setP(ct, sub3(hp, d));
     });
@@ -5287,12 +5603,12 @@ function shMat(m, tex) {   // the shader and keyword sets are ones the game's ow
     return x;
 }
 function shCol(x, c) { pickM(x, core().class("UnityEngine.Material"), "SetColor", 2, function (ps) { return ps[0].type.name === "System.String"; }).invoke(Il2Cpp.string("_BaseColor"), c); }
-function shLoad(id) {
-    var s = sh.by[id], file = s.f + ".bin";
+function shLoad(id, H) {   // H: sh or hp
+    var s = H.by[id], file = s.f + ".bin";
     if (sh.wait[file]) return;
     var raw = opt(function () { return File.readAllBytes(sh.dir + file); }, null);
     if (!raw || raw.byteLength !== s.n) { shGet(file, s.n); return; }
-    var L = sh.load[id] = { tex: [], mats: [], parts: [], at: Date.now() };   // stays empty when the file is broken, so it isn't tried over and over
+    var L = H.load[id] = { tex: [], mats: [], parts: [], snd: [], at: Date.now() };   // stays empty when the file is broken, so it isn't tried over and over
     var n = new DataView(raw).getUint32(0, true), head = JSON.parse(String.fromCharCode.apply(null, new Uint8Array(raw, 4, n)));
     var arr = function (klass, len, at, size) { var a = Il2Cpp.array(klass, len); a.elements.handle.writeByteArray(raw.slice(4 + n + at, 4 + n + at + size)); return a; };
     var Tex = core().class("UnityEngine.Texture2D"), V2 = core().class("UnityEngine.Vector2"), Int = Il2Cpp.corlib.class("System.Int32"), Byte = Il2Cpp.corlib.class("System.Byte");
@@ -5306,11 +5622,11 @@ function shLoad(id) {
         if (t.p) x.method("set_filterMode").invoke(0);
         if (t.l) x.method("set_wrapMode").invoke(1);
     });
-    L.def = head.mats;
+    L.head = head; L.def = head.mats;
     L.mats = head.mats.map(function (m) { return m.own ? null : shMat(m, L.tex[m.t]); });   // coloured ones are made per player
     head.parts.forEach(function (q) {
         var me = lbHide(core().class("UnityEngine.Mesh").new());
-        L.parts.push({ b: q.b, m: q.m, mesh: me });
+        L.parts.push({ b: q.b, m: q.m, mesh: me, f: q.f, g: q.g });
         me.method("set_vertices").invoke(arr(G.Vector3, q.n, q.v, q.n * 12));
         me.method("set_normals").invoke(arr(G.Vector3, q.n, q.r, q.n * 12));
         me.method("set_uv").invoke(arr(V2, q.n, q.u, q.n * 8));
@@ -5318,10 +5634,17 @@ function shLoad(id) {
         me.method("RecalculateBounds", 0).invoke();
         me.method("UploadMeshData").invoke(true);
     });
+    (head.snd || []).forEach(function (q) {
+        var Clip = anyClass("UnityEngine.AudioClip"), One = Il2Cpp.corlib.class("System.Single"), x = lbHide(Clip.method("Create", 5).invoke(Il2Cpp.string("holdable"), q.n, 1, q.r, false));
+        L.snd.push({ x: x, v: q.v, k: q.k });
+        var pcm = Float32Array.from(new Int16Array(raw.slice(4 + n + q.o, 4 + n + q.o + q.n * 2)), function (v) { return v / 32768; }), a = Il2Cpp.array(One, q.n);
+        a.elements.handle.writeByteArray(pcm.buffer);
+        pickM(x, Clip, "SetData", 2, function (ps) { return ps[0].type.name === "System.Single[]"; }).invoke(a, 0);
+    });
 }
-function shFree(id) {
-    var L = sh.load[id]; delete sh.load[id];
-    L.parts.map(function (q) { return q.mesh; }).concat(L.mats, L.tex).forEach(function (o) { if (o) destroyNow(o); });
+function shFree(id, H) {
+    var L = H.load[id]; delete H.load[id];
+    L.parts.map(function (q) { return q.mesh; }).concat(L.mats, L.tex, L.snd.map(function (q) { return q.x; })).forEach(function (o) { if (o) destroyNow(o); });
 }
 function shPut(st, t, at) {   // moves the name or badge in front of the cloth, and remembers where it was
     var h = t.handle.toString();
@@ -5335,26 +5658,33 @@ function shOff(h) {
     for (var k in st.moved) { var m = st.moved[k]; if (alive(m.t)) m.t.method("SetLocalPositionAndRotation").invoke(m.at, m.rot); }
     if (st.body && alive(st.r)) st.r.field("bodyRenderer").value.method("SetCosmeticBodyType").invoke(st.me ? BODY[p.body] : 0);
 }
-function shOn(r, ids, key, me) {
-    var h = r.handle.toString(), st = { r: keep(r), key: key, me: me, gos: [], own: [], moved: {}, body: 0, tag: null, badge: null }, bones = {};
-    shOff(h); sh.rigs[h] = st;
-    var bs = r.field("mainSkin").value.method("get_bones").invoke(), Core = core();
+function shBones(r) {
+    var bs = r.field("mainSkin").value.method("get_bones").invoke(), bones = {};
     for (var i = 0; i < bs.length; i++) { var b = bs.get(i); if (!b || b.isNull()) continue;
         // the skin has bones of its own ("body_new") lying on the ones everything else hangs on ("body")
         var nm = str(b.method("get_name").invoke()), base = nm.replace(/_(new|nhd|skl)$/, "");
         bones[base] = base === nm ? b : b.method("get_parent").invoke();
     }
+    return bones;
+}
+function shPiece(up, mesh) {   // an object on a bone that draws one mesh
+    var go = keep(newGO("shirt")), F = addComp(go, core().class("UnityEngine.MeshFilter"));
+    tr(go).method("SetParent", 2).invoke(up, false);
+    F.method("set_sharedMesh").invoke(mesh);
+    return { go: go, F: F, R: addComp(go, core().class("UnityEngine.MeshRenderer")) };
+}
+function shOn(r, ids, key, me) {
+    var h = r.handle.toString(), st = { r: keep(r), key: key, me: me, gos: [], own: [], moved: {}, body: 0, tag: null, badge: null };
+    shOff(h); sh.rigs[h] = st;
+    var bones = shBones(r);
     ids.forEach(function (id, n) {
         var s = sh.by[id], L = sh.load[id], mine = {};
         L.at = Date.now();
         L.parts.forEach(function (q) {
             if (!bones[q.b]) return;
-            var go = keep(newGO("shirt")), def = L.def[q.m];
-            st.gos.push(go);
-            if (me && q.b === "head") go.method("set_layer").invoke(22);   // MirrorOnly: a hat or face would sit in front of your eyes
-            tr(go).method("SetParent", 2).invoke(bones[q.b], false);
-            addComp(go, Core.class("UnityEngine.MeshFilter")).method("set_sharedMesh").invoke(q.mesh);
-            var R = addComp(go, Core.class("UnityEngine.MeshRenderer")), o = mine[q.m];
+            var w = shPiece(bones[q.b], q.mesh), R = w.R, o = mine[q.m], def = L.def[q.m];
+            st.gos.push(w.go);
+            if (me && q.b === "head") w.go.method("set_layer").invoke(22);   // MirrorOnly: a hat or face would sit in front of your eyes
             if (!def.own) { R.method("set_sharedMaterial").invoke(L.mats[q.m]); return; }
             if (!o) st.own.push(o = mine[q.m] = { x: shMat(def, L.tex[def.t]), own: def.own, a: def.c[3], n: n, was: "" });
             R.method("set_sharedMaterial").invoke(o.x);
@@ -5436,7 +5766,7 @@ function shStep(now) {
         seen[h] = 1;
         if (!st || st.key !== key || (st.gos.length && !alive(st.gos[0]))) {
             // one file per round (a missing one is downloaded first), so a full room doesn't freeze a frame. until then they keep what they had on
-            if (!ids.every(function (id) { if (!sh.load[id] && !loads++) shLoad(id); return sh.load[id]; })) return;
+            if (!ids.every(function (id) { if (!sh.load[id] && !loads++) shLoad(id, sh); return sh.load[id]; })) return;
             shOn(r, ids, key, me); st = sh.rigs[h];
         }
         shLook(st, cols, off);
@@ -5447,7 +5777,7 @@ function shStep(now) {
     for (var h in sh.rigs) if (!seen[h]) shOff(h);
     // files nobody wears anymore
     var idle = Object.keys(sh.load).filter(function (id) { for (var k in sh.rigs) if (sh.rigs[k].key.split("\n").indexOf(id) >= 0) return false; return now - sh.load[id].at > 20000; });
-    if (Object.keys(sh.load).length > 12) idle.forEach(shFree);
+    if (Object.keys(sh.load).length > 12) idle.forEach(function (id) { shFree(id, sh); });
     var ids = p.shShare ? mine : [], c = col ? shPack(col) : -1, key = ids.length ? ids.join("\n") + "|" + c : "";
     var to = now - sh.sentAt < 1000 ? [] : here.map(function (o) { return o.a; }).filter(function (a) { return a > 0 && (sh.told[a] || "") !== key; });
     if (!to.length) return;
@@ -5455,7 +5785,7 @@ function shStep(now) {
     to.forEach(function (a) { sh.told[a] = key; });
     shSend(to, ids, c);
 }
-function shClear() { for (var h in sh.rigs) shOff(h); for (var id in sh.load) shFree(id); }
+function shClear() { for (var h in sh.rigs) shOff(h); for (var id in sh.load) shFree(id, sh); }
 // saved outfits: { w: shirts like shWorn, c: custom colour or null }, null = empty
 var SH_SLOTS = 6;
 function shSlots() {
@@ -5505,6 +5835,134 @@ function shDraw(ui) {
     var on = rows.map(function (q, i) { return worn.indexOf(q.s.id) >= 0 ? i : -1; }).filter(function (i) { return i >= 0; });
     sh.sel.v = on.slice();
     if (ui.listBox("##shlist" + (pack || ""), sh.sel, rows, { rows: 6, multi: true })) rows.forEach(function (q, i) { if ((on.indexOf(i) >= 0) !== (sh.sel.v.indexOf(i) >= 0)) shToggle(q.s); });
+}
+
+// ---- holdables: the PC mod HoldablePad. hold.py (Dumps/holdablepad) makes the files, they're kept and downloaded like the shirts.
+// what you hold travels as the mod's own player properties: HP_Left / HP_Right = file name, "None" = empty ----
+var hp = { list: [], by: {}, load: {}, held: {}, shots: [], at: 0, told: "", toldAt: 0, sel: [{ v: 0 }, { v: 0 }] };
+function hpUse(t) {
+    hp.list = t.list.filter(function (s) { return /^[0-9a-f]{12}$/.test(s.f) && s.n > 0 && s.n < 8e6 && typeof s.id === "string" && typeof s.name === "string"; });
+    hp.by = {};
+    hp.list.forEach(function (s) { hp.by[s.id] = s; });
+}
+function hpList() {   // the saved list right away, a new one once per game start
+    if (!hp.read) { hp.read = true; opt(function () { hpUse(JSON.parse(File.readAllText(sh.dir + "hold.json"))); }, 0); }
+    if (hp.list.length && hp.asked) return;
+    hp.asked = true; shGet("hold.json", 0, function (b) { hpUse(JSON.parse(shText(b))); });
+}
+function hpTrail(up, q, L) {
+    var go = keep(newGO("trail")), t = addComp(go, core().class("UnityEngine.TrailRenderer"));
+    tr(go).method("SetParent", 2).invoke(up, false);
+    tr(go).method("set_localPosition").invoke(q.at);
+    t.method("set_time").invoke(q.s);
+    t.method("set_startWidth").invoke(q.w);
+    t.method("set_endWidth").invoke(0);
+    t.method("set_sharedMaterial").invoke(L.mats[q.m]);
+    return go;
+}
+function hpOff(k) {
+    var st = hp.held[k]; delete hp.held[k];
+    st.gos.concat(st.own.map(function (o) { return o.x; })).forEach(destroyNow);
+}
+function hpOn(k, r, s, me) {
+    if (hp.held[k]) hpOff(k);
+    var L = hp.load[s.id], st = hp.held[k] = { r: keep(r), s: s, me: me, L: L, gos: [], own: [], next: 0, n: 0 }, palm = shBones(r)["palm.01." + (s.l ? "L" : "R")];
+    if (!palm) throw new Error("no palm for " + s.id);
+    st.palm = keep(palm); st.flame = L.parts.filter(function (q) { return q.f !== undefined; });
+    L.parts.forEach(function (q) {
+        if (q.g || q.f) return;   // bullets, and the flame's other pictures
+        var w = shPiece(palm, q.mesh), def = L.def[q.m], x = L.mats[q.m];
+        st.gos.push(w.go);
+        if (q.f === 0) st.F = keep(w.F);
+        if (def.own) st.own.push({ x: x = shMat(def, L.tex[def.t]), own: def.own, a: def.c[3], n: 0, was: "" });
+        w.R.method("set_sharedMaterial").invoke(x);
+    });
+    L.head.trail.forEach(function (q) { st.gos.push(hpTrail(palm, q, L)); });
+    L.snd.forEach(function (q) {
+        var a = addComp(st.gos[0], anyClass("UnityEngine.AudioSource"));
+        a.method("set_clip").invoke(q.x);
+        a.method("set_volume").invoke(q.v);
+        a.method("set_spatialBlend").invoke(1);
+        a.method("set_loop").invoke(q.k === "l");
+        if (q.k === "g") st.bang = keep(a); else a.method("Play", 0).invoke();
+    });
+    log("holdables: " + (me ? "you hold " : rigName(r) + " holds ") + s.id);
+}
+function hpFire(st, g) {
+    if (st.bang) st.bang.method("Play", 0).invoke();
+    if (st.me && g.amp) G.tagger.method("StartVibration").invoke(st.s.l, g.amp, g.dur);
+    if (hp.shots.length >= 24) return;
+    var at = X(st.palm.method("TransformPoint", 1).invoke(g.at)), up = X(st.palm.method("get_up").invoke()), go = keep(newGO("bullet")), t = keep(tr(go));
+    hp.shots.push({ go: go, t: t, at: at, v: mul3([up[0], up[1] - 0.18, up[2]], g.v), end: Date.now() + g.life * 1000 });
+    t.method("SetPositionAndRotation", 2).invoke(at, getR(st.palm));
+    st.L.parts.forEach(function (q) { if (q.g) shPiece(t, q.mesh).R.method("set_sharedMaterial").invoke(st.L.mats[q.m]); });
+    if (g.trail) hpTrail(t, g.trail, st.L);
+}
+function hpFly(now, dt) {
+    hp.shots = hp.shots.filter(function (b) {
+        var step = mul3(b.v, dt), gone = now > b.end || !alive(b.go) || rayHit(b.at, norm3(step), len3(step));
+        if (gone) { destroyNow(b.go); return false; }
+        setP(b.t, b.at = add3(b.at, step)); b.v[1] -= 9.81 * dt;
+        return true;
+    });
+}
+function hpPlay(st, now) {   // the flame's pictures and the trigger
+    var g = st.L.head.gun;
+    if (!st.gos.length || !alive(st.gos[0])) return;
+    if (st.F && now - (st.turned || 0) > 90) { st.turned = now; st.n = (st.n + 1) % st.flame.length; st.F.method("set_sharedMesh").invoke(st.flame[st.n].mesh); }
+    if (!g || now < st.next || (st.me && menuUp())) return;   // in the menu the trigger clicks
+    if (Number(st.r.field(st.s.l ? "leftIndex" : "rightIndex").value.field("calcT").value) < 0.65) return;
+    st.next = now + g.cool * 1000;
+    hpFire(st, g);
+}
+function hpSend(l, r) {
+    var H = keep(anyClass(HASH).new()), put = H.method("set_Item").overload("System.Object", "System.Object");
+    put.invoke(Il2Cpp.string("HP_Left"), Il2Cpp.string(l || "None"));
+    put.invoke(Il2Cpp.string("HP_Right"), Il2Cpp.string(r || "None"));
+    photonNet().method("get_LocalPlayer").invoke().method("SetCustomProperties", 3).invoke(H, NULL, NULL);
+    hp.sent = true;
+}
+function hpStep(now, dt) {
+    if (hp.shots.length) hpFly(now, dt);
+    for (var h in hp.held) hpPlay(hp.held[h], now);
+    if (now - hp.at < 250) return;
+    hp.at = now;
+    shList();
+    var room = inRoomNow(), seen = {}, real = function (id) { return !!id && id !== "None"; };
+    var theirs = !(room && p.hpOn && p.hpOthers) ? [] : otherRigs().map(function (r) { var v = {}; opt(function () { mcProps(rigNet(r), v); }, 0); return { r: r, l: v.HP_Left, d: v.HP_Right }; });
+    if (p.hpOn && (p.hpL || p.hpR || theirs.some(function (o) { return real(o.l) || real(o.d); }))) hpList();
+    var hold = function (r, id, left, me) {
+        var s = hp.by[id], k = r.handle.toString() + (left ? "L" : "R"), st = hp.held[k];
+        if (!s || s.l !== left) return;
+        seen[k] = 1;
+        if (st && st.s === s && !(st.gos.length && !alive(st.gos[0]))) return;
+        if (!hp.load[id]) shLoad(id, hp);   // shortcut: stays loaded until the plugin is off, free unused ones if the list ever gets long
+        if (hp.load[id]) hpOn(k, r, s, me);
+    };
+    if (p.hpOn) safe("holdables, mine", function () { hold(G.localRig, p.hpL, true, true); hold(G.localRig, p.hpR, false, true); });
+    theirs.forEach(function (o) { safe("holdables, others", function () { hold(o.r, o.l, true, false); hold(o.r, o.d, false, false); }); });
+    for (var k in hp.held) { var st = hp.held[k]; if (!seen[k]) hpOff(k); else if (st.own.length) shLook(st, [], 0); }
+    var mine = p.hpOn && p.hpShare ? [p.hpL, p.hpR].map(function (id) { return hp.by[id] ? id : ""; }) : ["", ""], key = mine.join("") && mine.join("|");
+    if (room && !hp.room) hp.told = hp.sent ? null : "";   // told again in every new room
+    hp.room = room;
+    if (!room || key === hp.told || now - hp.toldAt < 1000) return;
+    hp.told = key; hp.toldAt = now;
+    hpSend(mine[0], mine[1]);
+}
+function hpClear() {
+    for (var k in hp.held) hpOff(k);
+    hp.shots.forEach(function (b) { destroyNow(b.go); }); hp.shots = [];
+    for (var id in hp.load) shFree(id, hp);
+    if (hp.told) { hp.told = ""; hpSend("", ""); }
+}
+function hpDraw(ui) {
+    shList(); hpList();
+    if (!hp.list.length) { ui.textDisabled(sh.wait["hold.json"] ? "getting the list..." : "couldn't get the list, trying again soon"); return; }
+    [["Left Hand", "hpL", true], ["Right Hand", "hpR", false]].forEach(function (q, n) {
+        var l = hp.list.filter(function (s) { return s.l === q[2]; }), ref = hp.sel[n];
+        ref.v = l.map(function (s) { return s.id; }).indexOf(p[q[1]]) + 1;
+        if (ui.chips(q[0] + "##hp", ref, ["Nothing"].concat(l.map(function (s) { return s.name; })), { multi: false })) p[q[1]] = ref.v > 0 ? l[ref.v - 1].id : "";
+    });
 }
 
 // ---- defensive: event guard + rate limiter + freeze watchdog + snap-back ----
@@ -6643,6 +7101,7 @@ onFrame(function () {
     safe("computer", function () { computerStep(dt, now); });
     safe("leaderboards", function () { boardsStep(now); });
     safe("shirts", function () { shStep(now); });
+    safe("holdables", function () { hpStep(now, dt); });
     safe("joins", function () { joinStep(now); });
     safe("menu users", function () { hereStep(now); });
     safe("mod checker", function () { mcStep(now); });
@@ -6696,6 +7155,7 @@ onDisable(function () {
     undo(compRestore);
     undo(lbClear);
     undo(shClear);
+    undo(hpClear);
     undo(hereDrop);
     undo(allowHookOff);
     try { portClear(); } catch (e) { log("port cleanup: " + e); }
@@ -6711,7 +7171,7 @@ onDisable(function () {
     undo(projDrop);
     undo(function () { if (speedOn) { pl.field("maxJumpSpeed").value = G.base.maxJump; pl.method("set_jumpMultiplier").invoke(G.base.jump); } });
     undo(function () { if (velOn) { pl.field("velocityLimit").value = G.base.velLimit; pl.field("slideVelocityLimit").value = G.base.slideLimit; } });
-    undo(function () { if (armsOn) tr(pl).method("set_localScale").invoke([1, 1, 1]); });
+    undo(function () { if (arms.now !== 1) armsTo(1); });
     undo(function () { if (lastSize !== 1) pl.method("SetScaleMultiplier").invoke(1.0); });
     undo(function () { if (tapsOn) G.tagger.field("tapCoolDown").value = G.base.tapCool; });
     undo(function () { if (reachOn) G.tagger.field("maxTagDistance").value = G.base.tagDist; });
@@ -6890,6 +7350,7 @@ tab(function (ui) {
     playerTree(ui);
     if (G.ok && ui.collapsingHeader("Cosmetics Switcher", false)) wrDraw(ui);
     if (G.ok && p.shOn && ui.collapsingHeader("Shirts", false)) shDraw(ui);
+    if (G.ok && p.hpOn && ui.collapsingHeader("Holdables", false)) hpDraw(ui);
     if (G.ok && p.modCheck && ui.collapsingHeader("Mod Checker", false)) mcDraw(ui);
     if (!ui.collapsingHeader("Status", false)) return;
     ui.text("init: " + (G.ok ? "ok" : ("not ready" + (G.initErr ? " - " + G.initErr : ""))));
