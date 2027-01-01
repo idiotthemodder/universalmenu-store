@@ -34,8 +34,8 @@
  *
  * New in v5:
  *   Vehicles are an in-app purchase in this game (IAPManager.ownsVehicles / OwnsItemIAP), separate from the item
- *   ownership checks, so Unlock Everything now also hooks IAPManager.OwnsItemIAP and sets ownsVehicles +
- *   allWeaponsOwned on IAPManager.Instance (the originals are put back when it's turned off).
+ *   ownership checks, so Unlock Everything now also hooks IAPManager.OwnsItemIAP and sets ownsVehicles
+ *   on IAPManager.Instance (the original is put back when it's turned off).
  *   Refresh Vehicle Page runs Menu.LoadVehicleIAP so the tablet's vehicle page updates without reopening it.
  *   The spawn menu now tags items [vehicle] / [npc] using the game's own WeaponInfo.IsVehicle / IsNPC lists, and
  *   Smart Spawn picks the right spawn call for you (vehicle -> SpawnVehicleAt, npc -> SpawnNPCAt, else Spawn).
@@ -859,15 +859,13 @@ function syncIap() {
         if (!inst || inst.isNull()) return;
         if (p.unlockAll) {
             if (iapOrig === null) {
-                iapOrig = { vehicles: !!inst.field("ownsVehicles").value, weapons: !!inst.field("allWeaponsOwned").value };
-                log("IAP flags before unlock: ownsVehicles=" + iapOrig.vehicles + " allWeaponsOwned=" + iapOrig.weapons);
+                iapOrig = { vehicles: !!inst.field("ownsVehicles").value };
+                log("IAP flags before unlock: ownsVehicles=" + iapOrig.vehicles);
             }
             inst.field("ownsVehicles").value = true;
-            inst.field("allWeaponsOwned").value = true;
             live("iapFlags");
         } else if (iapOrig !== null) {
             inst.field("ownsVehicles").value = iapOrig.vehicles;
-            inst.field("allWeaponsOwned").value = iapOrig.weapons;
             iapOrig = null;
         }
     } catch (e) { if (fail("iapFlags", e)) p.unlockAll = false; }

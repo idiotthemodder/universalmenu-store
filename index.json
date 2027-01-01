@@ -1,6 +1,6 @@
 {
  "v": 1,
- "generated": "2027-01-01T21:09:22Z",
+ "generated": "2027-01-01T21:29:12Z",
  "plugins": [
   {
    "id": "buddy-beatdown",
@@ -11,14 +11,14 @@
    "game": [
     "com.armoredpigstudios.beathimup"
    ],
-   "version": "7d536916a32e",
-   "updated": "2026-12-08",
+   "version": "87a25ed9ee15",
+   "updated": "2027-01-01",
    "files": [
     {
      "name": "0_buddy_engine.js",
      "path": "official/buddy-beatdown/0_buddy_engine.js",
-     "sha256": "4c24f2dc6072e25090fd2267590f2f3767ae324e4b753ae55484b06b00ff0b6d",
-     "size": 188477
+     "sha256": "c78f536cea5d6967d57f079f8853d30f9a8d5f32d47da8064455cfa80e073247",
+     "size": 188246
     },
     {
      "name": "0_buddy_engine_thooms.js",
@@ -184,14 +184,14 @@
    "game": [
     "com.dogelabs.deadeye"
    ],
-   "version": "a76c501f9985",
-   "updated": "2026-11-22",
+   "version": "db66533a0b9c",
+   "updated": "2027-01-01",
    "files": [
     {
      "name": "animal_rivals.js",
      "path": "official/animal-rivals/animal_rivals.js",
-     "sha256": "16a8d836e13bc4a52ba310656898e0487b30e8d42b2862a1070e2435f6259f57",
-     "size": 571640
+     "sha256": "3128f08d626a638de155d44c1f06571dffd28a2ba35abb0797f860712f26cd26",
+     "size": 570732
     }
    ],
    "scan": {
@@ -309,14 +309,14 @@
    "game": [
     "com.JusTeam.Stuff"
    ],
-   "version": "3add5c3dff08",
-   "updated": "2026-11-22",
+   "version": "7621ed55907a",
+   "updated": "2027-01-01",
    "files": [
     {
      "name": "stuff.js",
      "path": "official/stuff/stuff.js",
-     "sha256": "6f00569d27dcd151f8529d5a4b89cd32a31df53fc4a381016f0ad12928046207",
-     "size": 51429
+     "sha256": "ac11107867d101e29c897bc508f53b6d914b76e614abbb9789628bb4d4c5d95c",
+     "size": 50558
     }
    ],
    "scan": {
@@ -607,18 +607,18 @@
    "name": "Prison Break",
    "trusted": true,
    "author": "SKIDD / Iam + idiotthemodder",
-   "desc": "Prison Break VR (Armored Pig Studios), from SKID MENU by SKIDD / Iam: unlock everything + perks + coins, speed / jump / always sprint / launch / teleports, god mode + heal, kill gun + kill all players, kill / despawn NPCs, set role / job / cell, clear wanted, can't be arrested, no demote, cop kit, open keycard doors + main gate, spawn / give items, infinite ammo, quick fire, no recoil, rainbow skin, fly, noclip, zombie army, clock shift.",
+   "desc": "Prison Break VR (Armored Pig Studios), from SKID MENU by SKIDD / Iam: unlock everything + perks + coins, speed / jump / always sprint / launch / teleports, god mode + heal, kill gun + kill all players, kill / despawn NPCs, set role / job / cell, clear wanted, can't be arrested, no demote, cop kit, open keycard doors + main gate, spawn / give items, infinite ammo, quick fire, no recoil, rainbow skin, fly, noclip, clock shift.",
    "game": [
     "com.armoredpigstudios.prisonbreak"
    ],
-   "version": "0ca468c08bcd",
-   "updated": "2026-12-17",
+   "version": "2b4d90a045a6",
+   "updated": "2027-01-01",
    "files": [
     {
      "name": "prison_break.js",
      "path": "official/prison-break/prison_break.js",
-     "sha256": "cae7a9134b7799e0c42db324c28b0bef26ebf06f2f1ebc92e0347b2b80277ebe",
-     "size": 60205
+     "sha256": "e8b470c4041be9fb9dcac69a168ebbeeb5bbedf56c2bd79af17295312688c2b6",
+     "size": 57722
     }
    ],
    "scan": {
@@ -636,14 +636,14 @@
    "game": [
     "com.Enver.BrickTag2"
    ],
-   "version": "d14c8e4dccbe",
-   "updated": "2026-12-21",
+   "version": "a0b7aee44504",
+   "updated": "2027-01-01",
    "files": [
     {
      "name": "brick_tag.js",
      "path": "official/brick-tag/brick_tag.js",
-     "sha256": "e8dd44ddf1614b4ef5813371b36d1b8becbf50bd603204c8026e20a7d7938566",
-     "size": 12511
+     "sha256": "7280e43a9718e69ca25b7e67a80fed5f35281a9679825501f73eaf0b85319cd8",
+     "size": 15456
     }
    ],
    "scan": {

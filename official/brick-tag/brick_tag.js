@@ -1,7 +1,6 @@
 // game: com.Enver.BrickTag2
-// brick_tag.js - Brick Tag 2 (0.0.15, Unity 6, Photon Fusion + PlayFab). Not a Gorilla Tag copy, so gtag_copies stays idle here.
-// Rides the game's own systems: its mod menus (fly, speed, platforms, rocket, teleport, punch, grab...), its
-// dev unlock switch (DevUnlockService, a stub that always says off in release builds) and its mod blockers.
+// brick_tag.js - Brick Tag 2 (0.0.19, Unity 6, Photon Fusion + PlayFab). Not a Gorilla Tag copy, so gtag_copies stays idle here.
+// Rides the game's own systems: its mod menus (fly, speed, platforms, rocket, teleport, punch, grab...) and its mod blockers.
 // Everything is a local hook: nothing is bought, no Bricks are spent.
 
 var p = props([
@@ -38,69 +37,120 @@ var input = ui.input;
 var _cls = {};
 function cls(n) { return _cls[n] || (_cls[n] = Il2Cpp.domain.assembly("Assembly-CSharp").image.class(n)); }
 
-// tiny getters (DevUnlockService.get_IsOn, IsDeveloper, IsPaused...) get inlined into their callers, so hooking
-// them does nothing. hook the bigger methods that fill the state instead, or write the fields.
-function fire(o, field) { try { var d = o.field(field).value; if (d && !d.isNull()) d.method("Invoke").invoke(); } catch (e) { } }
-function allMenus() {
-    var out = [];
-    try { Il2Cpp.gc.choose(cls("BrickTag.Mods.ModsConfig")).some(function (c) { var l = c.field("_menus").value; if (l && !l.isNull()) { out = l; return true; } }); } catch (e) { log("menus: " + e); }
-    return out;
-}
-// ModMenuOwnership.Rebuild normally fills _owned from the inventory: fill it with every menu instead
-function ownAll() {
-    var menus = allMenus();
-    if (!menus.handle) { log("ModsConfig not found yet"); return; }
-    var owned = this.field("_owned").value;
-    owned.method("Clear").invoke();
-    owned.method("AddRange").invoke(menus);
-    fire(this, "Changed");
-}
-// DeveloperAccess.Recheck normally looks for a dev pass in the inventory; IsDeveloper = _ownedPass != null
-function beDev() { this.field("_ownedPass").value = Il2Cpp.string("dev"); fire(this, "Changed"); }
-
-// [toggle key, class, method, value returned or implementation (undefined = no-op)]
-var HOOKS = [
-    ["unlock", "BrickTag.Mods.ModMenuOwnership", "Rebuild", ownAll],
-    ["unlock", "BrickTag.Mods.ModMenuOwnership", "Refresh", ownAll],
-    ["unlock", "BrickTag.Mods.ModMenuOwnership", "Owns", true],
-    ["unlock", "BrickTag.Mods.ModMenuOwnership", "get_IsKnown", true],
-    ["unlock", "BrickTag.ModMenus.Shop.ModMenuMarket", "Owns", true],
-    ["unlock", "BrickTag.Cosmetics.CosmeticAccess", "get_HasUnlockAll", true],
-    ["unlock", "BrickTag.Cosmetics.CosmeticAccess", "CanEquip", true],
-    ["dev", "BrickTag.DevTools.DeveloperAccess", "Recheck", beDev],
-    ["anywhere", "BrickTag.Mods.ModAvailability", "Blocker", 0],
-    ["anywhere", "BrickTag.Mods.ModAvailability", "get_AllowsMods", true],
-    ["nofreeze", "BrickTag.GameModes.TagFreezeApplier", "Freeze", undefined],
-];
-
-// after hooking, make the live objects re-run what we hooked
-var REFRESH = {
-    unlock: [["BrickTag.Mods.ModMenuOwnership", "Rebuild"], ["BrickTag.Cosmetics.CosmeticAccess", "RaiseChanged"]],
-    dev: [["BrickTag.DevTools.DeveloperAccess", "Recheck"]],
+// since 0.0.19 most class / method / field names are scrambled, and every update scrambles them again. the types in
+// fields and parameters keep working, so the classes are found by what they hold.
+var MENU = "BrickTag.Mods.ModMenuDefinition", MENUS = "System.Collections.Generic.List<" + MENU + ">";
+function has(k, type) { return k.fields.some(function (f) { return !f.isStatic && f.type.name === type; }); }
+var PASS = "System.Boolean,System.Collections.Generic.IReadOnlyList<System.String>,System.Func<System.String,System.Boolean>";
+function params(m) { return m.parameters.map(function (a) { return a.type.name; }).join(); }
+var SHAPES = {
+    // which mod menus you own: the list + the config it is filled from
+    owned: ["BrickTag.Mods", function (k) { return has(k, MENUS) && has(k, "BrickTag.Mods.ModsConfig"); }],
+    // says what blocks a mod menu here (wrong lobby, near a computer, near spawn)
+    blocker: ["BrickTag.Mods", function (k) { return has(k, "BrickTag.Mods.ModsConfig") && has(k, "BrickTag.GameModes.RoomMode"); }],
+    // runs the mods, its two auto property bools are paused / suspended by role
+    service: ["BrickTag.Mods", function (k) { return has(k, "System.Collections.Generic.List<BrickTag.Mods.ModEffect>"); }],
+    // which cosmetics you may wear: a plain class around inventory + roles
+    access: ["BrickTag.Cosmetics", function (k) { return k.parent.name === "Object" && has(k, "System.Action") && !has(k, "BrickTag.Cosmetics.CosmeticsConfig") && k.fields.some(function (f) { return f.type.name.indexOf("MonkeyX.Roles.") === 0; }); }],
+    // developer = holds the name of the dev pass you own
+    dev: ["BrickTag.DevTools", function (k) { return k.parent.name === "Object" && has(k, "BrickTag.DevTools.DevToolsConfig") && has(k, "System.String"); }],
 };
-var UNDO = { dev: function () { each("BrickTag.DevTools.DeveloperAccess", function (o) { o.field("_ownedPass").value = new Il2Cpp.Object(NULL); o.method("Recheck").invoke(); }); } };
-function each(n, fn) { try { Il2Cpp.gc.choose(cls(n)).forEach(function (o) { try { fn(o); } catch (e) { log(n + ": " + e); } }); } catch (e) { log(n + ": " + e); } }
+var _shape = {};
+function shape(key) {
+    if (_shape[key]) return _shape[key];
+    var s = SHAPES[key], hit = Il2Cpp.domain.assembly("Assembly-CSharp").image.classes.filter(function (k) {
+        return k.namespace === s[0] && !k.isInterface && !k.isEnum && !k.isValueType && s[1](k);
+    });
+    if (hit.length !== 1) throw new Error(key + ": " + hit.length + " classes look right, expected 1 (game updated?)");
+    return (_shape[key] = hit[0]);
+}
+// live objects of a found class, looked up again every 5 s
+var _live = {};
+function live(key) {
+    var c = _live[key], now = Date.now();
+    if (!c || now - c.at > 5000) c = _live[key] = { at: now, list: Il2Cpp.gc.choose(shape(key)) };
+    return c.list;
+}
+function field(o, type) { return o.field(o.class.fields.filter(function (f) { return !f.isStatic && f.type.name === type; })[0].name); }
+function changed(o) { try { var d = field(o, "System.Action").value; if (d && !d.isNull()) d.method("Invoke").invoke(); } catch (e) { log("changed: " + e); } }
 
-var state = {};
+// [toggle key, class, return type, parameters, makes the value to return]. the game rebuilds its owned menus / dev pass
+// through these after every inventory change, so what they say sticks
+function yes() { return true; }
+var HOOKS = [
+    ["unlock", "owned", "System.Boolean", MENU, yes],
+    ["unlock", "owned", "System.Boolean", "", yes],
+    ["unlock", "access", "System.Boolean", "System.String", yes],
+    ["unlock", "access", "System.Boolean", "", yes],
+    ["anywhere", "blocker", "BrickTag.Mods.ModBlocker", MENU, function () { return 0; }],
+    ["dev", "dev", "System.String", PASS, function () { return Il2Cpp.string("dev"); }],
+];
+var state = {}, hooked = {};
 function setHooks(key, want) {
-    HOOKS.forEach(function (h) {
+    state[key] = want;
+    (hooked[key] || []).forEach(function (m) { try { m.revert(); } catch (e) { log("unhook: " + e); } });
+    hooked[key] = [];
+    if (want) HOOKS.forEach(function (h) {
         if (h[0] !== key) return;
         try {
-            var m = cls(h[1]).method(h[2]);
-            if (want) { var v = h[3]; m.implementation = typeof v === "function" ? v : function () { return v; }; }
-            else m.revert();
-        } catch (e) { log("hook " + h[1] + "." + h[2] + ": " + e); }
+            var ms = shape(h[1]).methods.filter(function (m) { return m.returnType.name === h[2] && params(m) === h[3]; });
+            if (!ms.length) throw new Error("no method");
+            ms.forEach(function (m) { m.implementation = h[4]; hooked[key].push(m); });
+        } catch (e) { log("hook " + h[1] + " (" + h[3] + "): " + e); }
     });
-    state[key] = want;
-    if (!want && UNDO[key]) UNDO[key]();
-    (REFRESH[key] || []).forEach(function (r) { each(r[0], function (o) { o.method(r[1]).invoke(); }); });
+    if (key === "unlock") { if (want) fillMenus(); else giveBack(); try { live("access").forEach(changed); } catch (e) { log("cosmetics: " + e); } }
+    if (key === "dev") setDev(want);
+    if (key === "nofreeze") setFreeze(want);
 }
 
-// ModService.IsPaused / IsSuspendedByRole backing fields, written every frame (their getters are inlined)
-var svc = [], svcAt = 0;
+// every mod menu into the list of owned ones, without waiting for the next inventory change
+var ownedWas = null;
+function fillMenus() {
+    try {
+        live("owned").forEach(function (o) {
+            var l = field(o, MENUS).value, n = l.method("get_Count").invoke();
+            if (!ownedWas) { ownedWas = []; for (var i = 0; i < n; i++) ownedWas.push(l.method("get_Item").invoke(i)); }
+            l.method("Clear").invoke();
+            l.method("AddRange").invoke(field(o, "BrickTag.Mods.ModsConfig").value.field("_menus").value);
+            changed(o);
+        });
+    } catch (e) { log("fill menus: " + e); }
+}
+function giveBack() {
+    if (!ownedWas) return;
+    try {
+        live("owned").forEach(function (o) {
+            var l = field(o, MENUS).value;
+            l.method("Clear").invoke();
+            ownedWas.forEach(function (m) { l.method("Add").invoke(m); });
+            changed(o);
+        });
+    } catch (e) { log("give back: " + e); }
+    ownedWas = null;
+}
+function setDev(want) {
+    try {
+        live("dev").forEach(function (o) {
+            var f = field(o, "System.String"), on = !f.value.isNull();
+            if (on === want) return;
+            f.value = want ? Il2Cpp.string("dev") : new Il2Cpp.String(NULL);
+            changed(o);
+        });
+    } catch (e) { log("dev: " + e); }
+}
+// how fast you move while frozen, 1 = normal
+var freezeWas = null;
+function setFreeze(want) {
+    try {
+        Il2Cpp.gc.choose(cls("BrickTag.GameModes.InfectionConfig")).forEach(function (c) {
+            var f = c.field("_freezeSpeedMultiplier");
+            if (want) { if (freezeWas === null) freezeWas = f.value; f.value = 1; } else if (freezeWas !== null) f.value = freezeWas;
+        });
+    } catch (e) { log("freeze: " + e); }
+    if (!want) freezeWas = null;
+}
 function unpause() {
-    if (Date.now() - svcAt > 5000) { svcAt = Date.now(); try { svc = Il2Cpp.gc.choose(cls("BrickTag.Mods.ModService")); } catch (e) { svc = []; } }
-    svc.forEach(function (o) { try { o.field("<IsPaused>k__BackingField").value = false; o.field("<IsSuspendedByRole>k__BackingField").value = false; } catch (e) { svcAt = 0; } });
+    live("service").forEach(function (o) { o.class.fields.forEach(function (f) { if (!f.isStatic && f.type.name === "System.Boolean" && f.name.indexOf("k__BackingField") > 0) o.field(f.name).value = false; }); });
 }
 
 // ---------------------------------------------------------------- name / color / projectiles
@@ -128,16 +178,19 @@ function own(n) {
 function setName(n) {
     n = String(n || "").slice(0, 32);
     if (!n) { notify("type a name first"); return; }
-    var u = own("MonkeyX.Networking.Player.Customization.Username.NetworkPlayerUsername");
+    var u = own(USERNAME);
     if (!u) { notify("join a lobby first"); return; }
-    try { u.method("SetUsername").invoke(Il2Cpp.string(n)); notify("Name: " + n); }
+    // SetUsername is scrambled: it is one of the few void (string) methods here, the others only redraw the same name
+    try { withText(u.class, "System.Void").forEach(function (m) { u.method(m.name).invoke(Il2Cpp.string(n)); }); notify("Name: " + n); }
     catch (e) { log("set name: " + e); notify("name failed, see log"); }
 }
+var USERNAME = "MonkeyX.Networking.Player.Customization.Username.NetworkPlayerUsername";
+function withText(k, ret) { return k.methods.filter(function (m) { return !m.isStatic && m.returnType.name.indexOf(ret) === 0 && params(m) === "System.String"; }); }
 function saveName(n) {
     var m = null;
-    try { Il2Cpp.gc.choose(anyCls("MonkeyX.Networking.Player.Customization.Username.UsernameManager")).some(function (o) { return (m = o); }); } catch (e) { }
+    try { m = Il2Cpp.gc.choose(anyCls(USERNAME).field("UsernameManager").type.class)[0]; } catch (e) { log("username manager: " + e); }
     if (!m || !n) { notify(m ? "type a name first" : "username manager not ready"); return; }
-    try { m.method("SetUsername").invoke(Il2Cpp.string(String(n))); notify("Saving name: " + n); }
+    try { m.method(withText(m.class, "System.Threading.Tasks.Task<")[0].name).invoke(Il2Cpp.string(String(n))); notify("Saving name: " + n); }
     catch (e) { log("save name: " + e); notify("save failed, see log"); }
 }
 
@@ -145,7 +198,7 @@ function hsv(h, s, v) { return anyCls("UnityEngine.Color").method("HSVToRGB", 3)
 function setColor(c, quiet) {
     var nc = own("MonkeyX.Networking.Player.Customization.PlayerColor.NetworkPlayerColor");
     if (!nc) { if (!quiet) notify("join a lobby first"); return false; }
-    try { nc.method("set_PlayerColor").invoke(c); try { nc.method("RefreshColor").invoke(); } catch (e) { } return true; } catch (e) { log("set color: " + e); _own["MonkeyX.Networking.Player.Customization.PlayerColor.NetworkPlayerColor"] = null; return false; }
+    try { nc.method("set_PlayerColor").invoke(c); try { nc.method("OnColorChanged").invoke(); } catch (e) { } return true; } catch (e) { log("set color: " + e); _own["MonkeyX.Networking.Player.Customization.PlayerColor.NetworkPlayerColor"] = null; return false; }
 }
 
 function spam(cls, fire) {

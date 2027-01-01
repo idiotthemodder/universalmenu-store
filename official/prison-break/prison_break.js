@@ -2,8 +2,7 @@
 // prison_break.js - Prison Break VR (Armored Pig Studios) plugin for the universal menu.
 // Original: SKID MENU (Prison Break) by SKIDD / Iam, whose Prison Break plugin ports the Apkware prisonbreak-mod.
 // This file is that plugin plus the extras that lived in the SKID MENU shell itself, rewritten on the menu's
-// ui.input / ui.rig helpers: kill gun [G + T], kill all players, rainbow skin, fly [B], noclip, zombie army,
-// unlimited zombies.
+// ui.input / ui.rig helpers: kill gun [G + T], kill all players, rainbow skin, fly [B], noclip.
 // Not ported: the shell's mic soundboard / SAM TTS / YouTube (the menu has its own mic soundboard), the kill gun's
 // beam visuals + "Fix Gun" (only reset those visuals), its separate moveSpeed slider (Speed Mult below does that),
 // giant / small / frozen zombie spawns, and the right-grip noclip toggle (it fought the kill gun's grip).
@@ -68,9 +67,7 @@ function vec3(v) {
 }
 function posOf(tr) { return vec3(tr.method("get_position", 0).invoke()); }
 function transformOf(obj) { return obj.method("get_transform", 0).invoke(); }
-// FIX: real local-player lookup. PlayerMultiplayer.field("instance") and
-// PBLocal.get_Sync() don't exist in this build — the live class is
-// PBPlayerSync, found by scanning its instances for get_IsLocal()===true.
+// the local PBPlayerSync (role, cell, job, money). body, hands and movement are on PlayerMultiplayer, see localPM()
 function player() {
   // LAG FIX: this used to scan the WHOLE game heap (Il2Cpp.gc.choose) on every call, and almost every mod calls it every frame.
   // Now the local player is cached (and pinned so the GC can't free it), re-checked once a second, and a re-scan is
@@ -224,7 +221,7 @@ function allPerks() {
 
 // ---- movement ----
 function applySpeed() {
-  var p = player(); if (!p) return;
+  var p = localPM(); if (!p) return;
   var mc = p.field("movementController").value; if (!exists(mc)) return;
   if (base.move === null) base.move = mc.field("moveSpeed").value;
   if (base.crouch === null) base.crouch = mc.field("crouchSpeed").value;
@@ -243,13 +240,13 @@ function applySpeed() {
   } catch (e) {}
 }
 function applyJump() {
-  var p = player(); if (!p) return;
+  var p = localPM(); if (!p) return;
   var st = p.field("playerStats").value; if (!exists(st)) return;
   if (base.jump === null) base.jump = st.field("jumpForce").value;
   st.field("jumpForce").value = base.jump * state.jumpMult;
 }
 function teleportTo(pos) {
-  var p = player(); if (!p) throw new Error("No local player");
+  var p = localPM(); if (!p) throw new Error("No local player");
   p.method("Teleport", 1).invoke([pos[0], pos[1], pos[2]]);
 }
 function teleportUp(v) {
@@ -438,40 +435,22 @@ function mainGateClose() {
 }
 
 // ---- items ----
-function spawnKeycard() {
-  if (!inMatch()) return "Not in a match (pick a role first)";
-  try {
-    cls("PBItemSpawner").method("Spawn", 2).invoke(11, true);
-    return "Keycard spawned";
-  } catch (e) {
-    try {
-      var p = player();
-      cls("PBItemSpawner").method("GiveToHand", 2).invoke(11, p.field("rightHand").value);
-      return "Keycard in hand";
-    } catch (e2) { return "Keycard fail: " + e2; }
-  }
-}
+function spawnKeycard() { return giveItem("Keycard"); }
 function giveItem(name) {
-  if (!inMatch()) return "Not in a match";
+  if (!inMatch()) return "Not in a match (pick a role first)";
   var id = itemId(name);
-  try {
-    var p = player();
-    cls("PBItemSpawner").method("GiveToHand", 2).invoke(id, p.field("rightHand").value);
-    return "Gave item " + id;
-  } catch (e) {
-    try { cls("PBItemSpawner").method("Spawn", 2).invoke(id, true); return "Spawned " + id; }
-    catch (e2) { return "Give fail: " + e2; }
-  }
+  cls("PBItemSpawner").method("SpawnInHand", 3).invoke(id, localPM().field("rightHand").value, 0);
+  return "Gave item " + id;
 }
 function spawnItemAt(name) {
   if (!inMatch()) return "Not in a match";
-  var id = itemId(name);
-  try { cls("PBItemSpawner").method("Spawn", 2).invoke(id, false); return "Spawned at feet " + id; }
-  catch (e) { return "Spawn fail: " + e; }
+  var id = itemId(name), tr = transformOf(localPM());
+  cls("PBItemSpawner").method("Spawn", 4).invoke(id, tr.method("get_position", 0).invoke(), tr.method("get_rotation", 0).invoke(), 0);
+  return "Spawned at feet " + id;
 }
 function clearHands() {
   try {
-    var p = player();
+    var p = localPM();
     ["leftHand","rightHand"].forEach(function (n) {
       try {
         var h = p.field(n).value;
@@ -483,7 +462,7 @@ function clearHands() {
   } catch (e) { return "Clear hands: " + e; }
 }
 function heldItems() {
-  var out = [], pl = player();
+  var out = [], pl = localPM();
   if (!pl) return out;
   ["leftHand", "rightHand"].forEach(function (n) {
     try {
@@ -835,6 +814,7 @@ function v3(a) { return ui.vec3(a[0], a[1], a[2]); }
 // local PlayerMultiplayer: the one whose camera is Camera.main. pinned like player() so the GC can't free it under us
 var _pm = { o: null, pin: null, at: 0 };
 function localPM() {
+  try { var me = cls("PlayerMultiplayer").field("instance").value; if (exists(me)) return me; } catch (e) {}
   var now = Date.now();
   if (_pm.o && now - _pm.at < 2000) return _pm.o;
   if (!_pm.o && now - _pm.at < 1500) return null;
@@ -939,7 +919,7 @@ function rainbowStep() {
   var c = hue(now / 2500), skin = rb.model.method("get_skin", 0).invoke();
   skin.field("r").value = c[0]; skin.field("g").value = c[1]; skin.field("b").value = c[2]; skin.field("a").value = 1.0;
   rb.model.method("set_skin", 1).invoke(skin);
-  if (now >= rb.net) { rb.net = now + 450; try { rb.model.method("FireSkinDidChange", 0).invoke(); } catch (e) {} }
+  if (now >= rb.net) { rb.net = now + 450; try { rb.model.method("FireSkinDidChange", 1).invoke(skin); } catch (e) {} }
 }
 
 // fly: hold right B, flies where the right hand points
@@ -988,32 +968,6 @@ function setNoclip(on) {
   }
 }
 
-// zombies: PlayerMultiplayer.Spawn(prefab). Unlimited = NPCSpawnLimit.Despawn skipped + its _spawned list emptied
-var unlimHook = null;
-function setUnlimZombies(on) {
-  if (on && !unlimHook) {
-    var m = cls("NPCSpawnLimit").method("Despawn"), d = retDefault(m);
-    m.implementation = function () { return d; };
-    unlimHook = m;
-  } else if (!on && unlimHook) { try { unlimHook.revert(); } catch (e) {} unlimHook = null; }
-}
-function clearSpawnLimit() {
-  try {
-    var objs = core().class("UnityEngine.Object").method("FindObjectsOfType", 1).overload("System.Type").invoke(cls("NPCSpawnLimit").type.object);
-    for (var i = 0; objs && i < objs.length; i++) { try { objs.get(i).field("_spawned").value.method("Clear").invoke(); } catch (e) {} }
-  } catch (e) {}
-  try { cls("NPCSpawnLimit").field("_spawned").value.method("Clear").invoke(); } catch (e) {}
-}
-function zombieArmy(name, n) {
-  var pm = localPM(); if (!pm) throw new Error("no local PlayerMultiplayer (join a match)");
-  var ok = 0;
-  for (var i = 0; i < n; i++) {
-    if (p.unlimZombies) clearSpawnLimit();
-    try { pm.method("Spawn", 1).invoke(Il2Cpp.string(name)); ok++; } catch (e) { if (!ok) throw e; }
-  }
-  return "Spawned " + ok + " " + name;
-}
-
 // ---- props UI ----
 var p = props([
   { type: "label", label: "Prison Break VR", section: true, open: true },
@@ -1031,7 +985,7 @@ var p = props([
   { type: "float", key: "jump", label: "Jump Mult", min: 1, max: 10, default: 3, decimals: 1 },
   { type: "button", label: "Apply Jump", onClick: function () { state.jumpMult = p.jump; applyJump(); notify("Jump " + p.jump + "x"); } },
   { type: "float", key: "launchForce", label: "Launch Force", min: 1, max: 40, default: 12, decimals: 0 },
-  { type: "button", label: "Launch", onClick: function () { act("Launch", function () { var pl = player(); pl.field("movementController").value.method("Launch", 1).invoke(p.launchForce); return "Launched"; }); } },
+  { type: "button", label: "Launch", onClick: function () { act("Launch", function () { var pl = localPM(); pl.field("movementController").value.method("Launch", 1).invoke(p.launchForce); return "Launched"; }); } },
   { type: "float", key: "tpUp", label: "Teleport Up (m)", min: 1, max: 50, default: 5, decimals: 0 },
   { type: "button", label: "Teleport Up", onClick: function () { act("TP", function () { return teleportUp(p.tpUp); }); } },
   { type: "int", key: "spawnIdx", label: "Spawn Index", min: 0, max: 20, default: 0 },
@@ -1044,8 +998,8 @@ var p = props([
   { type: "button", label: "Heal", onClick: function () { act("Heal", heal); } },
   { type: "button", label: "Kill All NPCs", onClick: function () { act("KillNPCs", killAllNpcs); } },
   { type: "button", label: "Despawn All NPCs", onClick: function () { act("ClearNPCs", clearNpcs); } },
-  { type: "button", label: "Suicide", onClick: function () { act("Suicide", function () { player().method("Suicide", 0).invoke(); return "Dead"; }); } },
-  { type: "button", label: "Respawn", onClick: function () { act("Respawn", function () { player().method("Respawn", 1).invoke(true); return "Respawned"; }); } },
+  { type: "button", label: "Suicide", onClick: function () { act("Suicide", function () { localPM().method("Suicide", 0).invoke(); return "Dead"; }); } },
+  { type: "button", label: "Respawn", onClick: function () { act("Respawn", function () { localPM().method("Respawn", 1).invoke(true); return "Respawned"; }); } },
   { type: "button", label: "Mute All", onClick: function () { act("Mute", function () { return muteAll(true); }); } },
   { type: "button", label: "Unmute All", onClick: function () { act("Unmute", function () { return muteAll(false); }); } },
 
@@ -1056,11 +1010,6 @@ var p = props([
   { type: "float", key: "flySpeed", label: "Fly Speed", min: 1, max: 40, default: 15, decimals: 0 },
   { type: "bool", key: "noclip", label: "Noclip", default: false, desc: "your colliders off, back on when you turn it off" },
 
-  { type: "label", label: "Zombies", section: true },
-  { type: "bool", key: "unlimZombies", label: "Unlimited Zombies", default: false, desc: "skips NPCSpawnLimit.Despawn, so spawns past the limit stay" },
-  { type: "button", label: "Zombie Army x20", onClick: function () { act("Army", function () { return zombieArmy("Zombie", 20); }); } },
-  { type: "button", label: "Nice Zombie Army x20", onClick: function () { act("Army", function () { return zombieArmy("ZombieFriend", 20); }); } },
-  { type: "button", label: "Gun Zombie Army x20", onClick: function () { act("Army", function () { return zombieArmy("ZombieRifle", 20); }); } },
 
   { type: "label", label: "Roles / Legal", section: true },
   { type: "select", key: "role", label: "Role", options: ["None","Prisoner","Cop","Criminal"], default: "Cop" },
@@ -1081,8 +1030,8 @@ var p = props([
   }},
   { type: "int", key: "cell", label: "Cell", min: 0, max: 50, default: 0 },
   { type: "button", label: "Set Cell", onClick: function () { act("Cell", function () { sync().method("set_Cell", 1).invoke(p.cell|0); return "Cell " + p.cell; }); } },
-  { type: "button", label: "Send To Cell", onClick: function () { act("ToCell", function () { player().method("SendToCell", 0).invoke(); return "Sent to cell"; }); } },
-  { type: "button", label: "Strip All Items", onClick: function () { act("Strip", function () { player().method("StripAll", 0).invoke(); return "Stripped"; }); } },
+  { type: "button", label: "Send To Cell", onClick: function () { act("ToCell", function () { cls("PBLocal").method("SendToCell", 1).invoke(false); return "Sent to cell"; }); } },
+  { type: "button", label: "Strip All Items", onClick: function () { act("Strip", function () { cls("PBLocal").method("StripAll", 0).invoke(); return "Stripped"; }); } },
 
   { type: "label", label: "World", section: true },
   { type: "button", label: "Open All Keycard Doors", onClick: function () { act("Doors", openAllDoors); } },
@@ -1170,7 +1119,6 @@ onFrame(function () {
     if (p.rainbow) { step = "rainbow"; rainbowStep(); }
     if (p.fly) { step = "fly"; flyStep(); }
     if (!!p.noclip !== !!clipSaved) { step = "noclip"; try { setNoclip(!!p.noclip); } catch (e) { p.noclip = false; throw e; } }
-    if (!!p.unlimZombies !== !!unlimHook) { step = "unlimZombies"; setUnlimZombies(!!p.unlimZombies); }
   } catch (e) {
     // was swallowed silently before, which hid every failure
     var k = "frame:" + step; errSeen[k] = (errSeen[k] || 0) + 1;
@@ -1186,7 +1134,6 @@ onDisable(function () {
   try { applyJump(); } catch (e) {}
   try { qfUndo(); } catch (e) {}
   try { setNoclip(false); } catch (e) {}
-  try { setUnlimZombies(false); } catch (e) {}
   try { plDrop(); } catch (e) {}
   try { pmDrop(); } catch (e) {}
   rb.model = null; _loco.o = _loco.rb = null; _nps.list = [];

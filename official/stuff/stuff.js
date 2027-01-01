@@ -21,7 +21,7 @@
  *   Combat+      Kill Aura (damage monsters in range), No Melee Cooldown (PushPoint.PushTimeOut), Giant/Tiny self
  *   ESP          through-wall boxes on monsters (EntityHealthSystem + AngryHand) and
  *                other players (ClientPlayer), range-limited, pooled, opacity slider
- *   World        no fog, bright ambient light
+ *   World        no fog
  *   Reliability  the tab shows local-player / host state so host-only mods are obvious;
  *                Log Status prints player + console-item counts
  *
@@ -114,7 +114,6 @@ var p = props([
 
     { type: "label", label: "World" },
     { type: "bool", key: "noFog", label: "No Fog", default: false },
-    { type: "bool", key: "bright", label: "Bright Ambient Light", default: false },
 
     { type: "label", label: "Debug" },
     { type: "button", label: "Log Status", onClick: function () { run(logStatus); } },
@@ -131,7 +130,7 @@ var st = {
     t: 0, refT: 0, monT: 0, richT: 0, shopT: 0, rainT: 0, worldT: 0,
     cgm: null, death: null, deathH: null, console: null,
     locoKey: "", locoOrig: {}, locoApplied: {},
-    spd: {}, frozen: false, dmgOrig: {}, dmgApplied: false, dmgT: 0, gunT: 0, lastRapid: 0, shopOrig: {}, shopApplied: false, sold: {}, world: null, worldApplied: false,
+    spd: {}, frozen: false, dmgOrig: {}, dmgApplied: false, dmgT: 0, gunT: 0, lastRapid: 0, shopOrig: {}, shopApplied: false, sold: {}, world: null,
 };
 
 // ---------------------------------------------------------------- helpers
@@ -693,33 +692,18 @@ function shopTick(on) {
     }
     if (!on) st.shopOrig = {};
 }
+// the game ships without the ambient light calls and RenderSettings.set_fog, so the fog is pushed out of sight instead
 function worldTick(on) {
     if (!RSCls) return;
-    if (on && !st.world && (p.noFog || p.bright)) {
-        var lc = RSCls.method("get_ambientLight", 0).invoke();
-        st.world = {
-            fog: !!RSCls.method("get_fog", 0).invoke(), mode: Number(RSCls.method("get_ambientMode", 0).invoke()),
-            inten: Number(RSCls.method("get_ambientIntensity", 0).invoke()),
-            light: [lc.handle.readFloat(), lc.handle.add(4).readFloat(), lc.handle.add(8).readFloat(), lc.handle.add(12).readFloat()]
-        };
+    if (on && p.noFog) {
+        if (!st.world) st.world = [Number(RSCls.method("get_fogStartDistance", 0).invoke()), Number(RSCls.method("get_fogEndDistance", 0).invoke())];
+        RSCls.method("set_fogStartDistance", 1).invoke(1e5);
+        RSCls.method("set_fogEndDistance", 1).invoke(1e6);
+    } else if (st.world) {
+        RSCls.method("set_fogStartDistance", 1).invoke(st.world[0]);
+        RSCls.method("set_fogEndDistance", 1).invoke(st.world[1]);
+        st.world = null;
     }
-    if (!st.world) return;
-    if (on) {
-        if (p.noFog) RSCls.method("set_fog", 1).invoke(false);
-        if (p.bright) {
-            RSCls.method("set_ambientMode", 1).invoke(3);
-            RSCls.method("set_ambientLight", 1).invoke(mkColor(1, 1, 1, 1));
-            RSCls.method("set_ambientIntensity", 1).invoke(2);
-        }
-    }
-    if (!p.noFog && st.worldApplied) RSCls.method("set_fog", 1).invoke(st.world.fog);
-    if (!p.bright && st.worldApplied) {
-        RSCls.method("set_ambientMode", 1).invoke(st.world.mode);
-        RSCls.method("set_ambientLight", 1).invoke(mkColor(st.world.light[0], st.world.light[1], st.world.light[2], st.world.light[3]));
-        RSCls.method("set_ambientIntensity", 1).invoke(st.world.inten);
-    }
-    st.worldApplied = !!(p.noFog || p.bright);
-    if (!st.worldApplied) st.world = null;
 }
 
 function tick(now) {
@@ -817,7 +801,7 @@ onDisable(function () {
     try { if (st.frozen) freezeMon(false); } catch (e) { }
     try { if (st.dmgApplied) dmgApply(false); } catch (e) { }
     try { if (st.shopApplied) shopTick(false); } catch (e) { }
-    try { p.noFog = false; p.bright = false; worldTick(false); } catch (e) { }
+    try { worldTick(false); } catch (e) { }
     try { espClear(); } catch (e) { }
     try {
         p.pacify = false; p.infAmmo = false; p.rapidGun = false; p.dmgOn = false;

@@ -7790,14 +7790,14 @@ Il2Cpp.perform(() => {
     // UIPanelLoadout.CanShowPrivilegedWeapon is gone in this build (checked against the dump), so it is not hooked anymore.
     installUnlockBooleanHook(UIPanelWeaponSkins, "get_HideUnavailableAppearanceItems", [], false, false);
     installUnlockBooleanHook(UIPanelWeaponSkins, "ShouldShowSkinInScroller", ["WeaponSkin"], true, false);
-    installUnlockBooleanHook(UIPanelWeaponSkins, "ShouldShowWrapInScroller", ["WeaponSkin", "WeaponWrapScriptable"], true, false);
+    installUnlockBooleanHook(UIPanelWeaponSkins, "ShouldShowWrapInScroller", ["WeaponSkin", "WeaponWrapInfo"], true, false);
     installUnlockBooleanHook(UIPanelWeaponSkins, "IsSkinUnlockedForUI", ["WeaponSkin"], true, false);
-    installUnlockBooleanHook(UIPanelWeaponSkins, "IsWrapUnlockedForUI", ["WeaponWrapScriptable"], true, false);
-    installUnlockBooleanHook(UIPanelWeaponSkins, "IsWrapAppearanceUnlockedForUI", ["WeaponSkin", "WeaponWrapScriptable"], true, false);
+    installUnlockBooleanHook(UIPanelWeaponSkins, "IsWrapUnlockedForUI", ["WeaponWrapInfo"], true, false);
+    installUnlockBooleanHook(UIPanelWeaponSkins, "IsWrapAppearanceUnlockedForUI", ["WeaponSkin", "WeaponWrapInfo"], true, false);
     installUnlockBooleanHook(UIPanelWeaponSkins, "IsCharmUnlockedForUI", ["Weapons.Charms.WeaponCharm"], true, false);
     installUnlockBooleanHook(WeaponSkins, "IsStoreUnlockedContract", ["SkinContractScriptable"], true, true);
     installAppearanceAvailabilityHook("IsSkinAvailable", "WeaponSkin");
-    installAppearanceAvailabilityHook("IsWrapAvailable", "WeaponWrapScriptable");
+    installAppearanceAvailabilityHook("IsWrapAvailable", "WeaponWrapInfo");
     installUnlockBooleanHook(UITechNode, "IsLockedInBackend", [], false, false);
     installUnlockBooleanHook(UITechNode, "IsAllParentsUnlocked", [], true, false);
     installUnlockBooleanHook(TechNodeWeaponWrap, "IsContractUnlocked", [], true, false);
@@ -9165,7 +9165,6 @@ Il2Cpp.perform(() => {
         },
         shield: () => call(localNetworkPlayer(), "RPC_ReportShieldUsed", [1000]),
         maxHealthGained: () => call(localNetworkPlayer(), "RPC_ReportMaxHealthGained"),
-        streak: (n) => call(localNetworkPlayer(), "SetConsecutiveKillsInRound", [n]),
         showBodyParts: () => { const me = localNetworkPlayer(); return call(me, "RPC_ShowBodyParts", [me]); },
         cleanGrabs: () => {
             const me = localNetworkPlayer();
@@ -9180,7 +9179,6 @@ Il2Cpp.perform(() => {
             }
             return n;
         },
-        ragdollFollow: () => call(localNetworkPlayer(), "RPC_SetRagdollFollowProjectile", [str("Rocket")]),
     };
     function setGhostMonkey(enabled) {
         const me = localNetworkPlayer();
@@ -9351,8 +9349,6 @@ Il2Cpp.perform(() => {
             return pose ? call(localNetworkPlayer(), "RPC_PlayWorldVFXProxy", [0, pose.pos, pose.rot]) : false;
         },
         gliderTrail: () => call(localNetworkPlayer(), "RPC_PlayPlayerGliderBoostVFXProxy", [0, 1]),
-        shootRight: () => call(localNetworkPlayer(), "RPC_PlayShootVFXProxy", [0, 0, 0.0]),
-        shootLeft: () => call(localNetworkPlayer(), "RPC_PlayShootVFXProxy", [1, 0, 0.0]),
         sunset: () => call(localNetworkPlayer(), "RPC_SunsetRoom"),
         flagEffects: (team) => modes.ctfCall("RPC_PlayCapturedFlagEffects", [team]),
     };
@@ -10697,7 +10693,7 @@ Il2Cpp.perform(() => {
 const PZTG = {};
 const PZG = {
     flySpeed: ref(20), gunMode: ref(0),
-    spawnKind: ref(0), spawnItem: ref(0), spawnPrefab: ref(0), streak: ref(10),
+    spawnKind: ref(0), spawnItem: ref(0), spawnPrefab: ref(0),
     spawnScale: ref(100), spawnAmount: ref(5), spawnSpacing: ref(50), spawnPattern: ref(0),
     cloneCount: ref(4), cloneRadius: ref(2), cloneSpeed: ref(60), cloneHeight: ref(0),
     cloneMode: ref(0), cloneNames: ref(0),
@@ -10774,12 +10770,8 @@ __arCategory("pizza_mods", function (ui) {
         ui.sameLine();
         pzAct(ui, "Revive Everyone", PZ.player.reviveEveryone);
         ui.separator();
-        ui.sliderInt("Kill Streak", PZG.streak, 0, 100);
-        pzAct(ui, "Set Kill Streak", () => PZ.player.streak(PZG.streak.v));
-        ui.separator();
         pzAct(ui, "Show All Body Parts", PZ.player.showBodyParts);
         pzAct(ui, "Clean Fake Grabs", PZ.player.cleanGrabs);
-        pzAct(ui, "Ragdoll Follows Projectiles", PZ.player.ragdollFollow);
         ui.separator();
     }
     if (ui.collapsingHeader("Combat+", false)) {
@@ -10817,8 +10809,6 @@ __arCategory("pizza_mods", function (ui) {
         pzAct(ui, "End Match Early", () => PZ.modes.duelsCall("RPC_EndMatchEarly"));
         pzAct(ui, "Force Start (Royale / Party)", PZ.modes.forceStart);
         pzAct(ui, "Set Game State 1", () => PZ.modes.duelsCall("RPC_SetGameStateForEveryone", [1]));
-        pzAct(ui, "Start Solo Walkaround", () => PZ.modes.duelsCall("RPC_SetSoloWalkaroundTimer"));
-        ui.sameLine();
         pzAct(ui, "End Solo Walkaround", () => PZ.modes.duelsCall("RPC_EndSoloWalkaround"));
         pzAct(ui, "Clean All World Weapons", () => PZ.modes.duelsCall("CleanAllWeapons"));
         pzAct(ui, "Reset My Position", () => PZ.modes.duelsCall("ResetPlayer"));
@@ -10848,9 +10838,6 @@ __arCategory("pizza_mods", function (ui) {
     if (ui.collapsingHeader("Effects", false)) {
         pzAct(ui, "World Explosion At Hand", PZ.fx.worldExplosion);
         pzAct(ui, "Glider Flame Trail", PZ.fx.gliderTrail);
-        pzAct(ui, "Muzzle VFX Right", PZ.fx.shootRight);
-        ui.sameLine();
-        pzAct(ui, "Muzzle VFX Left", PZ.fx.shootLeft);
         pzAct(ui, "Blue Flag Effects", () => PZ.fx.flagEffects(0));
         ui.sameLine();
         pzAct(ui, "Red Flag Effects", () => PZ.fx.flagEffects(1));
