@@ -2760,6 +2760,134 @@
    ]
   },
   {
+   "id": "starter-pack",
+   "name": "Starter pack",
+   "author": "xvcats",
+   "desc": "A starter pack full of random sounds",
+   "sounds": [
+    {
+     "name": "10-second-censor-beep",
+     "path": "sounds/starter-pack/1.mp3",
+     "sha256": "07e800ef4b70e90fcc9c74a91234149dbf25055a2d577ddb76bd0438bb0b4709",
+     "size": 100845
+    },
+    {
+     "name": "clades plan idk",
+     "path": "sounds/starter-pack/2.mp3",
+     "sha256": "51700727d11a316f3e9d0d708c8e4da7e18998a76f125432764ee7199c3b5d63",
+     "size": 150525
+    },
+    {
+     "name": "Claudes Plan",
+     "path": "sounds/starter-pack/3.mp3",
+     "sha256": "c777cc8f3d49fb433d68a416d5c51f42ffeb1551680f0ddaa525a1545dc8f9b5",
+     "size": 300765
+    },
+    {
+     "name": "coryxkenshin wanna see my butthole",
+     "path": "sounds/starter-pack/4.mp3",
+     "sha256": "acb038768f8dce4ca42897982519ce1a34ce0b5c8275c3c186594030629a5f48",
+     "size": 81165
+    },
+    {
+     "name": "Epstein funk",
+     "path": "sounds/starter-pack/5.mp3",
+     "sha256": "3fcf2a7f9c7e0247e72c7f23402d9642b90af7f446a5b0b2dd52ba0196ce7c86",
+     "size": 300765
+    },
+    {
+     "name": "deg-deg-sussy",
+     "path": "sounds/starter-pack/6.mp3",
+     "sha256": "317a6f274af6d40de2463349568932efcc40d45cc2e306bc368915c4a21be2ed",
+     "size": 176205
+    },
+    {
+     "name": "gilla phonk",
+     "path": "sounds/starter-pack/7.mp3",
+     "sha256": "e0daa4b171d3fd99d6863b10addb81f832cf8106dd2323ddcda4913a8cfdc18f",
+     "size": 111885
+    },
+    {
+     "name": "gorilla tag ghost sound (i made this)",
+     "path": "sounds/starter-pack/8.mp3",
+     "sha256": "ae98af23353550e750699495f4a9b575824839ad3023a5760ae79f71f66f0ef4",
+     "size": 300765
+    },
+    {
+     "name": "holy F Im coming_ Lois",
+     "path": "sounds/starter-pack/9.mp3",
+     "sha256": "7b38eac4d342347cebcc2347a7d58c42107eb965ab6b78296944da4b182d147b",
+     "size": 79005
+    },
+    {
+     "name": "hub-intro-sound",
+     "path": "sounds/starter-pack/10.mp3",
+     "sha256": "6134bf2d2a79df2c5be0387b4488c72f18009f8c8772f2cda92ae7d937191251",
+     "size": 42525
+    },
+    {
+     "name": "Im the fastest gilla player",
+     "path": "sounds/starter-pack/11.mp3",
+     "sha256": "0a6515581a5ef1e23fe3f8c80a1ddf72350ed4ff081a5952d5a0f2ceab3cae02",
+     "size": 163965
+    },
+    {
+     "name": "indian-earrape-again",
+     "path": "sounds/starter-pack/12.mp3",
+     "sha256": "38ac63d5634c1cf99c395cbf5c6fd3a43ec17f24efaf575debe69ca420efbcc3",
+     "size": 86925
+    },
+    {
+     "name": "indian-remix-christmas",
+     "path": "sounds/starter-pack/13.mp3",
+     "sha256": "3f305ecc35e11dbb994c8c257f5a094d3af636c3c3aea7b5aa0261d332cb898f",
+     "size": 220845
+    },
+    {
+     "name": "love you Jason",
+     "path": "sounds/starter-pack/14.mp3",
+     "sha256": "410721b9e1a61b5cce26391a5cae49f441b70d4d3b880e240fce6317c13f057e",
+     "size": 300765
+    },
+    {
+     "name": "Mister beast",
+     "path": "sounds/starter-pack/15.mp3",
+     "sha256": "ec1ea1db17d89f230b37e449358053e52433dc4812afe7ecbc9b8779f03a281f",
+     "size": 300765
+    },
+    {
+     "name": "n word song",
+     "path": "sounds/starter-pack/16.mp3",
+     "sha256": "3fd2c988414d856fbf4be8df68f3eb4bb4808964dde76a013aecc7696e718558",
+     "size": 300765
+    },
+    {
+     "name": "Play Wigglesworth now",
+     "path": "sounds/starter-pack/17.mp3",
+     "sha256": "9914097f7d3d58573a029392f1f234035cbd09c30d0f523f41038d4a9086fade",
+     "size": 300765
+    },
+    {
+     "name": "this_game_was_fucked_by_lucid",
+     "path": "sounds/starter-pack/18.mp3",
+     "sha256": "5dbb93237ba7cc7e720c0262a127183537d9e45d84d2b5e6e8e2f379e11dd36b",
+     "size": 300765
+    },
+    {
+     "name": "tiki-tiki-phonk-extremly-loud",
+     "path": "sounds/starter-pack/19.mp3",
+     "sha256": "e04846d61088f582637bfae8a1217292215f95697a8ae20aa00daf80ce8bd596",
+     "size": 165645
+    },
+    {
+     "name": "Ugly as f___ vocals",
+     "path": "sounds/starter-pack/20.mp3",
+     "sha256": "dc3ea6a6d1edc2c04c26d9490d9b564d6bab5459f4e3ae90772fe48085ca82b3",
+     "size": 300765
+    }
+   ]
+  },
+  {
    "id": "the-sg",
    "name": "the sg",
    "author": "jayso",
