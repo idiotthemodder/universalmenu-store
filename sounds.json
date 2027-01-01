@@ -1486,6 +1486,26 @@
    ]
   },
   {
+   "id": "jmonkeh-songs",
+   "name": "jmonkeh songs",
+   "author": "jmonk",
+   "desc": "",
+   "sounds": [
+    {
+     "name": "Feelin_jolly (2)",
+     "path": "sounds/jmonkeh-songs/1.mp3",
+     "sha256": "e37105302ad9fa70c44053f7eec96524b4947d42daf200fa0aa390202eee1369",
+     "size": 300765
+    },
+    {
+     "name": "Goot_it",
+     "path": "sounds/jmonkeh-songs/2.mp3",
+     "sha256": "4883358da6b9284a30ad807d3624cf83c8f6ca1e4fbe33f07444b4c92a3e98b8",
+     "size": 300765
+    }
+   ]
+  },
+  {
    "id": "kj",
    "name": "kj",
    "author": "k",
