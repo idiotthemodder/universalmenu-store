@@ -2474,6 +2474,80 @@
    ]
   },
   {
+   "id": "songs-2",
+   "name": "songs",
+   "author": "b6p",
+   "desc": "TT sounds",
+   "sounds": [
+    {
+     "name": "A Boogie Wit Da Hoodie - D.T.B. (Interlude)",
+     "path": "sounds/songs-2/1.mp3",
+     "sha256": "2081e8ef6c2297dec4cc7582bc671c61bc8fb83279071f6fbdc04cebe93f6c36",
+     "size": 300765
+    },
+    {
+     "name": "Clara La San - Solo (Official Audio) (1)",
+     "path": "sounds/songs-2/2.mp3",
+     "sha256": "05fcb9f42e4a0546811ed3667ec7e122326abc81aecc65aafbd2cc86f1cd55b5",
+     "size": 300765
+    },
+    {
+     "name": "Heavyweight - Girlfriend",
+     "path": "sounds/songs-2/3.mp3",
+     "sha256": "5a68e8f50568079a45d86d13ee252cc204534c5877a83354c959bddca12da4a6",
+     "size": 300765
+    },
+    {
+     "name": "Lil Uzi Vert - 20 Min (1)",
+     "path": "sounds/songs-2/4.mp3",
+     "sha256": "3f388de9287a16169fc3d3eab1808e584e8e07c58657df222dad9d9558fc1e6b",
+     "size": 300765
+    },
+    {
+     "name": "Lloyd - All I Need (Prod. Slade Da Monsta)",
+     "path": "sounds/songs-2/5.mp3",
+     "sha256": "79d6216fbcb3c19b01b238a746a9011dbe2defe36f1c386dfb833b7eaf9314e0",
+     "size": 300765
+    },
+    {
+     "name": "mxmtoon - prom dress (lyrics)",
+     "path": "sounds/songs-2/6.mp3",
+     "sha256": "5963edca4e90432f0d16e4711f0683df0b39a79e7a21507231ad1bfd2c294a55",
+     "size": 300765
+    },
+    {
+     "name": "Olivia Rodrigo - deja vu",
+     "path": "sounds/songs-2/7.mp3",
+     "sha256": "f01587bafc2f8a13c6072cdce7218db58c05120e8d17fb830d87348783b71728",
+     "size": 300765
+    },
+    {
+     "name": "The Weeknd - The Party & The After Party (1)",
+     "path": "sounds/songs-2/8.mp3",
+     "sha256": "590b45a3446426a9d577ddc41a86133c6fd051d4c3f95d432e94eff7faf3dcee",
+     "size": 300765
+    },
+    {
+     "name": "Paramore - The Only Exception (Lyrics) (1)",
+     "path": "sounds/songs-2/9.mp3",
+     "sha256": "b2a426701c6d55e8589a6b2b7f2c38f12abe380495a0503522c4e5ba84c68d73",
+     "size": 300765
+    },
+    {
+     "name": "Thick Spliffs",
+     "path": "sounds/songs-2/10.mp3",
+     "sha256": "809829ac4552b3489c09f526fa05e59381c0cdd0407dafff068b53e219b38107",
+     "size": 300765
+    },
+    {
+     "name": "Yeat - COM_ N GO (Official Music Video)",
+     "path": "sounds/songs-2/11.mp3",
+     "sha256": "b8d1185496a1f138b388e64cfb6a029e1f0e48406e65205b780b0908f42baa31",
+     "size": 300765
+    }
+   ]
+  },
+  {
    "id": "the-sg",
    "name": "the sg",
    "author": "jayso",
