@@ -8,7 +8,7 @@ The app reads [`index.json`](index.json) and checks for plugin updates by itself
 | `official/` | **Trusted** plugins by idiotthemodder. They auto-update silently. |
 | `community/` | **Untrusted** uploads. Anyone can upload one from the app. Uploads with no high or medium danger findings in the safety scan are published automatically (`store.py auto`), **nobody reads them first**. The rest, updates and copies of other plugins wait for approval by hand, and **approval is not a security review**. The app shows a warning, a safety scan and the code before installing, and asks again (showing what changed) on every update. |
 | `sounds/` | Soundboard packs, uploaded from the app (Soundboard -> Sound packs) and published automatically (`store.py auto`), **nobody listens to them first**. Listed in `sounds.json`. |
-| `shirts/` | Shirts for the Gorilla Tag plugin, converted from the PC mod GorillaShirts (GPL-3.0, see its own README). |
+| `shirts/` | Shirts and holdables for the Gorilla Tag plugin, converted from the PC mods GorillaShirts and HoldablePad (GPL-3.0, see its own README). |
 | `scan_rules.json` | Patterns the safety scan looks for (networking, shell commands, account tokens, obfuscation...). The app downloads these too. |
 | `tools/store.py` | Maintainer tool: sync official plugins, review / approve / reject uploads, rebuild the index. |
 
