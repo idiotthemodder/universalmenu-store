@@ -1388,6 +1388,32 @@
    ]
   },
   {
+   "id": "idk-3",
+   "name": "idk",
+   "author": "u",
+   "desc": "j",
+   "sounds": [
+    {
+     "name": "MC Virgins - Anime Thighs",
+     "path": "sounds/idk-3/1.mp3",
+     "sha256": "16e456ef9c27149706e3336db414dd143fd9b7eddd81ea404c3b1b0e51c0d595",
+     "size": 300765
+    },
+    {
+     "name": "indxgo - Femboy Friday_2",
+     "path": "sounds/idk-3/2.mp3",
+     "sha256": "d285058f63e3ca1a68d1af35c9a38ccb744dd6f48b8cdcc788fc7eb5749577ad",
+     "size": 300765
+    },
+    {
+     "name": "Change Song  Steven Universe The Movie  Cart",
+     "path": "sounds/idk-3/3.mp3",
+     "sha256": "605f995c89e060aa55b331643803a49fb4aaea0e2536cee4d927d0fb49e08bcb",
+     "size": 300765
+    }
+   ]
+  },
+  {
    "id": "is-this-w-larps",
    "name": "is this w larps??",
    "author": "evil",
