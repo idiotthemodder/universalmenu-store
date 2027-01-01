@@ -1,6 +1,6 @@
 {
  "v": 1,
- "generated": "2027-01-01T21:29:12Z",
+ "generated": "2027-01-01T21:33:38Z",
  "plugins": [
   {
    "id": "buddy-beatdown",
@@ -653,31 +653,6 @@
    }
   },
   {
-   "id": "cooldude-client",
-   "name": "Cooldude Client",
-   "trusted": false,
-   "author": "cooldude",
-   "desc": "CooldudeClient.js — vrfrida plugin for Stay Quiet",
-   "game": [
-    "com.nozzles.stayquiet"
-   ],
-   "version": "3a434814f10d",
-   "updated": "2027-01-01",
-   "files": [
-    {
-     "name": "c-cooldude-client.js",
-     "path": "community/cooldude-client/c-cooldude-client.js",
-     "sha256": "504ea245b31c4f27b03d46594df82f0903f4a378f6460e2b6755fc27d03a4183",
-     "size": 5468
-    }
-   ],
-   "scan": {
-    "high": 0,
-    "medium": 0,
-    "low": 0
-   }
-  },
-  {
    "id": "dont-blink",
    "name": "dont blink",
    "trusted": false,
@@ -804,31 +779,6 @@
    }
   },
   {
-   "id": "menu",
-   "name": "menu",
-   "trusted": false,
-   "author": "me",
-   "desc": "menu with a fly toggle",
-   "game": [
-    "com.Tdiz.ClaudePlan"
-   ],
-   "version": "25364f8d1106",
-   "updated": "2027-01-01",
-   "files": [
-    {
-     "name": "c-menu.js",
-     "path": "community/menu/c-menu.js",
-     "sha256": "812e9220adcea3bb1ab4556efc0e9d1ce01a12bc3ffd5bdf3896c6924390c773",
-     "size": 1203
-    }
-   ],
-   "scan": {
-    "high": 0,
-    "medium": 0,
-    "low": 0
-   }
-  },
-  {
    "id": "nds-mods-plugin",
    "name": "nds mods plugin",
    "trusted": false,
@@ -851,56 +801,6 @@
     "high": 0,
     "medium": 0,
     "low": 1
-   }
-  },
-  {
-   "id": "pullmod",
-   "name": "pullmod",
-   "trusted": false,
-   "author": "sunny",
-   "desc": "name: Pull Mod (hold to push)",
-   "game": [
-    "gg.prismtag"
-   ],
-   "version": "ee017132bdb6",
-   "updated": "2027-01-01",
-   "files": [
-    {
-     "name": "c-pullmod.js",
-     "path": "community/pullmod/c-pullmod.js",
-     "sha256": "00547ac3e48983bb1b59727baa3a63269b72f2fa6cad6eccbd7b43219d0b4174",
-     "size": 3798
-    }
-   ],
-   "scan": {
-    "high": 0,
-    "medium": 0,
-    "low": 0
-   }
-  },
-  {
-   "id": "store-test-plugin",
-   "name": "code",
-   "trusted": false,
-   "author": "me",
-   "desc": "fly module for a Gorilla Tag fan game",
-   "game": [
-    "com.Tdiz.ClaudePlan"
-   ],
-   "version": "25364f8d1106",
-   "updated": "2027-01-01",
-   "files": [
-    {
-     "name": "c-store-test-plugin.js",
-     "path": "community/store-test-plugin/c-store-test-plugin.js",
-     "sha256": "812e9220adcea3bb1ab4556efc0e9d1ce01a12bc3ffd5bdf3896c6924390c773",
-     "size": 1203
-    }
-   ],
-   "scan": {
-    "high": 0,
-    "medium": 0,
-    "low": 0
    }
   }
  ]
