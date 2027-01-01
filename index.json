@@ -1,6 +1,6 @@
 {
  "v": 1,
- "generated": "2027-01-01T21:47:19Z",
+ "generated": "2027-01-01T23:36:49Z",
  "plugins": [
   {
    "id": "buddy-beatdown",
@@ -378,7 +378,7 @@
     "com.sillygames.gorillaroomremastered",
     "com.blitz.tag",
     "com.Milk.CCL.IresTag",
-    "com.prismtag",
+    "gg.prismtag",
     "com.FreakyRat.ogcloudy",
     "com.ogtaggersv2",
     "com.givemecredslikeagoodboy.yooahhbettagivemecreds",
@@ -392,19 +392,19 @@
     "com.DriftStudios.DriftTag",
     "com.Controller.Tagg"
    ],
-   "version": "7eef504fbcac",
-   "updated": "2026-12-28",
+   "version": "acf524842ced",
+   "updated": "2027-01-01",
    "files": [
     {
      "name": "gtag_copies.js",
      "path": "official/gtag-copies/gtag_copies.js",
-     "sha256": "d48eb3ffd85ef597628b0530c3b5bbdf28e2f1465b52ab851dafd8c722d12c5c",
-     "size": 644471
+     "sha256": "c8d9bb71b08c936396b1c2bd6a4f8de48c199907fac6fe1a1c9e323118fe3d54",
+     "size": 762622
     }
    ],
    "scan": {
     "high": 1,
-    "medium": 3,
+    "medium": 4,
     "low": 2
    }
   },
@@ -476,19 +476,19 @@
     "com.sillygames.gorillaroomremastered",
     "com.blitz.tag",
     "com.Milk.CCL.IresTag",
-    "com.prismtag",
+    "gg.prismtag",
     "com.FreakyRat.ogcloudy",
     "com.ogtaggersv2",
     "com.givemecredslikeagoodboy.yooahhbettagivemecreds"
    ],
-   "version": "67121a2ee8b7",
-   "updated": "2026-12-28",
+   "version": "64b01ef59993",
+   "updated": "2027-01-01",
    "files": [
     {
      "name": "gtag_pcbots.js",
      "path": "official/gtag-pcbots/gtag_pcbots.js",
-     "sha256": "8611a3eb80e5109178df5e4f64bfc44fc2961605f10dc9d635df142c64d75b15",
-     "size": 116586
+     "sha256": "32645aa9a49e00c4181fdcb827ceb7f6ef36f67140fa71dfeff123dabfcf523f",
+     "size": 116585
     }
    ],
    "scan": {
