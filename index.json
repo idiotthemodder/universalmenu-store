@@ -1,6 +1,6 @@
 {
  "v": 1,
- "generated": "2027-01-01T20:45:09Z",
+ "generated": "2027-01-01T20:45:13Z",
  "plugins": [
   {
    "id": "buddy-beatdown",
@@ -776,6 +776,31 @@
     "high": 0,
     "medium": 0,
     "low": 1
+   }
+  },
+  {
+   "id": "pullmod",
+   "name": "pullmod",
+   "trusted": false,
+   "author": "sunny",
+   "desc": "name: Pull Mod (hold to push)",
+   "game": [
+    "gg.prismtag"
+   ],
+   "version": "ee017132bdb6",
+   "updated": "2027-01-01",
+   "files": [
+    {
+     "name": "c-pullmod.js",
+     "path": "community/pullmod/c-pullmod.js",
+     "sha256": "00547ac3e48983bb1b59727baa3a63269b72f2fa6cad6eccbd7b43219d0b4174",
+     "size": 3798
+    }
+   ],
+   "scan": {
+    "high": 0,
+    "medium": 0,
+    "low": 0
    }
   },
   {

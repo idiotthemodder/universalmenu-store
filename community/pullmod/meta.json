@@ -1,0 +1,10 @@
+{
+ "name": "pullmod",
+ "author": "sunny",
+ "desc": "name: Pull Mod (hold to push)",
+ "files": [
+  "c-pullmod.js"
+ ],
+ "submission": "fde2238e17e5f8fa",
+ "approved": "2027-01-01"
+}
