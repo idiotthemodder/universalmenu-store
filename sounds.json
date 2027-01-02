@@ -598,6 +598,20 @@
    ]
   },
   {
+   "id": "ear-ringer",
+   "name": "ear ringer",
+   "author": "me",
+   "desc": "",
+   "sounds": [
+    {
+     "name": "ear-ringing---had6s-made-with-Voicemod",
+     "path": "sounds/ear-ringer/1.mp3",
+     "sha256": "1ea35822977e9c703320c325b954abf5de88eabe0c5ee07d1b2076f025ee93b7",
+     "size": 300765
+    }
+   ]
+  },
+  {
    "id": "earrings",
    "name": "earrings",
    "author": "2@m",
