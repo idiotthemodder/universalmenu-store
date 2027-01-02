@@ -1,6 +1,6 @@
 {
  "v": 1,
- "generated": "2027-01-01T23:36:49Z",
+ "generated": "2027-01-02T12:30:09Z",
  "plugins": [
   {
    "id": "buddy-beatdown",
@@ -795,6 +795,31 @@
      "path": "community/nds-mods-plugin/c-nds-mods-plugin.js",
      "sha256": "08126bc4481e03100a81c0f776390283b8d864875ce33f5f85d77c7055490962",
      "size": 10122
+    }
+   ],
+   "scan": {
+    "high": 0,
+    "medium": 0,
+    "low": 1
+   }
+  },
+  {
+   "id": "scary-baboon-2",
+   "name": "scary baboon",
+   "trusted": false,
+   "author": "Nz this not real scary baboon",
+   "desc": "scary_baboon.js v1.6 - Scary Baboon plugin for the universal menu.",
+   "game": [
+    "com.larptastic.OGScaryBaboon"
+   ],
+   "version": "c6f3e44963e3",
+   "updated": "2027-01-02",
+   "files": [
+    {
+     "name": "c-scary-baboon-2.js",
+     "path": "community/scary-baboon-2/c-scary-baboon-2.js",
+     "sha256": "f79ab2d4e05864c68fd96f8259634447d10ea8ce45f70a6d942e815bc823a3ab",
+     "size": 67520
     }
    ],
    "scan": {
